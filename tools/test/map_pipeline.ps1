@@ -20,8 +20,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
-$proj = Join-Path $root 'ias'
+$root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
+$proj = Join-Path $root 'game'
 $godot = $env:GODOT_EXE
 if (-not $godot) {
     $c = @(

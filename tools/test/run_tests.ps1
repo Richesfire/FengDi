@@ -7,8 +7,8 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
-$proj = Join-Path $root 'ias'
+$root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
+$proj = Join-Path $root 'game'
 
 if (-not $Godot) {
     $candidates = @(

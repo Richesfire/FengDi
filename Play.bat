@@ -5,8 +5,8 @@ rem   Play.bat            - start the game
 rem   Play.bat --check    - only print the resolved Godot / data paths
 setlocal enableextensions
 
-if not exist "%~dp0data\dem2k.bin" (
-    echo [Play] %~dp0data\dem2k.bin not found.
+if not exist "%~dp0game\data\dem2k.bin" (
+    echo [Play] %~dp0game\data\dem2k.bin not found.
     echo        Run from the repo root first:  python tools\get_data.py
     pause
     exit /b 1
@@ -26,12 +26,12 @@ if "%GODOT_EXE%"=="" goto nogodot
 rem NOTE: keep "echo %GODOT_EXE%" out of any ( ) block - the ")" in "(x86)"
 rem would close the block early. That is why --check uses goto, not an if-block.
 if /i "%~1"=="--check" goto check
-start "" "%GODOT_EXE%" --path "%~dp0." --resolution 1600x900
+start "" "%GODOT_EXE%" --path "%~dp0game" --resolution 1600x900
 exit /b 0
 
 :check
 echo Godot: %GODOT_EXE%
-echo Data : %~dp0data
+echo Data : %~dp0game\data
 exit /b 0
 
 :nogodot
@@ -42,3 +42,4 @@ exit /b 1
 :try
 if "%GODOT_EXE%"=="" if exist %1 set "GODOT_EXE=%~1"
 goto :eof
+

@@ -16,7 +16,7 @@ const DEM_H := 2048
 const DEM_MIN := -11000.0
 const DEM_MAX := 9000.0
 
-const FEATURES_PATH := "res://data/mountain_features.json"
+const FEATURES_PATH := "res://data/raw/mountain_features.json"
 const BiomeLib := preload("res://scripts/biome_library.gd")
 const LandformDb := preload("res://scripts/landform_db.gd")
 
@@ -90,7 +90,7 @@ static func ensure_loaded() -> void:
 static func _load_overlay_manifest() -> void:
 	if _ov_disabled:
 		return
-	var f := FileAccess.open("res://data/overlay.json", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/overlay.json", FileAccess.READ)
 	if f == null:
 		return
 	var js: Variant = JSON.parse_string(f.get_as_text())
@@ -104,7 +104,7 @@ static func _load_overlay_manifest() -> void:
 
 
 static func _load_dem() -> void:
-	var f := FileAccess.open("res://data/dem2k.bin", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/dem2k.bin", FileAccess.READ)
 	if f != null:
 		_dem = f.get_buffer(f.get_length())
 		f.close()
@@ -113,7 +113,7 @@ static func _load_dem() -> void:
 		_gh = DEM2K_H
 		print("[地形] 2.4km 底图 %d 字节（等距圆柱 %dx%d）" % [_dem.size(), _gw, _gh])
 		return
-	f = FileAccess.open("res://data/dem.bin", FileAccess.READ)
+	f = FileAccess.open("res://data/raw/dem.bin", FileAccess.READ)
 	if f == null:
 		print("[地形] 没有高程数据，用平地")
 		return
@@ -320,7 +320,7 @@ static func _feature_raise(f: Dictionary, lon: float, lat: float, h: float) -> f
 
 
 static func _load_mask() -> void:
-	var f := FileAccess.open("res://data/land_mask.bin", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/land_mask.bin", FileAccess.READ)
 	if f == null:
 		return
 	_mask = f.get_buffer(f.get_length())
@@ -337,7 +337,7 @@ static var _kind_bin := PackedByteArray()
 static func _load_kind_bin() -> void:
 	if not _kind_bin.is_empty():
 		return
-	var f := FileAccess.open("res://data/landform_id.bin", FileAccess.READ)
+	var f := FileAccess.open("res://data/generated/landform_id.bin", FileAccess.READ)
 	if f == null:
 		return
 	_kind_bin = f.get_buffer(f.get_length())
@@ -367,7 +367,7 @@ static func is_water(lon: float, lat: float) -> bool:
 
 ## 手工城市（策划案 3.2：城市保护范围内地表不受程序置换影响）
 static func _load_cities() -> void:
-	var f := FileAccess.open("res://data/cities.json", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/cities.json", FileAccess.READ)
 	if f == null:
 		return
 	var js: Variant = JSON.parse_string(f.get_as_text())
@@ -402,7 +402,7 @@ static var _sites_loaded := false
 static func sites() -> Array:
 	if not _sites_loaded:
 		_sites_loaded = true
-		var f := FileAccess.open("res://data/sites_han.json", FileAccess.READ)
+		var f := FileAccess.open("res://data/raw/sites_han.json", FileAccess.READ)
 		if f != null:
 			var j = JSON.parse_string(f.get_as_text())
 			if j is Dictionary and j.has("sites"):
@@ -419,7 +419,7 @@ static var _counties_loaded := false
 static func counties() -> Array:
 	if not _counties_loaded:
 		_counties_loaded = true
-		var f := FileAccess.open("res://data/counties_han.json", FileAccess.READ)
+		var f := FileAccess.open("res://data/raw/counties_han.json", FileAccess.READ)
 		if f != null:
 			var j = JSON.parse_string(f.get_as_text())
 			if j is Dictionary and j.has("counties"):
@@ -448,7 +448,7 @@ static func world_settlements() -> Array:
 	if _world_loaded:
 		return _world
 	_world_loaded = true
-	var f := FileAccess.open("res://data/world_settlements.json", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/world_settlements.json", FileAccess.READ)
 	if f == null:
 		return _world
 	var js: Variant = JSON.parse_string(f.get_as_text())

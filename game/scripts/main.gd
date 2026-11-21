@@ -475,7 +475,7 @@ func _build_ui() -> void:
 	for i in 2:
 		var b := Button.new()
 		b.name = "Opt%d" % i
-		b.position = Vector2(24, 300 + i * 54)
+		b.position = Vector2(24, 244 + i * 50)
 		b.size = Vector2(252, 38)
 		b.add_theme_font_size_override("font_size", 17)
 		b.add_theme_color_override("font_color", Color(0.90, 0.82, 0.60))
@@ -1010,7 +1010,7 @@ func _open_map() -> void:
 		terrain.visible = false
 	# 每次开图都清一次图标缓存：换了同名 PNG 也能立刻生效
 	_icon_cache.clear()
-	_panel_placeholder()      # 面板常显：先摆空面板，点谁换谁
+	_panel_default()          # 默认就显示咸阳的详情页
 	map_root.queue_redraw()
 
 
@@ -1525,7 +1525,7 @@ func _place_map_panel(cr: Rect2, vs: Vector2) -> void:
 		return
 	var sz := city_panel.size
 	# 贴地图内容区右上角
-	var p := Vector2(cr.position.x + cr.size.x - sz.x - 14.0, cr.position.y + 14.0)
+	var p := Vector2(vs.x - sz.x - 16.0, 16.0)
 	p.x = clampf(p.x, 8.0, maxf(8.0, vs.x - sz.x - 8.0))
 	p.y = clampf(p.y, 8.0, maxf(8.0, vs.y - sz.y - 8.0))
 	city_panel.position = p
@@ -1537,7 +1537,7 @@ func _ensure_settlements() -> void:
 	if _settle_loaded:
 		return
 	_settle_loaded = true
-	var f := FileAccess.open("res://data/settlements.json", FileAccess.READ)
+	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
 	if f == null:
 		return
 	var d: Variant = JSON.parse_string(f.get_as_text())
@@ -1680,7 +1680,7 @@ func _ensure_hydro() -> void:
 	if _hydro_loaded:
 		return
 	_hydro_loaded = true
-	var f := FileAccess.open("res://data/hydro.json", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/hydro.json", FileAccess.READ)
 	if f == null:
 		return
 	var d: Variant = JSON.parse_string(f.get_as_text())
@@ -2320,7 +2320,7 @@ func _open_city_panel(c: Dictionary) -> void:
 	# 面板必须在地图图层之上
 	if ui_layer != null and city_panel.get_parent() == ui_layer:
 		ui_layer.move_child(city_panel, ui_layer.get_child_count() - 1)
-	city_panel.offset_bottom = 430.0
+	city_panel.offset_bottom = 356.0
 	city_panel.visible = true
 	map_root.queue_redraw()
 
@@ -2338,9 +2338,18 @@ func _open_village_panel(v: Dictionary) -> void:
 	(city_panel.get_node("Sub") as Label).text = ""
 	if ui_layer != null and city_panel.get_parent() == ui_layer:
 		ui_layer.move_child(city_panel, ui_layer.get_child_count() - 1)
-	city_panel.offset_bottom = 430.0
+	city_panel.offset_bottom = 356.0
 	city_panel.visible = true
 	map_root.queue_redraw()
+
+
+## 刚开图时的默认详情页：显示咸阳（找不到就退回占位）
+func _panel_default() -> void:
+	for c in TG.cities():
+		if String(c["name"]) == "咸阳":
+			_open_city_panel(c)
+			return
+	_panel_placeholder()
 
 
 ## 面板常显：没选中任何点位时（刚开图 / 点了空地）显示占位，不隐藏
@@ -2352,6 +2361,13 @@ func _panel_placeholder() -> void:
 	_panel_place = {}
 	(city_panel.get_node("Title") as Label).text = "地 图"
 	(city_panel.get_node("Sub") as Label).text = "点城 / 关城 / 汉县查看详情"
+	var ph_pic := city_panel.get_node_or_null("Pic") as TextureRect
+	if ph_pic != null:
+		ph_pic.texture = null
+		ph_pic.visible = false
+	var ph_desc := city_panel.get_node_or_null("Desc") as Label
+	if ph_desc != null:
+		ph_desc.text = ""
 	city_panel.offset_bottom = 92.0      # 占位时面板矮一点，别留一大块空
 	(city_panel.get_node("Opt0") as Button).visible = false
 	(city_panel.get_node("Opt1") as Button).visible = false
@@ -2379,7 +2395,7 @@ func _open_place_panel(title_txt: String, sub_txt: String, ll: Vector2) -> void:
 	(city_panel.get_node("Opt1") as Button).visible = false
 	if ui_layer != null and city_panel.get_parent() == ui_layer:
 		ui_layer.move_child(city_panel, ui_layer.get_child_count() - 1)
-	city_panel.offset_bottom = 430.0
+	city_panel.offset_bottom = 356.0
 	city_panel.visible = true
 	map_root.queue_redraw()
 
@@ -2421,7 +2437,8 @@ func _settle_fill_panel(nm: String) -> void:
 	var sub := city_panel.get_node("Sub") as Label
 	if sub != null:
 		var fac := String(row.get("faction", ""))
-		var tname := String(row.get("type", ""))
+		var tmap := {"capital": "都城", "city": "城", "town": "镇", "fort": "关", "village": "邑"}
+		var tname: String = tmap.get(String(row.get("type", "")), String(row.get("type", "")))
 		sub.text = "%s · %s" % [fac, tname] if fac != "" else tname
 
 
@@ -2697,11 +2714,11 @@ func _setup_map_shader() -> void:
 	# 优先用半分辨率（16MB），没有就退回 8192（64MB）
 	var w := 4096
 	var h := 2048
-	var f := FileAccess.open("res://data/dem_map_lo.bin", FileAccess.READ)
+	var f := FileAccess.open("res://data/raw/dem_map_lo.bin", FileAccess.READ)
 	if f == null:
 		w = 8192
 		h = 4096
-		f = FileAccess.open("res://data/dem_map.bin", FileAccess.READ)
+		f = FileAccess.open("res://data/raw/dem_map.bin", FileAccess.READ)
 	if f == null:
 		print("[地图] 缺少高程纹理，退回烘焙纹理")
 		return
@@ -2728,7 +2745,7 @@ func _setup_map_shader() -> void:
 	_map_mat.set_shader_parameter("dem_size", Vector2(float(w), float(h)))
 	_map_mat.set_shader_parameter("noise_tex", nt)
 	# 地貌编号贴图（预烘焙，调用游戏自己的 landform_kind）
-	var lf_f := FileAccess.open("res://data/landform_id.bin", FileAccess.READ)
+	var lf_f := FileAccess.open("res://data/generated/landform_id.bin", FileAccess.READ)
 	if lf_f != null:
 		var lb := lf_f.get_buffer(lf_f.get_length())
 		lf_f.close()
@@ -2756,14 +2773,14 @@ func _setup_map_shader() -> void:
 					Image.create_from_data(32, 1, false, Image.FORMAT_RGB8, pal)))
 	# 舆图符号层已经取消（用户要求 2D 地图纯色）。landform_db 里的 SYMBOL_* 表暂时留着不用。
 	# 离线底图：高程配色 + Hillshade（build_map_layers.py 生成）
-	var cf := FileAccess.open("res://data/map_color.bin", FileAccess.READ)
+	var cf := FileAccess.open("res://data/generated/map_color.bin", FileAccess.READ)
 	if cf != null:
 		var cb := cf.get_buffer(cf.get_length())
 		cf.close()
 		var cimg := Image.create_from_data(8192, 4096, false, Image.FORMAT_RGB8, cb)
 		_map_mat.set_shader_parameter("color_tex", ImageTexture.create_from_image(cimg))
 		print("[地图] 配色底图 %d MB" % int(cb.size() / 1048576))
-	var sf := FileAccess.open("res://data/map_shade.bin", FileAccess.READ)
+	var sf := FileAccess.open("res://data/generated/map_shade.bin", FileAccess.READ)
 	if sf != null:
 		var sb := sf.get_buffer(sf.get_length())
 		sf.close()
@@ -3328,7 +3345,7 @@ func _load_vec_terrain() -> void:
 	if _vec_loaded:
 		return
 	_vec_loaded = true
-	var path := "res://data/terrain_contours.bin"
+	var path := "res://data/generated/terrain_contours.bin"
 	if not FileAccess.file_exists(path):
 		print("[矢量] 没有数据：", path)
 		return
@@ -3538,7 +3555,7 @@ func _load_lines() -> void:
 	if _line_loaded:
 		return
 	_line_loaded = true
-	var path := "res://data/map_contour.bin"
+	var path := "res://data/generated/map_contour.bin"
 	if not FileAccess.file_exists(path):
 		return
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -3720,7 +3737,7 @@ func _settle_icon(kind: String) -> Texture2D:
 var _settle_rows: Array = []
 var _settle_by_name := {}
 var _settle_mtime: int = -1
-const SETTLE_CFG := "res://data/settlements.json"
+const SETTLE_CFG := "res://data/generated/settlements.json"
 
 
 func _load_settlements() -> void:
