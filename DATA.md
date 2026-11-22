@@ -73,3 +73,28 @@ Release 附件不占 LFS 配额，单独下载一次即可。
 - 提交：代码、shader、`.tres`、文档、脚本、贴图；
 - 不提交：`*.bin` 大文件、`.godot/`、`_tiles_cache/`、`_tiles_z6/`、备份目录、原始 zip；
 - 每完成一个可验证功能提交一次，提交前跑 `tools/run_tests.ps1`（6 项 ≈ 70 秒）。
+
+## 数据来源与许可
+
+### 地形
+
+- **DEM**：ETOPO / SRTM 派生，公有领域数据；经本仓库 	ools/map/ 处理后生成
+  dem2k.bin、dem_map.bin、map_color.bin、map_shade.bin。
+
+### 河流
+
+- **HydroRIVERS v10**（WWF / HydroSHEDS）
+  许可：**CC-BY 4.0**（可商用，需署名）
+  署名文字（发行版必须包含）：
+  > River network derived from HydroRIVERS v10 (WWF / HydroSHEDS), licensed under CC BY 4.0.
+  > https://www.hydrosheds.org/
+  处理脚本：	ools/map/import_shp_rivers.py → game/data/generated/rivers.bin
+
+### 贴图
+
+- 地表贴图：ambientCG（CC0）
+
+### 聚落
+
+- 城池/史事/汉县坐标：CHGIS V6（学术用途）、史书考据、手工校订
+- 域外聚落：手工整理
