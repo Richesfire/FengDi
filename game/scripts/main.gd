@@ -1719,11 +1719,45 @@ func _draw_hydro_layer() -> void:
 	map_hydro.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
+## 读离线河流数据 rivers.bin（RVBN 格式，见 tools/map/prepare_rivers.py）
+func _load_rivers_bin() -> bool:
+	var path := "res://data/generated/rivers.bin"
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	if f.get_buffer(4).get_string_from_ascii() != "RVBN":
+		f.close()
+		return false
+	var _ver := f.get_32()
+	var count := f.get_32()
+	_riv_list.clear()
+	for _i in count:
+		var n := f.get_32()
+		var mn := Vector2(f.get_float(), f.get_float())
+		var mx := Vector2(f.get_float(), f.get_float())
+		var pts := PackedVector2Array()
+		pts.resize(n)
+		for k in n:
+			pts[k] = Vector2(f.get_float(), f.get_float())
+		# 没有等级字段：按跨度估个粗细档（大江大河跨度大）
+		var span: float = maxf(mx.x - mn.x, mx.y - mn.y)
+		var lvl: int = 2 if span > 8.0 else (4 if span > 2.5 else 6)
+		_riv_list.append({"bb": Rect2(mn, mx - mn), "p": pts, "r": lvl})
+	f.close()
+	print("[水系] rivers.bin %d 条" % _riv_list.size())
+	return _riv_list.size() > 0
+
+
+
 ## 加载水系并建 0.5° 空间网格（供村庄近水判定）
 func _ensure_hydro() -> void:
 	if _hydro_loaded:
 		return
 	_hydro_loaded = true
+	# 优先读离线预处理结果（合并/延伸/加密/绕行都已在 tools/map/prepare_rivers.py 里做完），
+	# 地图和 3D 共用同一份，启动也不用再跑几百毫秒的处理。
+	if _load_rivers_bin():
+		return
 	var f := FileAccess.open("res://data/raw/hydro.json", FileAccess.READ)
 	if f == null:
 		return
