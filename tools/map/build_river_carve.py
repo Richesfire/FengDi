@@ -22,7 +22,7 @@ RIVERS = ROOT / "game" / "data" / "generated" / "rivers.bin"
 OUT = ROOT / "game" / "data" / "generated" / "river_carve.bin"
 
 W, H = 16384, 8192      # 2.4 km 一格，才能画出 1~2 km 的河槽壁
-UNIT = 0.2        # 每级 0.2 m，uint8 最大 51 m
+UNIT = 0.25       # 每级 0.25 km（距离），uint8 最大 63 km
 
 
 def read_rivers():
@@ -50,7 +50,7 @@ def main():
         half_km = float(sys.argv[sys.argv.index("--half-km") + 1])
 
     lines = read_rivers()
-    grid = np.zeros((H, W), dtype=np.uint8)
+    grid = np.zeros((H, W), dtype=np.uint8)   # 每格 = 到最近河线的距离 / 0.25 km
     step = 1.0 / W * 360.0 / 4.0     # 沿河采样步长（约 0.02°）
     cell_km = 40075.0 / W          # 一格多少公里（16384 网格约 2.4 km）
 
@@ -73,12 +73,11 @@ def main():
                         if not (0 <= px < W and 0 <= py < H):
                             continue
                         d_km = ((dx * dx + dy * dy) ** 0.5) * cell_km
-                        if d_km > half_km:
+                        if d_km > 32.0:
                             continue
-                        v = depth * (1.0 - d_km / half_km)
-                        q = int(round(v / UNIT))
-                        if q > grid[py, px]:
-                            grid[py, px] = q
+                        q = int(round(d_km / UNIT))
+                        if q < grid[py, px] or grid[py, px] == 0:
+                            grid[py, px] = max(q, 1)
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     grid.tofile(OUT)

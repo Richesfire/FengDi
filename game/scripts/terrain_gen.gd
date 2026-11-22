@@ -1500,7 +1500,7 @@ static func feat_delta(lon: float, lat: float, h: float, spacing: float) -> floa
 
 ## spacing 为网格顶点间距（米）：间距多大，就只保留能分辨的尺度，避免混叠。
 ## spacing <= 0 表示全精度（玩家位置、植被、小地图）。
-## 河槽下陷：由 tools/map/build_river_carve.py 生成的 16384x8192 栅格（单位 0.2 m）
+## 到最近河线的距离（km）：由 tools/map/build_river_carve.py 生成，16384x8192，单位 0.25 km
 static var _carve: PackedByteArray = PackedByteArray()
 static var _carve_loaded := false
 
@@ -1518,7 +1518,15 @@ static func _carve_at(lon: float, lat: float) -> float:
 	if x < 0 or x >= 16384 or y < 0 or y >= 8192:
 		return 0.0
 	var v := _carve[y * 16384 + x]
-	return float(v) * 0.2 if v > 0 else 0.0
+	return float(v) * 0.25 if v > 0 else 99.0
+
+
+## 河槽深度：离河线 3 km 内按线性给深（8 m），以外为 0
+static func _river_depth(lon: float, lat: float) -> float:
+	var d := _carve_at(lon, lat)
+	if d >= 3.0:
+		return 0.0
+	return 8.0 * (1.0 - d / 3.0)
 
 
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
@@ -1529,7 +1537,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		return h
 	if spacing <= 0.0:
 		return h + (detail_fine(lon, lat, h) + detail_coarse(lon, lat, h)
-				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale - _carve_at(lon, lat)
+				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale - _river_depth(lon, lat)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	if f > 0.002:
@@ -1538,7 +1546,12 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		h += detail_coarse(lon, lat, h) * c * dscale
 		h += stamps_height(lon, lat) * c * dscale
 	h += feat_delta(lon, lat, h, spacing) * dscale
-	return h - _carve_at(lon, lat)
+	# 河岸细节：只在离河线 5 km 内加高频起伏，远处不受影响
+	var rd := _carve_at(lon, lat)
+	var rw := clampf(1.0 - rd / 5.0, 0.0, 1.0)
+	if rw > 0.001:
+		h += detail_fine(lon, lat, h) * 0.35 * rw
+	return h - _river_depth(lon, lat)
 
 
 # =====================================================================
