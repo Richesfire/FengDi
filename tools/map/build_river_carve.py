@@ -43,15 +43,16 @@ def read_rivers():
 
 def main():
     depth = 40.0
-    half = 1
+    half_km = 4.0
     if "--depth" in sys.argv:
         depth = float(sys.argv[sys.argv.index("--depth") + 1])
-    if "--half" in sys.argv:
-        half = int(sys.argv[sys.argv.index("--half") + 1])
+    if "--half-km" in sys.argv:
+        half_km = float(sys.argv[sys.argv.index("--half-km") + 1])
 
     lines = read_rivers()
     grid = np.zeros((H, W), dtype=np.uint8)
     step = 1.0 / W * 360.0 / 4.0     # 沿河采样步长（约 0.02°）
+    cell_km = 40075.0 / W          # 一格多少公里（16384 网格约 2.4 km）
 
     for pts in lines:
         for k in range(len(pts) - 1):
@@ -64,13 +65,17 @@ def main():
                 lat = y0 + (y1 - y0) * t / n
                 cx = int((lon + 180.0) / 360.0 * W)
                 cy = int((90.0 - lat) / 180.0 * H)
-                for dy in range(-half, half + 1):
-                    for dx in range(-half, half + 1):
+                # 真正按格子中心到河段的距离算，而不是按格数粗算
+                half_cells = int(round(half_km / cell_km))
+                for dy in range(-half_cells - 1, half_cells + 2):
+                    for dx in range(-half_cells - 1, half_cells + 2):
                         px, py = cx + dx, cy + dy
                         if not (0 <= px < W and 0 <= py < H):
                             continue
-                        d = max(abs(dx), abs(dy))
-                        v = depth * (1.0 - d / (half + 1.0))
+                        d_km = ((dx * dx + dy * dy) ** 0.5) * cell_km
+                        if d_km > half_km:
+                            continue
+                        v = depth * (1.0 - d_km / half_km)
                         q = int(round(v / UNIT))
                         if q > grid[py, px]:
                             grid[py, px] = q
