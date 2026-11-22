@@ -1674,14 +1674,30 @@ func _draw_hydro_layer() -> void:
 		# 笔触化：宽而淡的墨晕 + 细而实的笔心，线宽随缩放略微加粗
 		var pts: PackedVector2Array = r["p"]
 		# 宽度按等级分级：等级数字越小河越大（黄河/长江 r=1~3，支流到 7）
+		# 按真实宽度画：等级 -> 米 -> 度；缩小后自然变细，不再放大成一堆粗线
 		var lvl := int(r["r"])
-		var wscale := clampf((7.0 - float(lvl)) / 6.0, 0.30, 1.60)
-		var core_w: float = (1.3 + 2.4 * wscale) + clampf(map_zoom * 0.014, 0.0, 2.0)
+		var real_m: float = clampf(110.0 * pow(1.7, 6.0 - float(lvl)), 60.0, 1200.0)
+		# 真实宽度换算成像素：宽度(度) × 每度像素数；再保证至少 1 像素可见
+		var core_w: float = maxf((real_m / 111000.0) * ppd, 1.0)
+		core_w = minf(core_w, 14.0)
 		var col := Color(0.24, 0.31, 0.37, (0.55 if major else 0.38) * fade)
 		var halo := Color(0.24, 0.31, 0.37, (0.16 if major else 0.11) * fade)
 		var col2 := col
 		var halo2 := halo
 		# Chaikin 平滑一次再画：原始折线点距大，直接画会有硬折角
+		# 低倍（每度像素少）时抽稀：细节点在屏幕上重合，画了也看不见
+		var decim := 1
+		if ppd < 8.0:
+			decim = 4
+		elif ppd < 20.0:
+			decim = 2
+		if decim > 1 and pts.size() > 24:
+			var thin := PackedVector2Array()
+			for qd in range(0, pts.size(), decim):
+				thin.append(pts[qd])
+			thin.append(pts[pts.size() - 1])
+			pts = thin
+
 		var smooth := PackedVector2Array()
 		for i2 in range(pts.size() - 1):
 			var a2 := pts[i2]
@@ -4048,6 +4064,8 @@ func _load_settlements() -> void:
 
 
 func _draw_settle_layer(cr: Rect2) -> void:
+	if map_zoom < 3.0:
+		return    # 全球视角图标全挤在一起，先不画
 	_load_settlements()
 	if _settle_rows.is_empty():
 		return

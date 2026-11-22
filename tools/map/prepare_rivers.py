@@ -27,7 +27,7 @@ OUT = ROOT / "game" / "data" / "generated" / "rivers.bin"
 DEM_W, DEM_H = 16384, 8192
 DEM_MIN, DEM_MAX = -11000.0, 9000.0
 
-MERGE_GAP = 0.06
+MERGE_GAP = 0.25
 DENSE_GAP = 0.12
 MOUNTAIN = 700.0
 SEA_LEVEL = -5.0
@@ -55,6 +55,22 @@ def dist(a, b):
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
 
+
+def hairpin(a_tail, b_head, min_angle=90.0):
+    """检查接上去会不会回折（发卡弯）：夹角小于阈值就拒绝。"""
+    import math
+    if len(a_tail) < 2 or len(b_head) < 2:
+        return False
+    v1 = (a_tail[-1][0] - a_tail[-2][0], a_tail[-1][1] - a_tail[-2][1])
+    v2 = (b_head[1][0] - b_head[0][0], b_head[1][1] - b_head[0][1])
+    n1 = math.hypot(*v1); n2 = math.hypot(*v2)
+    if n1 < 1e-9 or n2 < 1e-9:
+        return False
+    cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+    return ang < min_angle
+
+
 def merge(rivs):
     """端点合并，四种接法。"""
     rounds = 0
@@ -68,13 +84,13 @@ def merge(rivs):
             while j < len(rivs):
                 b = rivs[j]
                 joined = None
-                if dist(a[-1], b[0]) < MERGE_GAP:
+                if dist(a[-1], b[0]) < MERGE_GAP and not hairpin(a, b):
                     joined = a + b[1:]
-                elif dist(a[-1], b[-1]) < MERGE_GAP:
+                elif dist(a[-1], b[-1]) < MERGE_GAP and not hairpin(a, b[::-1]):
                     joined = a + b[::-1][1:]
-                elif dist(a[0], b[-1]) < MERGE_GAP:
+                elif dist(a[0], b[-1]) < MERGE_GAP and not hairpin(b, a):
                     joined = b + a[1:]
-                elif dist(a[0], b[0]) < MERGE_GAP:
+                elif dist(a[0], b[0]) < MERGE_GAP and not hairpin(b[::-1], a):
                     joined = b[::-1] + a[1:]
                 if joined:
                     rivs[i] = joined
@@ -198,7 +214,7 @@ def main():
         pts = extend_mouth(pts, hgt)
         pts = densify(pts)
         pts = reroute(pts, hgt)
-        pts = trim_lake_cross(pts, hgt)
+        # 不剔点：河段断在低洼处也是真实河道，剔了反而成断口
         if len(pts) >= 2:
             out.append(pts)
     print("最终 %d 条，总点数 %d" % (len(out), sum(len(p) for p in out)))
