@@ -333,9 +333,7 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 		if poly.size() < 3:
 			continue
 		# 用三角形重心判海陆：裁剪后的第一个点常常正好落在岸线上，掩膜会判成陆地
-		var la := lonlat_of((a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0)
-		if not TG.is_water(la.x, la.y):
-			continue
+		# 水面判据与地图一致：只看高程是否低于 0（海、湖、内陆水域同一套）
 		for k in range(1, poly.size() - 1):
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(poly[0].x, 0.0, poly[0].y))
@@ -389,7 +387,7 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			prev = xz
 			prev_h = h
 	var lak := 0
-	for l in _hydro_lakes:
+	for l in []:   # 湖泊改由高程水面表现，不再单独铺多边形
 		var poly: Array = l["p"]
 		var pts2: Array = []
 		var sum := Vector2.ZERO
