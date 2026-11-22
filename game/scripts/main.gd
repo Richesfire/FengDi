@@ -55,6 +55,7 @@ var _sun: DirectionalLight3D
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
+var _debug_soul := false
 var _debug_shot := ""
 var _debug_shot_delay := 3.0
 var _debug_shots: Array = []
@@ -264,6 +265,8 @@ func _parse_args() -> void:
 				_debug_up = float(p[2])
 		elif a == "--fresh":
 			_debug_fresh = true
+		elif a == "--soul":
+			_debug_soul = true
 		elif a.begins_with("--shot="):
 			_debug_shot = a.substr(7)
 		elif a.begins_with("--shotdelay="):
@@ -832,6 +835,11 @@ func _start_game() -> void:
 		_th()._selftest()
 	if sv.has("soul"):
 		player.soul = bool(sv["soul"])
+	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
+	if _debug_soul and player != null:
+		player.soul = true
+		if _debug_up > 0.0:
+			player.global_position.y = _debug_up
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
