@@ -31,7 +31,7 @@ MERGE_GAP = 0.06
 DENSE_GAP = 0.12
 MOUNTAIN = 700.0
 SEA_LEVEL = -5.0
-MAX_LEVEL = 2      # 只保留主干河（1~2 级）
+MAX_LEVEL = 9      # 不过滤：与 3D 世界用同一份 hydro.json 全量河道
 
 
 class Height:
