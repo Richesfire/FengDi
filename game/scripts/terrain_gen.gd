@@ -1521,12 +1521,12 @@ static func _carve_at(lon: float, lat: float) -> float:
 	return float(v) * 0.25 if v > 0 else 99.0
 
 
-## 河槽深度：离河线 3 km 内按线性给深（8 m），以外为 0
+## 河槽深度：离河线 6 km 内按线性给深（8 m），以外为 0
 static func _river_depth(lon: float, lat: float) -> float:
 	var d := _carve_at(lon, lat)
-	if d >= 3.0:
+	if d >= 6.0:
 		return 0.0
-	return 8.0 * (1.0 - d / 3.0)
+	return 8.0 * (1.0 - d / 6.0)
 
 
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
@@ -1548,10 +1548,14 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	h += feat_delta(lon, lat, h, spacing) * dscale
 	# 河岸细节：只在离河线 5 km 内加高频起伏，远处不受影响
 	var rd := _carve_at(lon, lat)
-	var rw := clampf(1.0 - rd / 5.0, 0.0, 1.0)
+	var rw := clampf(1.0 - rd / 9.0, 0.0, 1.0)
 	if rw > 0.001:
 		h += detail_fine(lon, lat, h) * 0.35 * rw
-	return h - _river_depth(lon, lat)
+	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
+	var carved := h - _river_depth(lon, lat)
+	if h > 1.0 and carved < 0.8:
+		carved = 0.8
+	return carved
 
 
 # =====================================================================
