@@ -371,18 +371,23 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 				var d := (xz - prev)
 				if d.length() > 0.5:
 					var nrm := Vector2(-d.y, d.x).normalized() * (w * 0.5)
+					# 每条边各自采样地形，水面就不会悬空
+					var h_pl := height_xyz(prev.x + nrm.x, prev.y + nrm.y) + 0.10
+					var h_pr := height_xyz(prev.x - nrm.x, prev.y - nrm.y) + 0.10
+					var h_cl := height_xyz(xz.x + nrm.x, xz.y + nrm.y) + 0.10
+					var h_cr := height_xyz(xz.x - nrm.x, xz.y - nrm.y) + 0.10
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(prev.x + nrm.x, prev_h, prev.y + nrm.y))
+					st.add_vertex(Vector3(prev.x + nrm.x, h_pl, prev.y + nrm.y))
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(xz.x + nrm.x, h, xz.y + nrm.y))
+					st.add_vertex(Vector3(xz.x + nrm.x, h_cl, xz.y + nrm.y))
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(prev.x - nrm.x, prev_h, prev.y - nrm.y))
+					st.add_vertex(Vector3(prev.x - nrm.x, h_pr, prev.y - nrm.y))
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(prev.x - nrm.x, prev_h, prev.y - nrm.y))
+					st.add_vertex(Vector3(prev.x - nrm.x, h_pr, prev.y - nrm.y))
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(xz.x + nrm.x, h, xz.y + nrm.y))
+					st.add_vertex(Vector3(xz.x + nrm.x, h_cl, xz.y + nrm.y))
 					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(xz.x - nrm.x, h, xz.y - nrm.y))
+					st.add_vertex(Vector3(xz.x - nrm.x, h_cr, xz.y - nrm.y))
 					riv += 1
 			prev = xz
 			prev_h = h
