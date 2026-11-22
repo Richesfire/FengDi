@@ -1521,9 +1521,11 @@ static func _carve_at(lon: float, lat: float) -> float:
 	return float(v) * 0.05 if v > 0 else 0.0
 
 
-## 河槽深度：直接读离线栅格（按每条河的宽度定深，越宽的河越深）
-static func _river_depth(lon: float, lat: float) -> float:
-	return _carve_at(lon, lat)
+const RiverSurface := preload("res://scripts/river_surface.gd")
+
+## 河槽：顶点级精确对接（河段索引 + 水位表），替代 2.4km 栅格
+static func _river_apply(lon: float, lat: float, h: float) -> float:
+	return RiverSurface.apply(lon, lat, h)
 
 
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
@@ -1534,7 +1536,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		return h
 	if spacing <= 0.0:
 		return h + (detail_fine(lon, lat, h) + detail_coarse(lon, lat, h)
-				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale - _river_depth(lon, lat)
+				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	if f > 0.002:
@@ -1548,7 +1550,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if rw > 0.001:
 		h += detail_fine(lon, lat, h) * 0.35 * rw
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	var carved := h - _river_depth(lon, lat)
+	var carved: float = _river_apply(lon, lat, h)
 	if h > 1.0 and carved < 0.8:
 		carved = 0.8
 	return carved

@@ -21,6 +21,8 @@ var _mesh: MeshInstance3D
 var _body: StaticBody3D
 var _veg: Node3D
 var _city_root: Node3D
+const RiverSurface := preload("res://scripts/river_surface.gd")
+
 var _water: MeshInstance3D
 
 var center_lon := 113.72
@@ -375,12 +377,18 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 				if d.length() > 0.5:
 					var nrm := Vector2(-d.y, d.x).normalized() * (w * 0.5)
 					# 每条边各自采样地形，水面就不会悬空
-					# 水面是水平的：每段取两岸较低者，整段同一个高度（不再逐边贴地形）
-					var h_pl := minf(height_xyz(prev.x + nrm.x, prev.y + nrm.y),
-							height_xyz(prev.x - nrm.x, prev.y - nrm.y)) + 0.05
+					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
+					var lp := lonlat_of(prev.x, prev.y)
+					var lc := lonlat_of(xz.x, xz.y)
+					var h_pl: float = RiverSurface.level(lp.x, lp.y)
+					if h_pl < -900.0:
+						h_pl = minf(height_xyz(prev.x + nrm.x, prev.y + nrm.y),
+								height_xyz(prev.x - nrm.x, prev.y - nrm.y)) + 0.05
 					var h_pr := h_pl
-					var h_cl := minf(height_xyz(xz.x + nrm.x, xz.y + nrm.y),
-							height_xyz(xz.x - nrm.x, xz.y - nrm.y)) + 0.05
+					var h_cl: float = RiverSurface.level(lc.x, lc.y)
+					if h_cl < -900.0:
+						h_cl = minf(height_xyz(xz.x + nrm.x, xz.y + nrm.y),
+								height_xyz(xz.x - nrm.x, xz.y - nrm.y)) + 0.05
 					var h_cr := h_cl
 					st.set_normal(Vector3.UP)
 					st.add_vertex(Vector3(prev.x + nrm.x, h_pl, prev.y + nrm.y))
