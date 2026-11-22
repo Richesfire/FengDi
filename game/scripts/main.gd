@@ -1676,7 +1676,7 @@ func _draw_hydro_layer() -> void:
 		# 宽度按等级分级：等级数字越小河越大（黄河/长江 r=1~3，支流到 7）
 		var lvl := int(r["r"])
 		var wscale := clampf((7.0 - float(lvl)) / 6.0, 0.30, 1.60)
-		var core_w: float = (0.9 + 1.7 * wscale) + clampf(map_zoom * 0.012, 0.0, 1.6)
+		var core_w: float = (1.3 + 2.4 * wscale) + clampf(map_zoom * 0.014, 0.0, 2.0)
 		var col := Color(0.24, 0.31, 0.37, (0.55 if major else 0.38) * fade)
 		var halo := Color(0.24, 0.31, 0.37, (0.16 if major else 0.11) * fade)
 		var col2 := col
@@ -1693,7 +1693,7 @@ func _draw_hydro_layer() -> void:
 		smooth.append(pts[pts.size() - 1])
 		var solid := smooth
 		var tail := PackedVector2Array()
-		var ncut := mini(5, smooth.size() / 3)
+		var ncut := mini(10, smooth.size() / 2)
 		if ncut >= 2:
 			solid = smooth.slice(0, smooth.size() - ncut)
 			tail = smooth.slice(smooth.size() - ncut - 1)

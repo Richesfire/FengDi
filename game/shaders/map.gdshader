@@ -186,9 +186,11 @@ void fragment() {
 	float wmask = smoothstep(-wf, wf, -h);          // 0=纯陆 1=纯水，边界 1-2 像素过渡
 	if (wmask > 0.001) {
 		float depth = clamp(-h / 3500.0, 0.0, 1.0);
-		vec3 shall = vec3(0.47, 0.55, 0.55);
-		vec3 deepc = vec3(0.27, 0.34, 0.39);
-		vec3 sea = mix(shall, deepc, smoothstep(0.0, 1.0, depth));
+		vec3 shoal = vec3(0.55, 0.62, 0.60);   // 0~40m 浅滩
+		vec3 shall = vec3(0.47, 0.55, 0.55);   // 40~600m
+		vec3 deepc = vec3(0.22, 0.29, 0.35);   // 600m 以下
+		vec3 sea = mix(shoal, shall, smoothstep(0.0, 0.012, depth));
+		sea = mix(sea, deepc, smoothstep(0.012, 0.18, depth));
 		// 水纹：横向细纹，越深越淡
 		float wy = texture(noise_tex, vec2(uv.x * 300.0, uv.y * 2600.0)).r;
 		float wave = smoothstep(0.55, 0.95, wy) * (1.0 - 0.7 * depth);
