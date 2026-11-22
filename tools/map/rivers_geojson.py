@@ -25,7 +25,7 @@ def read_bin():
     lines = []
     for _ in range(count):
         n = struct.unpack_from("<I", raw, i)[0]
-        i += 4 + 16
+        i += 4 + 16 + 4      # n + bbox + level
         pts = [struct.unpack_from("<2f", raw, i + 8 * k) for k in range(n)]
         i += 8 * n
         lines.append(pts)

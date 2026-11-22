@@ -1500,7 +1500,7 @@ static func feat_delta(lon: float, lat: float, h: float, spacing: float) -> floa
 
 ## spacing 为网格顶点间距（米）：间距多大，就只保留能分辨的尺度，避免混叠。
 ## spacing <= 0 表示全精度（玩家位置、植被、小地图）。
-## 河槽下陷：由 tools/map/build_river_carve.py 生成的 4096x2048 栅格（单位 0.05 m）
+## 河槽下陷：由 tools/map/build_river_carve.py 生成的 16384x8192 栅格（单位 0.2 m）
 static var _carve: PackedByteArray = PackedByteArray()
 static var _carve_loaded := false
 
@@ -1513,12 +1513,12 @@ static func _carve_at(lon: float, lat: float) -> float:
 			f.close()
 	if _carve.is_empty():
 		return 0.0
-	var x := int((lon + 180.0) / 360.0 * 4096.0)
-	var y := int((90.0 - lat) / 180.0 * 2048.0)
-	if x < 0 or x >= 4096 or y < 0 or y >= 2048:
+	var x := int((lon + 180.0) / 360.0 * 16384.0)
+	var y := int((90.0 - lat) / 180.0 * 8192.0)
+	if x < 0 or x >= 16384 or y < 0 or y >= 8192:
 		return 0.0
-	var v := _carve[y * 4096 + x]
-	return float(v) * 0.05 if v > 0 else 0.0
+	var v := _carve[y * 16384 + x]
+	return float(v) * 0.2 if v > 0 else 0.0
 
 
 static func height_ll(lon: float, lat: float, spacing: float) -> float:

@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RIVERS = ROOT / "game" / "data" / "generated" / "rivers.bin"
 OUT = ROOT / "game" / "data" / "generated" / "river_carve.bin"
 
-W, H = 4096, 2048
-UNIT = 0.05
+W, H = 16384, 8192      # 2.4 km 一格，才能画出 1~2 km 的河槽壁
+UNIT = 0.2        # 每级 0.2 m，uint8 最大 51 m
 
 
 def read_rivers():
@@ -34,7 +34,7 @@ def read_rivers():
     lines = []
     for _ in range(count):
         n = struct.unpack_from("<I", raw, i)[0]
-        i += 4 + 16
+        i += 4 + 16 + 4      # n + bbox + level
         pts = [struct.unpack_from("<2f", raw, i + 8 * k) for k in range(n)]
         i += 8 * n
         lines.append(pts)
@@ -42,7 +42,7 @@ def read_rivers():
 
 
 def main():
-    depth = 6.0
+    depth = 40.0
     half = 1
     if "--depth" in sys.argv:
         depth = float(sys.argv[sys.argv.index("--depth") + 1])
