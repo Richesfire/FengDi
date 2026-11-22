@@ -1671,8 +1671,6 @@ func _draw_hydro_layer() -> void:
 			continue
 		var major: bool = int(r["r"]) <= 3
 		# 低倍只画主河道，支流太密会糊成一片（也省 CPU）
-		if not major and map_zoom < 40.0:
-			continue
 		# 笔触化：宽而淡的墨晕 + 细而实的笔心，线宽随缩放略微加粗
 		var pts: PackedVector2Array = r["p"]
 		# 宽度按等级分级：等级数字越小河越大（黄河/长江 r=1~3，支流到 7）
