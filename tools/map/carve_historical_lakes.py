@@ -17,6 +17,12 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
+# 三份高程都要刻：dem2k 供 3D/配色，dem_map 供地图高倍逐像素，dem_map_lo 是低分辨率备份
+DEM_SET = [
+    ("dem2k.bin", 16384, 8192),
+    ("dem_map.bin", 8192, 4096),
+    ("dem_map_lo.bin", 4096, 2048),
+]
 DEM = ROOT / "game" / "data" / "raw" / "dem2k.bin"
 BAK = ROOT / "game" / "data" / "raw" / "dem2k.bin.bak"
 HYDRO = ROOT / "game" / "data" / "raw" / "hydro.json"
