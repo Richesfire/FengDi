@@ -42,8 +42,8 @@ def read_rivers():
 
 
 def main():
-    depth = 40.0
-    half_km = 4.0
+    depth = 8.0
+    half_km = 3.0
     if "--depth" in sys.argv:
         depth = float(sys.argv[sys.argv.index("--depth") + 1])
     if "--half-km" in sys.argv:
