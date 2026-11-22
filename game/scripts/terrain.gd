@@ -375,10 +375,13 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 				if d.length() > 0.5:
 					var nrm := Vector2(-d.y, d.x).normalized() * (w * 0.5)
 					# 每条边各自采样地形，水面就不会悬空
-					var h_pl := height_xyz(prev.x + nrm.x, prev.y + nrm.y) + 0.10
-					var h_pr := height_xyz(prev.x - nrm.x, prev.y - nrm.y) + 0.10
-					var h_cl := height_xyz(xz.x + nrm.x, xz.y + nrm.y) + 0.10
-					var h_cr := height_xyz(xz.x - nrm.x, xz.y - nrm.y) + 0.10
+					# 水面是水平的：每段取两岸较低者，整段同一个高度（不再逐边贴地形）
+					var h_pl := minf(height_xyz(prev.x + nrm.x, prev.y + nrm.y),
+							height_xyz(prev.x - nrm.x, prev.y - nrm.y)) + 0.05
+					var h_pr := h_pl
+					var h_cl := minf(height_xyz(xz.x + nrm.x, xz.y + nrm.y),
+							height_xyz(xz.x - nrm.x, xz.y - nrm.y)) + 0.05
+					var h_cr := h_cl
 					st.set_normal(Vector3.UP)
 					st.add_vertex(Vector3(prev.x + nrm.x, h_pl, prev.y + nrm.y))
 					st.set_normal(Vector3.UP)
