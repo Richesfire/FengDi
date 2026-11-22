@@ -31,6 +31,7 @@ MERGE_GAP = 0.06
 DENSE_GAP = 0.12
 MOUNTAIN = 700.0
 SEA_LEVEL = -5.0
+MAX_LEVEL = 2      # 只保留主干河（1~2 级）
 
 
 class Height:
@@ -181,8 +182,9 @@ def main():
     rivs = []
     for r in hydro.get("rivers", []):
         pts = [(round(float(q[0]), 5), round(float(q[1]), 5)) for q in r["p"]]
-        if len(pts) >= 2:
-            rivs.append((int(r.get("r", 5)), pts))
+        lvl = int(r.get("r", 5))
+        if len(pts) >= 2 and lvl <= MAX_LEVEL:
+            rivs.append((lvl, pts))
 
     print("原始河段 %d 条" % len(rivs))
     levels = [lv for lv, _ in rivs]
