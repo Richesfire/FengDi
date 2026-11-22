@@ -208,8 +208,20 @@ def main():
     merged = merge(pts_only)
     print("合并后 %d 条" % len(merged))
 
-    # 合并打乱了等级对应，按长度取最近等级的宽度信息：这里只保留几何，等级按长度估
+    # 合并后仍要保留等级：用折线上任意一点去找最近的原始河段，取它的等级
+    import math as _m
+    def level_of(pts):
+        q = pts[len(pts) // 2]
+        best, bl = 1e9, 5
+        for lv, sp in rivs:
+            for t in sp[::max(1, len(sp) // 8)]:
+                d = (t[0] - q[0]) ** 2 + (t[1] - q[1]) ** 2
+                if d < best:
+                    best, bl = d, lv
+        return bl
+
     out = []
+    levels_out = []
     for pts in merged:
         pts = extend_mouth(pts, hgt)
         pts = densify(pts)
@@ -217,6 +229,7 @@ def main():
         # 不剔点：河段断在低洼处也是真实河道，剔了反而成断口
         if len(pts) >= 2:
             out.append(pts)
+            levels_out.append(level_of(pts))
     print("最终 %d 条，总点数 %d" % (len(out), sum(len(p) for p in out)))
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -224,11 +237,12 @@ def main():
         f.write(b"RVBN")
         f.write(struct.pack("<I", 1))
         f.write(struct.pack("<I", len(out)))
-        for pts in out:
+        for idx_out, pts in enumerate(out):
             xs = [p[0] for p in pts]
             ys = [p[1] for p in pts]
             f.write(struct.pack("<I", len(pts)))
             f.write(struct.pack("<4f", min(xs), min(ys), max(xs), max(ys)))
+            f.write(struct.pack("<f", float(levels_out[idx_out])))
             for p in pts:
                 f.write(struct.pack("<2f", p[0], p[1]))
     print("写出 %s（%.1f MB）" % (OUT.name, OUT.stat().st_size / 1048576))

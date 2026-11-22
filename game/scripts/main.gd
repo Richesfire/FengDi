@@ -1676,6 +1676,7 @@ func _draw_hydro_layer() -> void:
 		# 宽度按等级分级：等级数字越小河越大（黄河/长江 r=1~3，支流到 7）
 		# 按真实宽度画：等级 -> 米 -> 度；缩小后自然变细，不再放大成一堆粗线
 		var lvl := int(r["r"])
+		# 与 3D 世界完全相同的河宽公式
 		var real_m: float = clampf(110.0 * pow(1.7, 6.0 - float(lvl)), 60.0, 1200.0)
 		# 真实宽度换算成像素：宽度(度) × 每度像素数；再保证至少 1 像素可见
 		var core_w: float = maxf((real_m / 111000.0) * ppd, 1.0)
@@ -1751,13 +1752,13 @@ func _load_rivers_bin() -> bool:
 		var n := f.get_32()
 		var mn := Vector2(f.get_float(), f.get_float())
 		var mx := Vector2(f.get_float(), f.get_float())
+		var lvl_file := int(f.get_float())
 		var pts := PackedVector2Array()
 		pts.resize(n)
 		for k in n:
 			pts[k] = Vector2(f.get_float(), f.get_float())
-		# 没有等级字段：按跨度估个粗细档（大江大河跨度大）
-		var span: float = maxf(mx.x - mn.x, mx.y - mn.y)
-		var lvl: int = 2 if span > 8.0 else (4 if span > 2.5 else 6)
+		# 等级来自 rivers.bin（与 3D 世界同一套）
+		var lvl: int = lvl_file if lvl_file >= 1 and lvl_file <= 7 else 5
 		_riv_list.append({"bb": Rect2(mn, mx - mn), "p": pts, "r": lvl})
 	f.close()
 	print("[水系] rivers.bin %d 条" % _riv_list.size())
