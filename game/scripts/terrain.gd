@@ -333,7 +333,10 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 		if poly.size() < 3:
 			continue
 		# 用三角形重心判海陆：裁剪后的第一个点常常正好落在岸线上，掩膜会判成陆地
-		# 水面判据与地图一致：只看高程是否低于 0（海、湖、内陆水域同一套）
+		# 只对原始地形就低于海平面的地方铺海面（河槽是挖出来的，不能当海）
+		var cen := lonlat_of((a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0)
+		if TG.dem_at(cen.x, cen.y) >= -0.5:
+			continue
 		for k in range(1, poly.size() - 1):
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(poly[0].x, 0.0, poly[0].y))
