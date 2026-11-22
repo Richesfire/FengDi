@@ -1647,6 +1647,7 @@ func _settlements_in(lon0: float, lat0: float, lon1: float, lat1: float, max_lvl
 
 ## 江河湖泊：加载时预处理，绘制时按可见范围逐条画
 func _draw_hydro_layer() -> void:
+	return    # 地图不画河流（用户要求彻底去掉水线）
 	if _flags.has("--nohydro"):
 		return
 	_ensure_hydro()
