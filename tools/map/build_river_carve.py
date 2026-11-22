@@ -22,7 +22,7 @@ RIVERS = ROOT / "game" / "data" / "generated" / "rivers.bin"
 OUT = ROOT / "game" / "data" / "generated" / "river_carve.bin"
 
 W, H = 16384, 8192      # 2.4 km 一格，才能画出 1~2 km 的河槽壁
-UNIT = 0.25       # 每级 0.25 km（距离），uint8 最大 63 km
+UNIT = 0.05       # 每级 0.05 m（深度），uint8 最大 12.75 m
 
 
 def read_rivers():
@@ -34,10 +34,12 @@ def read_rivers():
     lines = []
     for _ in range(count):
         n = struct.unpack_from("<I", raw, i)[0]
-        i += 4 + 16 + 4      # n + bbox + level
+        i += 4 + 16
+        lv = struct.unpack_from("<f", raw, i)[0]
+        i += 4
         pts = [struct.unpack_from("<2f", raw, i + 8 * k) for k in range(n)]
         i += 8 * n
-        lines.append(pts)
+        lines.append((lv, pts))
     return lines
 
 
@@ -54,7 +56,10 @@ def main():
     step = 1.0 / W * 360.0 / 4.0     # 沿河采样步长（约 0.02°）
     cell_km = 40075.0 / W          # 一格多少公里（16384 网格约 2.4 km）
 
-    for pts in lines:
+    for lv, pts in lines:
+        river_w = min(max(110.0 * (1.7 ** (6.0 - lv)), 60.0), 1200.0)
+        half_km = river_w / 2000.0 + 0.001       # 半宽 = 河宽/2 + 1 m
+        dep = min(max(river_w / 400.0, 1.5), 8.0)  # 越宽越深
         for k in range(len(pts) - 1):
             x0, y0 = pts[k]
             x1, y1 = pts[k + 1]
@@ -66,18 +71,19 @@ def main():
                 cx = int((lon + 180.0) / 360.0 * W)
                 cy = int((90.0 - lat) / 180.0 * H)
                 # 真正按格子中心到河段的距离算，而不是按格数粗算
-                half_cells = int(round(half_km / cell_km))
+                half_cells = max(1, int(round(half_km / cell_km)))
                 for dy in range(-half_cells - 1, half_cells + 2):
                     for dx in range(-half_cells - 1, half_cells + 2):
                         px, py = cx + dx, cy + dy
                         if not (0 <= px < W and 0 <= py < H):
                             continue
                         d_km = ((dx * dx + dy * dy) ** 0.5) * cell_km
-                        if d_km > 32.0:
+                        if d_km > half_km + 2.0:
                             continue
-                        q = int(round(d_km / UNIT))
-                        if q < grid[py, px] or grid[py, px] == 0:
-                            grid[py, px] = max(q, 1)
+                        v = dep * max(0.0, 1.0 - d_km / (half_km + 2.0))
+                        q = int(round(v / UNIT))
+                        if q > grid[py, px]:
+                            grid[py, px] = q
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     grid.tofile(OUT)
