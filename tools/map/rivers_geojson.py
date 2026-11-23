@@ -25,10 +25,12 @@ def read_bin():
     lines = []
     for _ in range(count):
         n = struct.unpack_from("<I", raw, i)[0]
-        i += 4 + 16 + 4      # n + bbox + level
+        i += 4 + 16
+        lv = struct.unpack_from("<f", raw, i)[0]
+        i += 4
         pts = [struct.unpack_from("<2f", raw, i + 8 * k) for k in range(n)]
         i += 8 * n
-        lines.append(pts)
+        lines.append((int(lv), pts))
     return lines
 
 
@@ -38,11 +40,12 @@ def write_bin(lines):
         f.write(b"RVBN")
         f.write(struct.pack("<I", 1))
         f.write(struct.pack("<I", len(lines)))
-        for pts in lines:
+        for lv, pts in lines:
             xs = [p[0] for p in pts]
             ys = [p[1] for p in pts]
             f.write(struct.pack("<I", len(pts)))
             f.write(struct.pack("<4f", min(xs), min(ys), max(xs), max(ys)))
+            f.write(struct.pack("<f", float(lv)))
             for lon, lat in pts:
                 f.write(struct.pack("<2f", lon, lat))
     print("写出 %s：%d 条" % (BIN.name, len(lines)))
@@ -50,11 +53,14 @@ def write_bin(lines):
 
 def export():
     lines = read_bin()
-    feats = [{
-        "type": "Feature",
-        "properties": {"id": k},
-        "geometry": {"type": "LineString", "coordinates": [[round(x, 4), round(y, 4)] for x, y in pts]},
-    } for k, pts in enumerate(lines)]
+    feats = []
+    for k, (lv, pts) in enumerate(lines):
+        feats.append({
+            "type": "Feature",
+            "properties": {"id": k, "level": lv},
+            "geometry": {"type": "LineString",
+                          "coordinates": [[round(x, 4), round(y, 4)] for x, y in pts]},
+        })
     GEO.parent.mkdir(parents=True, exist_ok=True)
     GEO.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, ensure_ascii=False), encoding="utf-8")
     print("导出 %d 条 -> %s（%.1f MB）" % (len(lines), GEO, GEO.stat().st_size / 1048576))
@@ -70,14 +76,20 @@ def do_import():
         geom = feat.get("geometry", {})
         if geom.get("type") != "LineString":
             continue
+        props = feat.get("properties") or {}
+        try:
+            lv = int(props.get("level", 3))
+        except (TypeError, ValueError):
+            lv = 3
         pts = [(float(c[0]), float(c[1])) for c in geom.get("coordinates", []) if len(c) >= 2]
         if len(pts) >= 2:
-            lines.append(pts)
+            lines.append((lv, pts))
     if not lines:
         raise SystemExit("geojson 里没有 LineString")
     write_bin(lines)
 
 
+# 导入后提醒重生成水位表
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "export"
     export() if cmd == "export" else do_import()
