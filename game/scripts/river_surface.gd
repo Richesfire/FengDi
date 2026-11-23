@@ -123,8 +123,8 @@ static func apply(lon: float, lat: float, h: float) -> float:
 	if lv < -900.0:
 		return h
 	var bed := lv - CARRY
-	if h > bed and r.x <= r.y:
-		return bed                       # 河道内：压到水面以下
+	if r.x <= r.y:
+		return bed                       # 河道内：强制铺平成河床（低了也抬起来，否则水面悬空）
 	if h > bed:
 		# 岸边 3 m 过渡，避免硬边
 		var t: float = clampf(1.0 - (r.x - r.y) / 3.0, 0.0, 1.0)
