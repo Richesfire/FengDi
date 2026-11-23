@@ -1718,7 +1718,7 @@ func _draw_hydro_layer() -> void:
 		smooth.append(pts[pts.size() - 1])
 		var solid := smooth
 		var tail := PackedVector2Array()
-		var ncut := mini(10, smooth.size() / 2)
+		var ncut := 0    # 不做末端渐隐（用户要求去掉）
 		if ncut >= 2:
 			solid = smooth.slice(0, smooth.size() - ncut)
 			tail = smooth.slice(smooth.size() - ncut - 1)
