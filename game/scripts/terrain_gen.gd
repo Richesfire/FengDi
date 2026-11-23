@@ -1535,12 +1535,14 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if dscale <= 0.001:
 		return h
 	if spacing <= 0.0:
-		return h + (detail_fine(lon, lat, h) + detail_coarse(lon, lat, h)
+		var w_near := RiverSurface.detail_weight(lon, lat)
+		return h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
+	var w_near2 := RiverSurface.detail_weight(lon, lat)
 	if f > 0.002:
-		h += detail_fine(lon, lat, h) * f * dscale
+		h += detail_fine(lon, lat, h) * f * dscale * w_near2
 	if c > 0.002:
 		h += detail_coarse(lon, lat, h) * c * dscale
 		h += stamps_height(lon, lat) * c * dscale

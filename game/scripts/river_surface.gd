@@ -130,3 +130,17 @@ static func apply(lon: float, lat: float, h: float) -> float:
 		var t: float = clampf(1.0 - (r.x - r.y) / 3.0, 0.0, 1.0)
 		return lerpf(h, bed, t)
 	return h
+
+
+## 细节权重：河道内 0（河床要干净），离开岸边 60 m 渐到 1（避免硬边）
+static func detail_weight(lon: float, lat: float) -> float:
+	if not _loaded:
+		_load()
+	var r := _nearest(lon, lat)
+	if r.y <= 0.0:
+		return 1.0
+	if r.x >= r.y + 60.0:
+		return 1.0
+	if r.x <= r.y:
+		return 0.0
+	return clampf((r.x - r.y) / 60.0, 0.0, 1.0)
