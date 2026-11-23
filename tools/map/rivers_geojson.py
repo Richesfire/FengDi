@@ -74,16 +74,22 @@ def do_import():
     lines = []
     for feat in d.get("features", []):
         geom = feat.get("geometry") or {}
-        if geom.get("type") != "LineString":
-            continue
+        gtype = geom.get("type")
         props = feat.get("properties") or {}
         try:
             lv = int(props.get("level", 3))
         except (TypeError, ValueError):
             lv = 3
-        pts = [(float(c[0]), float(c[1])) for c in geom.get("coordinates", []) if len(c) >= 2]
-        if len(pts) >= 2:
-            lines.append((lv, pts))
+        # 兼容 LineString 和 QGIS 合并出来的 MultiLineString（每段拆成一条）
+        parts = []
+        if gtype == "LineString":
+            parts = [geom.get("coordinates", [])]
+        elif gtype == "MultiLineString":
+            parts = geom.get("coordinates", [])
+        for part in parts:
+            pts = [(float(c[0]), float(c[1])) for c in part if len(c) >= 2]
+            if len(pts) >= 2:
+                lines.append((lv, pts))
     if not lines:
         raise SystemExit("geojson 里没有 LineString")
     write_bin(lines)
