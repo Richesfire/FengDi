@@ -1522,9 +1522,35 @@ static func _carve_at(lon: float, lat: float) -> float:
 
 
 const RiverSurface := preload("res://scripts/river_surface.gd")
+static var _river_busy := false
+
+
+## 预加载用：不挖槽的地形高度
+static func height_no_river(lon: float, lat: float) -> float:
+	_river_busy = true
+	var v := height_ll(lon, lat, 260.0)
+	_river_busy = false
+	return v
+
+
+## 启动时调用一次：算好所有河段水位
+static func preload_river_levels() -> void:
+	RiverSurface.ensure_loaded()
+	var b: Dictionary = RiverSurface._buckets
+	var n := 0
+	for key in b.keys():
+		for s in b[key]:
+			if s[5] == 0.0 and s[6] == 0.0:
+				s[5] = height_no_river(s[0], s[1])
+				s[6] = height_no_river(s[2], s[3])
+				n += 1
+	RiverSurface._levels_ready = true
+	print("[水系] 预加载水位：%d 段" % n)
 
 ## 河槽：顶点级精确对接（河段索引 + 水位表），替代 2.4km 栅格
 static func _river_apply(lon: float, lat: float, h: float) -> float:
+	if _river_busy:
+		return h
 	return RiverSurface.apply(lon, lat, h)
 
 

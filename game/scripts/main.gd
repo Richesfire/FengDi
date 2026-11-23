@@ -744,6 +744,7 @@ func _start_game() -> void:
 	await get_tree().process_frame
 
 	terrain = load("res://scripts/terrain.gd").new()
+	TG.preload_river_levels()   # 预加载河道水位（必须在地形构建前）
 	add_child(terrain)
 
 	var sv := {} if _debug_fresh else _load_game()
@@ -3351,9 +3352,6 @@ func _process(delta: float) -> void:
 	if _debug_air > 0.0 and player != null:
 		player.velocity = Vector3.ZERO
 		player.global_position = Vector3(player.global_position.x, _debug_air_y, player.global_position.z)
-	if _debug_pitch > 0.0 and player != null:
-		player.pitch = -deg_to_rad(_debug_pitch)
-		player.soul_pitch = -deg_to_rad(_debug_pitch)
 	if state != St.GAME:
 		return
 	if compass != null and player != null:
