@@ -1534,6 +1534,25 @@ func _draw_counties(cr: Rect2) -> void:
 
 ## 面板贴在地图内容区左上角（用户要求：窗口只出现在地图里）。
 ## 内容区被拖出屏幕时退到屏幕左上角留 8 px，免得点完看不到面板。
+## 调试：对比 _proj() 与 _vec_* 两套投影的差异（--projdbg）
+func _proj_debug(cr: Rect2) -> void:
+	if not _flags.has("--projdbg"):
+		return
+	var pr := _proj()
+	var ppd: float = pr[0]
+	var ppy: float = pr[1]
+	var vs := get_viewport().get_visible_rect().size
+	# _proj 认为(0,0)经纬度对应的屏幕坐标
+	var proj_x0: float = vs.x * 0.5 - float(pr[2]) * ppd
+	var proj_y0: float = vs.y * 0.5 + float(pr[3]) * ppy
+	# _vec 认为(0,0)对应的屏幕坐标
+	var vec_x0: float = _vec_org.x + 180.0 * _vec_ppd
+	var vec_y0: float = _vec_org.y + LAT_LIMIT * _vec_ppy
+	print("[投影] zoom=%.1f  ppd: proj=%.4f vec=%.4f (差 %.4f)  ppy: proj=%.4f vec=%.4f (差 %.4f)  原点差: (%.2f, %.2f) px  内容区=%s"
+			% [map_zoom, ppd, _vec_ppd, ppd - _vec_ppd, ppy, _vec_ppy, ppy - _vec_ppy,
+				proj_x0 - vec_x0, proj_y0 - vec_y0, str(cr)])
+
+
 func _place_map_panel(cr: Rect2, vs: Vector2) -> void:
 	if city_panel == null or not city_panel.visible:
 		return
@@ -1662,17 +1681,19 @@ func _draw_hydro_layer() -> void:
 	if fade <= 0.01:
 		return
 	var vs := get_viewport().get_visible_rect().size
-	var pr := _proj()
-	var ppd: float = pr[0]
-	var ppy: float = pr[1]
+	# 用内容区的等比例投影（_proj 的 y 多了 1.0586 的纬度拉伸，会把河纵向拉偏）
+	var ppd: float = _vec_ppd
+	var ppy: float = _vec_ppy
+	var cx: float = (vs.x * 0.5 - _vec_org.x) / ppd - 180.0
+	var cy: float = LAT_LIMIT - (vs.y * 0.5 - _vec_org.y) / ppy
 	var tf := Transform2D(Vector2(ppd, 0.0), Vector2(0.0, -ppy),
-			Vector2(vs.x * 0.5 - float(pr[2]) * ppd - map_hydro.position.x,
-					vs.y * 0.5 + float(pr[3]) * ppy - map_hydro.position.y))
+			Vector2(vs.x * 0.5 - cx * ppd - map_hydro.position.x,
+					vs.y * 0.5 + cy * ppy - map_hydro.position.y))
 	map_hydro.draw_set_transform_matrix(tf)
-	var lon0: float = float(pr[2]) - (vs.x * 0.5 + 40.0) / ppd
-	var lon1: float = float(pr[2]) + (vs.x * 0.5 + 40.0) / ppd
-	var lat0: float = float(pr[3]) - (vs.y * 0.5 + 40.0) / ppy
-	var lat1: float = float(pr[3]) + (vs.y * 0.5 + 40.0) / ppy
+	var lon0: float = cx - (vs.x * 0.5 + 40.0) / ppd
+	var lon1: float = cx + (vs.x * 0.5 + 40.0) / ppd
+	var lat0: float = cy - (vs.y * 0.5 + 40.0) / ppy
+	var lat1: float = cy + (vs.y * 0.5 + 40.0) / ppy
 	for r in _riv_list:
 		var bb: Rect2 = r["bb"]
 		if bb.end.x < lon0 or bb.position.x > lon1 or bb.end.y < lat0 or bb.position.y > lat1:
@@ -2888,6 +2909,7 @@ func _draw_map() -> void:
 	_draw_settlements(content_rect)
 	_draw_settle_layer(content_rect)
 	_draw_sites(content_rect)
+	_proj_debug(content_rect)
 	_place_map_panel(content_rect, vs)
 	if map_hydro != null:
 		map_hydro.queue_redraw()
