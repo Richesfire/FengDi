@@ -73,7 +73,7 @@ def do_import():
     d = json.loads(GEO.read_text(encoding="utf-8"))
     lines = []
     for feat in d.get("features", []):
-        geom = feat.get("geometry", {})
+        geom = feat.get("geometry") or {}
         if geom.get("type") != "LineString":
             continue
         props = feat.get("properties") or {}
