@@ -8,7 +8,9 @@ extends RefCounted
 
 const RIVERS := "res://data/generated/rivers.bin"
 const BUCKET := 0.05
-const CARRY := 1.8          # 河心比水面低多少米
+const CARRY_MIN := 1.2      # 最窄的河：1.2 m
+const CARRY_MAX := 6.0      # 最宽的河：6 m
+const CARRY_W_DIV := 200.0  # 深度 = 河宽 / 这个数
 const EDGE := 320.0         # 岸边过渡宽度（米）
 
 static var _buckets := {}   # Vector2i -> Array[PackedFloat32Array: ax,ay,bx,by,half,la,lb]
@@ -74,6 +76,8 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 	var best := 1e12
 	var bw := 0.0
 	var bl := -999.0
+	var d2 := 1e12
+	var h2 := 0.0
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var arr: Variant = _buckets.get(Vector2i(cx + dx, cy + dy))
@@ -94,11 +98,21 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 				var ddy := (wy - vy * t) * 110540.0
 				var d: float = sqrt(ddx * ddx + ddy * ddy)
 				if d < best:
+					d2 = best
+					h2 = bw
 					best = d
 					bw = float(s[4])
 					bl = lerpf(s[5], s[6], t)
+				elif d < d2:
+					d2 = d
+					h2 = float(s[4])
 	if bw <= 0.0:
 		return Vector3(1e12, 0.0, -999.0)
+	# 两条不同等级的河在接头处宽度突变：按反距离加权平滑
+	if h2 > 0.0 and d2 < best * 2.5:
+		var w1 := 1.0 / (best + 80.0)
+		var w2 := 1.0 / (d2 + 80.0)
+		bw = (bw * w1 + h2 * w2) / (w1 + w2)
 	return Vector3(best, bw, bl)
 
 
@@ -120,10 +134,12 @@ static func apply(lon: float, lat: float, h: float) -> float:
 		return h
 	var half: float = r.y
 	var lv := minf(r.z, h + 1.5)
+	# 河越宽越深：1200 m 的江约 6 m，60 m 的溪约 1.2 m
+	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var d: float = r.x
 	if d <= half:
 		var t: float = d / half
-		return lv - CARRY * (1.0 - t * t)
+		return lv - carry * (1.0 - t * t)
 	if d <= half + EDGE:
 		var k: float = (d - half) / EDGE
 		return lerpf(lv, h, k * k * (3.0 - 2.0 * k))
@@ -142,3 +158,9 @@ static func detail_weight(lon: float, lat: float) -> float:
 	if r.x <= r.y:
 		return 0.0
 	return clampf((r.x - r.y) / 60.0, 0.0, 1.0)
+
+## 该点河宽的一半（米），供 3D 河面带逐点取宽
+static func half_at(lon: float, lat: float) -> float:
+	if not _loaded:
+		_load_geometry()
+	return _nearest(lon, lat).y

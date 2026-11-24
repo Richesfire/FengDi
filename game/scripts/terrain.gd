@@ -375,11 +375,13 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			if prev.x != INF:
 				var d := (xz - prev)
 				if d.length() > 0.5:
-					var nrm := Vector2(-d.y, d.x).normalized() * (w * 0.5)
-					# 每条边各自采样地形，水面就不会悬空
-					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
+					# 半宽逐点取（river_surface 已做相邻河段平滑），接头处不再突变
 					var lp := lonlat_of(prev.x, prev.y)
 					var lc := lonlat_of(xz.x, xz.y)
+					var hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
+					var nrm := Vector2(-d.y, d.x).normalized() * hw
+					# 每条边各自采样地形，水面就不会悬空
+					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
 					var h_pl: float = RiverSurface.level(lp.x, lp.y)
 					if h_pl < -900.0:
 						h_pl = minf(height_xyz(prev.x + nrm.x, prev.y + nrm.y),
