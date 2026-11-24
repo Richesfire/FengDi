@@ -1540,14 +1540,38 @@ static func preload_river_levels() -> void:
 	var n := 0
 	for key in b.keys():
 		for s in b[key]:
-			if s[5] == 0.0 and s[6] == 0.0:
-				s[5] = height_no_river(s[0], s[1])
-				s[6] = height_no_river(s[2], s[3])
-				n += 1
+			if s[5] != 0.0 or s[6] != 0.0:
+				continue
+			var ax: float = s[0]
+			var ay: float = s[1]
+			var bx: float = s[2]
+			var by: float = s[3]
+			var half: float = s[4]
+			var ddx := bx - ax
+			var ddy := by - ay
+			var ln := sqrt(ddx * ddx + ddy * ddy)
+			if ln < 1e-9:
+				ln = 1e-9
+			# 垂直于河线的单位向量（度）
+			var px := -ddy / ln
+			var py := ddx / ln
+			var dgx := half / (111320.0 * maxf(cos(deg_to_rad(ay)), 0.15))
+			var dgy := half / 110540.0
+			# 水位取横断面最低点，水面就会低于两岸
+			s[5] = _min3(height_no_river(ax, ay),
+					height_no_river(ax + px * dgx, ay + py * dgy),
+					height_no_river(ax - px * dgx, ay - py * dgy)) - 2.0
+			s[6] = _min3(height_no_river(bx, by),
+					height_no_river(bx + px * dgx, by + py * dgy),
+					height_no_river(bx - px * dgx, by - py * dgy)) - 2.0
+			n += 1
 	RiverSurface._levels_ready = true
-	print("[水系] 预加载水位：%d 段" % n)
+	print("[水系] 预加载水位：%d 段（横断面最低点）" % n)
 
-## 河槽：顶点级精确对接（河段索引 + 水位表），替代 2.4km 栅格
+
+static func _min3(a: float, b: float, c: float) -> float:
+	return minf(a, minf(b, c))
+
 static func _river_apply(lon: float, lat: float, h: float) -> float:
 	if _river_busy:
 		return h
