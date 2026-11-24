@@ -124,6 +124,7 @@ static func level(lon: float, lat: float) -> float:
 
 
 ## 主入口：给地形高度，返回被河槽替换后的高度
+## 断面：河心最深 → 靠岸 40 m 内陡升到岸顶 → 岸外 60 m 平滑回真实地形
 static func apply(lon: float, lat: float, h: float) -> float:
 	if not _loaded:
 		_load_geometry()
@@ -133,15 +134,20 @@ static func apply(lon: float, lat: float, h: float) -> float:
 	if r.y <= 0.0 or r.z < -900.0:
 		return h
 	var half: float = r.y
-	var lv := minf(r.z, h + 1.5)
-	# 河越宽越深：1200 m 的江约 6 m，60 m 的溪约 1.2 m
+	var lv := r.z                      # 水位（已取横断面最低点并降低）
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
+	var bed: float = lv - carry
 	var d: float = r.x
+	var lip: float = maxf(half - 40.0, half * 0.55)   # 陡岸起点
+	if d <= lip:
+		return bed                       # 河床：平的
 	if d <= half:
-		var t: float = d / half
-		return lv - carry * (1.0 - t * t)
-	if d <= half + EDGE:
-		var k: float = (d - half) / EDGE
+		# 陡岸：40 m 内从河床升到岸顶
+		var t: float = (d - lip) / maxf(half - lip, 1.0)
+		return lerpf(bed, lv, t * t * (3.0 - 2.0 * t))
+	if d <= half + 60.0:
+		# 岸外：从水位平滑回到真实地形
+		var k: float = (d - half) / 60.0
 		return lerpf(lv, h, k * k * (3.0 - 2.0 * k))
 	return h
 
@@ -164,3 +170,25 @@ static func half_at(lon: float, lat: float) -> float:
 	if not _loaded:
 		_load_geometry()
 	return _nearest(lon, lat).y
+
+
+## 河道断面高度：给定（距中线, 半宽, 水位），返回该处地形应处的高度
+static func section_height(d: float, half: float, lv: float) -> float:
+	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
+	var bed: float = lv - carry
+	var lip: float = maxf(half - 40.0, half * 0.55)
+	if d <= lip:
+		return bed
+	if d <= half:
+		var t: float = (d - lip) / maxf(half - lip, 1.0)
+		return lerpf(bed, lv, t * t * (3.0 - 2.0 * t))
+	return lv
+
+
+## 供 detail_fine 用：该点是否在河道影响范围内
+static func profile(lon: float, lat: float) -> Vector3:
+	if not _loaded:
+		_load_geometry()
+	if not _levels_ready:
+		return Vector3(1e12, 0.0, -999.0)
+	return _nearest(lon, lat)

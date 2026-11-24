@@ -767,6 +767,15 @@ static func _amp(h: float) -> float:
 static func detail_fine(lon: float, lat: float, h: float) -> float:
 	if h < -2.0:
 		return 0.0
+	# 河道作为位移项并入近处细节：和地貌置换同精度（9.4m），岸边保留地貌纹理
+	var rp := RiverSurface.profile(lon, lat)
+	var bank_w := 60.0
+	if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + bank_w:
+		var target: float = RiverSurface.section_height(rp.x, rp.y, rp.z)
+		if rp.x > rp.y:
+			var k: float = (rp.x - rp.y) / bank_w
+			target = lerpf(rp.z, h, k * k * (3.0 - 2.0 * k))
+		return target - h
 	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
 	var my := lat * 110540.0
