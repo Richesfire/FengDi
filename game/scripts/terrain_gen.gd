@@ -1544,7 +1544,14 @@ static func height_no_river(lon: float, lat: float) -> float:
 
 ## 启动时调用一次：算好所有河段水位
 static func preload_river_levels() -> void:
+	var _t_all := Time.get_ticks_msec()
 	RiverSurface.ensure_loaded()
+	# 先试缓存：命中就省掉 6.6 万段 × 6 次地形求值（实测 105 s）
+	if RiverSurface.load_levels():
+		print("[水系] 水位载入缓存：%d 段，用时 %d ms，校验和 %.1f"
+				% [RiverSurface._segs.size(), Time.get_ticks_msec() - _t_all, _levels_checksum()])
+		return
+	var _t_load := Time.get_ticks_msec() - _t_all
 	var b: Dictionary = RiverSurface._buckets
 	var n := 0
 	for key in b.keys():
@@ -1575,7 +1582,18 @@ static func preload_river_levels() -> void:
 					height_no_river(bx - px * dgx, by - py * dgy)) - 2.0
 			n += 1
 	RiverSurface._levels_ready = true
-	print("[水系] 预加载水位：%d 段（横断面最低点）" % n)
+	var _saved := RiverSurface.save_levels()
+	print("[水系] 预加载水位：%d 段（横断面最低点）；载入 %d ms，算水位 %d ms，校验和 %.1f，缓存 → %s"
+			% [n, _t_load, Time.get_ticks_msec() - _t_all, _levels_checksum(),
+			_saved if _saved != "" else "写失败"])
+
+
+## 所有水位的总和的简单校验（对比"现算"与"读缓存"是否一致）
+static func _levels_checksum() -> float:
+	var acc := 0.0
+	for s in RiverSurface._segs:
+		acc += float(s[5]) + float(s[6])
+	return acc
 
 
 static func _min3(a: float, b: float, c: float) -> float:

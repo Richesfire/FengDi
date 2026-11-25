@@ -7,6 +7,13 @@
 extends RefCounted
 
 const RIVERS := "res://data/generated/rivers.bin"
+## 水位缓存：66129 段 × 2 个端点。现算一次要 105 s（每段 6 次地形求值），
+## 而水位只是"河网几何 + 确定性地形函数"的纯函数，跟地形中心无关 —— 算一次存盘即可。
+## 版本号改了就重烘（地形函数或河网换了都要改）。
+const LEVELS_RES := "res://data/generated/river_levels.bin"
+const LEVELS_USER := "user://river_levels.bin"
+const LEVELS_MAGIC := "RVLV"
+const LEVELS_VER := 1
 const BUCKET := 0.05
 const CARRY_MIN := 1.2      # 最窄的河：1.2 m
 const CARRY_MAX := 6.0      # 最宽的河：6 m
@@ -15,6 +22,7 @@ const BANK_H := 1.6         # 岸顶比水面高多少米
 const EDGE := 320.0         # 岸边过渡宽度（米）
 
 static var _buckets := {}   # Vector2i -> Array[PackedFloat32Array: ax,ay,bx,by,half,la,lb]
+static var _segs: Array = []   # 全部河段，按读入顺序（缓存文件的顺序基准）
 static var _loaded := false
 static var _levels_ready := false
 
@@ -45,8 +53,64 @@ static func _load_geometry() -> void:
 			var key := Vector2i(int(floor((a.x + b.x) * 0.5 / BUCKET)), int(floor((a.y + b.y) * 0.5 / BUCKET)))
 			if not _buckets.has(key):
 				_buckets[key] = []
-			_buckets[key].append(PackedFloat32Array([a.x, a.y, b.x, b.y, half, 0.0, 0.0]))
+			var seg := PackedFloat32Array([a.x, a.y, b.x, b.y, half, 0.0, 0.0])
+			_buckets[key].append(seg)
+			_segs.append(seg)   # 同一份缓冲（Packed 数组按引用写入），两处会一起更新
 	f.close()
+
+
+## 缓存指纹：河网文件变了，旧水位就作废
+static func _levels_key() -> String:
+	return FileAccess.get_md5(RIVERS)
+
+
+## 读水位缓存。成功返回 true（_levels_ready 也就位）；缺失/过期返回 false，交给现算。
+static func load_levels() -> bool:
+	if _levels_ready:
+		return true
+	if not _loaded:
+		_load_geometry()
+	var f := FileAccess.open(LEVELS_RES, FileAccess.READ)
+	if f == null:
+		f = FileAccess.open(LEVELS_USER, FileAccess.READ)
+	if f == null:
+		return false
+	if f.get_buffer(4).get_string_from_ascii() != LEVELS_MAGIC:
+		f.close()
+		return false
+	var ver := f.get_32()
+	var cnt := f.get_32()
+	var key := f.get_buffer(32).get_string_from_ascii()
+	if ver != LEVELS_VER or cnt != _segs.size() or key != _levels_key():
+		f.close()
+		print("[水系] 水位缓存作废（版本 %d/%d，段 %d/%d）" % [ver, LEVELS_VER, cnt, _segs.size()])
+		return false
+	for s in _segs:
+		s[5] = f.get_float()
+		s[6] = f.get_float()
+	f.close()
+	_levels_ready = true
+	return true
+
+
+## 存水位缓存。res:// 在编辑器/导出的可写包里能写；写不了就退到 user://。
+static func save_levels() -> String:
+	var path := LEVELS_RES
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		path = LEVELS_USER
+		f = FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_buffer(LEVELS_MAGIC.to_ascii_buffer())
+	f.store_32(LEVELS_VER)
+	f.store_32(_segs.size())
+	f.store_buffer(_levels_key().to_ascii_buffer())
+	for s in _segs:
+		f.store_float(s[5])
+		f.store_float(s[6])
+	f.close()
+	return path
 
 
 static func ensure_loaded() -> void:

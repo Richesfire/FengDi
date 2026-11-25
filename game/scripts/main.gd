@@ -770,6 +770,7 @@ func _start_game() -> void:
 	_boot_set(0.88)
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
+	print("[启动] 植被就绪，自开局 %d ms" % (Time.get_ticks_msec() - t0))
 	_boot_set(0.98)
 	await get_tree().process_frame
 
