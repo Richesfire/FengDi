@@ -1573,19 +1573,29 @@ static func preload_river_levels() -> void:
 			var py := ddx / ln
 			var dgx := half / (111320.0 * maxf(cos(deg_to_rad(ay)), 0.15))
 			var dgy := half / 110540.0
-			# 水位取横断面最低点，水面就会低于两岸
-			s[5] = _min3(height_no_river(ax, ay),
-					height_no_river(ax + px * dgx, ay + py * dgy),
-					height_no_river(ax - px * dgx, ay - py * dgy)) - 2.0
-			s[6] = _min3(height_no_river(bx, by),
-					height_no_river(bx + px * dgx, by + py * dgy),
-					height_no_river(bx - px * dgx, by - py * dgy)) - 2.0
+			# 水位取**走廊**最低点：横断面 3 点 + 两侧更远（0.6/1.1 倍半宽）都算进去。
+			# 以前只取 3 点再减 2 m，等于凭空造一条 1.5 m 的堤：旁边真实地形还在 ±4 m 抖动，
+			# 于是岸和水一样高、有的地方比水面还低。取走廊最低点后，水面落在河谷底，
+			# 岸顶回到自然地形，河道才能真正比岸低。
+			s[5] = _corridor_min(ax, ay, px, py, dgx, dgy) - 0.5
+			s[6] = _corridor_min(bx, by, px, py, dgx, dgy) - 0.5
 			n += 1
 	RiverSurface._levels_ready = true
 	var _saved := RiverSurface.save_levels()
 	print("[水系] 预加载水位：%d 段（横断面最低点）；载入 %d ms，算水位 %d ms，校验和 %.1f，缓存 → %s"
 			% [n, _t_load, Time.get_ticks_msec() - _t_all, _levels_checksum(),
 			_saved if _saved != "" else "写失败"])
+
+
+## 走廊最低点：横断面中心 + 两侧 0.6/1.1 倍半宽处共 5 点取最低。
+## 采样点比河槽宽一圈，保证"河道两岸附近没有比水面更低的地方"。
+static func _corridor_min(lon: float, lat: float, px: float, py: float,
+		dgx: float, dgy: float) -> float:
+	var m := height_no_river(lon, lat)
+	for k in [0.6, 1.1]:
+		m = minf(m, height_no_river(lon + px * dgx * k, lat + py * dgy * k))
+		m = minf(m, height_no_river(lon - px * dgx * k, lat - py * dgy * k))
+	return m
 
 
 ## 所有水位的总和的简单校验（对比"现算"与"读缓存"是否一致）

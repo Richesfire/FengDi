@@ -13,11 +13,11 @@ const RIVERS := "res://data/generated/rivers.bin"
 const LEVELS_RES := "res://data/generated/river_levels.bin"
 const LEVELS_USER := "user://river_levels.bin"
 const LEVELS_MAGIC := "RVLV"
-const LEVELS_VER := 1
+const LEVELS_VER := 2       # v2：水位改取走廊最低点（v1 是横断面 3 点 - 2 m）
 const BUCKET := 0.05
-const CARRY_MIN := 1.2      # 最窄的河：1.2 m
-const CARRY_MAX := 6.0      # 最宽的河：6 m
-const CARRY_W_DIV := 200.0  # 深度 = 河宽 / 这个数
+const CARRY_MIN := 1.5      # 最窄的河：1.5 m
+const CARRY_MAX := 16.0     # 最宽的河：16 m
+const CARRY_W_DIV := 70.0   # 深度 = 河宽 / 这个数（540 m 宽 → 7.7 m，接近真实平原大河）
 const BANK_H := 1.6         # 岸顶比水面高多少米
 const EDGE := 320.0         # 岸边过渡宽度（米）
 
@@ -50,12 +50,25 @@ static func _load_geometry() -> void:
 		for k in range(n - 1):
 			var a := pts[k]
 			var b := pts[k + 1]
-			var key := Vector2i(int(floor((a.x + b.x) * 0.5 / BUCKET)), int(floor((a.y + b.y) * 0.5 / BUCKET)))
-			if not _buckets.has(key):
-				_buckets[key] = []
 			var seg := PackedFloat32Array([a.x, a.y, b.x, b.y, half, 0.0, 0.0])
-			_buckets[key].append(seg)
 			_segs.append(seg)   # 同一份缓冲（Packed 数组按引用写入），两处会一起更新
+			# 长线段必须登记进它经过的**每一个**桶。只挂中点的话，_nearest() 的 ±1 桶搜索
+			# （±5.5 km）看不到线段中段 —— 挖槽会漏掉中段，水面却照铺，
+			# 看起来就是"平原被淹、岸比水面还低"。这里的线段最长有 26 km。
+			var span: float = maxf(absf(b.x - a.x), absf(b.y - a.y))
+			var steps: int = int(ceil(span / (BUCKET * 0.5)))
+			if steps < 1:
+				steps = 1
+			var seen := {}
+			for t in range(steps + 1):
+				var p := a.lerp(b, float(t) / float(steps))
+				var key := Vector2i(int(floor(p.x / BUCKET)), int(floor(p.y / BUCKET)))
+				if seen.has(key):
+					continue
+				seen[key] = true
+				if not _buckets.has(key):
+					_buckets[key] = []
+				_buckets[key].append(seg)
 	f.close()
 
 
@@ -201,11 +214,12 @@ static func apply(lon: float, lat: float, h: float) -> float:
 	var lv := r.z
 	var top: float = section_height(half, half, lv)
 	var d: float = r.x
-	if d <= half + 60.0:
+	var blend: float = minf(half * 0.5, 200.0)   # 从岸顶过渡回自然地形的水平距离
+	if d <= half + blend:
 		var target: float = section_height(d, half, lv)
 		if d <= half:
 			return target
-		var k: float = (d - half) / 60.0
+		var k: float = (d - half) / blend
 		return lerpf(top, h, k * k * (3.0 - 2.0 * k))
 	return h
 
@@ -231,13 +245,17 @@ static func half_at(lon: float, lat: float) -> float:
 
 
 ## 河道断面高度：给定（距中线, 半宽, 水位），返回该处地形应处的高度
+## 岸顶 = 水位本身：水位已经取"走廊最低点"，所以岸就是自然地形，不再凭空造堤。
+## 河床比水位低 5~16 m（按河宽），水面于是明显低于两岸 —— 真实河道就是这个关系。
 static func section_height(d: float, half: float, lv: float) -> float:
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var bed: float = lv - carry
-	# 岸高随河宽增加：小支流 1.5 m，大江 4 m
-	var bank: float = clampf(half * 2.0 / 350.0, 1.5, 4.0)
+	# 岸顶要高出水面：小支流 1.5 m、大江 4 m。水面因此明显低于两岸，
+	# 站岸上是"俯看一条河"而不是"水面和岸齐平"。
+	var bank: float = clampf(half * 2.0 / 300.0, 1.5, 4.0)
 	var top: float = lv + bank
-	var lip: float = maxf(half - 40.0, half * 0.55)
+	var rise: float = clampf(carry * 3.0, 40.0, 200.0)   # 水下岸坡的水平宽度
+	var lip: float = maxf(half - rise, half * 0.45)
 	if d <= lip:
 		return bed
 	if d <= half:
@@ -246,17 +264,14 @@ static func section_height(d: float, half: float, lv: float) -> float:
 	return top
 
 
-## 水面半宽：断面高度刚好等于水位处的距离（解析解）
-## 以前靠二分采样"世界地形"找水面边，但那个点在最近河段之外时量到的是**别的河段**的岸，
-## 于是早早判"到岸"，水面宽度忽 1 m 忽 250 m。这里直接用断面公式求根，
-## 宽度只取决于（半宽, 水位），沿河稳定。
+## 水面半宽：断面高度刚好等于水位处的距离（解析解，只依赖本段半宽与水位，沿河稳定）
 static func water_half(half: float, lv: float) -> float:
 	if lv < -900.0:
 		return half          # 没水位（数据缺失）时退回整幅河宽
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
-	var bank: float = clampf(half * 2.0 / 350.0, 1.5, 4.0)
-	var lip: float = maxf(half - 40.0, half * 0.55)
-	# 断面在 (lip..half) 上由 bed 升到 top，求 smoothstep(t) = carry/(carry+bank)
+	var bank: float = clampf(half * 2.0 / 300.0, 1.5, 4.0)
+	var lip: float = maxf(half - clampf(carry * 3.0, 40.0, 200.0), half * 0.45)
+	# 断面在 (lip..half) 上从 bed 升到 top，解 smoothstep(t) = carry/(carry+bank)
 	var want: float = clampf(carry / (carry + bank), 0.0, 1.0)
 	var lo := 0.0
 	var hi := 1.0
@@ -267,8 +282,7 @@ static func water_half(half: float, lv: float) -> float:
 		else:
 			hi = t
 	var edge: float = lip + (lo + hi) * 0.5 * (half - lip)
-	# 网格 40~80 m 一个顶点，留 4 m 余量，免得水面压到岸肩的三角面
-	return maxf(edge - 4.0, half * 0.25)
+	return maxf(edge - 4.0, half * 0.3)
 
 
 ## 供 detail_fine 用：该点是否在河道影响范围内
