@@ -408,16 +408,22 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 								height_xyz(xz.x - nrm.x, xz.y - nrm.y)) + 0.05
 					var h_cr := h_cl
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(clampf(((h_pl) - height_xyz(prev.x + nrm.x, prev.y + nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
 					st.add_vertex(Vector3(prev.x + nrm.x, h_pl, prev.y + nrm.y))
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm.x, xz.y + nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
 					st.add_vertex(Vector3(xz.x + nrm.x, h_cl, xz.y + nrm.y))
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm.x, prev.y - nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
 					st.add_vertex(Vector3(prev.x - nrm.x, h_pr, prev.y - nrm.y))
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm.x, prev.y - nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
 					st.add_vertex(Vector3(prev.x - nrm.x, h_pr, prev.y - nrm.y))
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm.x, xz.y + nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
 					st.add_vertex(Vector3(xz.x + nrm.x, h_cl, xz.y + nrm.y))
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(clampf(((h_cr) - height_xyz(xz.x - nrm.x, xz.y - nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
 					st.add_vertex(Vector3(xz.x - nrm.x, h_cr, xz.y - nrm.y))
 					riv += 1
 			prev = xz

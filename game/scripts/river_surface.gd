@@ -135,7 +135,7 @@ static func apply(lon: float, lat: float, h: float) -> float:
 		return h
 	var half: float = r.y
 	var lv := r.z
-	var top: float = lv + BANK_H
+	var top: float = section_height(half, half, lv)
 	var d: float = r.x
 	if d <= half + 60.0:
 		var target: float = section_height(d, half, lv)
@@ -170,7 +170,9 @@ static func half_at(lon: float, lat: float) -> float:
 static func section_height(d: float, half: float, lv: float) -> float:
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var bed: float = lv - carry
-	var top: float = lv + BANK_H
+	# 岸高随河宽增加：小支流 1.5 m，大江 4 m
+	var bank: float = clampf(half * 2.0 / 350.0, 1.5, 4.0)
+	var top: float = lv + bank
 	var lip: float = maxf(half - 40.0, half * 0.55)
 	if d <= lip:
 		return bed

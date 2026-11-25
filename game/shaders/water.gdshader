@@ -11,9 +11,11 @@ uniform float wave_speed = 0.35;
 uniform float wave_strength = 0.30;
 
 varying vec3 wpos;
+varying float vdepth;   // 0=岸边浅水 1=河心深水
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vdepth = COLOR.r;
 }
 
 float wave_h(vec2 p, float t) {
@@ -33,11 +35,12 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	vec3 col = mix(deep_color, shallow_color, clamp(h0 * 0.22 + 0.5, 0.0, 1.0));
-	col = mix(col, sky_color, fres * 0.62);
+	// 浅水偏青绿、深水偏蓝：vdepth 来自几何（离岸距离换算的水深）
+	vec3 col = mix(shallow_color, deep_color, clamp(vdepth, 0.0, 1.0));
+	col = mix(col, sky_color, fres * 0.42);
 	ALBEDO = col;
-	ROUGHNESS = 0.10;
-	SPECULAR = 0.55;
+	ROUGHNESS = 0.22;
+	SPECULAR = 0.32;
 	METALLIC = 0.0;
 	ALPHA = 1.0;
 	// 近岸一点点白：条纹随波的相位，不取样深度也能看出水在动
