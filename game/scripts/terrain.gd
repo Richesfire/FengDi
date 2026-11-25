@@ -379,7 +379,22 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 					var lp := lonlat_of(prev.x, prev.y)
 					var lc := lonlat_of(xz.x, xz.y)
 					var hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
-					var nrm := Vector2(-d.y, d.x).normalized() * hw
+					var dir := Vector2(-d.y, d.x).normalized()
+					# 岸边高就把水面收窄：水面边缘跟着地形走，不再是一条硬直线
+					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
+					if lvl > -900.0:
+						for fv in [1.0, 0.85, 0.7, 0.55, 0.4]:
+							var f: float = fv
+							var tx: float = xz.x + dir.x * hw * f
+							var tz: float = xz.y + dir.y * hw * f
+							var ux: float = xz.x - dir.x * hw * f
+							var uz: float = xz.y - dir.y * hw * f
+							if height_xyz(tx, tz) < lvl - 0.05 and height_xyz(ux, uz) < lvl - 0.05:
+								hw = hw * f
+								break
+							if f == 0.4:
+								hw = hw * 0.4
+					var nrm := dir * hw
 					# 每条边各自采样地形，水面就不会悬空
 					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
 					var h_pl: float = RiverSurface.level(lp.x, lp.y)
@@ -1569,8 +1584,12 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if TG.city_blend(ll.x, ll.y).x > 0.3:
 			continue
 		var h_rough := TG.dem_at(ll.x, ll.y)
-		# 水下不长东西（海/湖）；以前海床上会冒出草和树
+		# 水下不长东西（海/湖）
 		if h_rough < 0.5 and TG.is_water(ll.x, ll.y):
+			continue
+		# 河面及河岸湿带也不长树：水面高度 + 岸边 8 m 内一律跳过
+		var rv := RiverSurface.profile(ll.x, ll.y)
+		if rv.y > 0.0 and rv.z > -900.0 and rv.x < rv.y + 8.0:
 			continue
 		var biome := TG.biome_at(ll.x, ll.y, h_rough)
 		var density := TG.tree_density(biome)
