@@ -246,6 +246,31 @@ static func section_height(d: float, half: float, lv: float) -> float:
 	return top
 
 
+## 水面半宽：断面高度刚好等于水位处的距离（解析解）
+## 以前靠二分采样"世界地形"找水面边，但那个点在最近河段之外时量到的是**别的河段**的岸，
+## 于是早早判"到岸"，水面宽度忽 1 m 忽 250 m。这里直接用断面公式求根，
+## 宽度只取决于（半宽, 水位），沿河稳定。
+static func water_half(half: float, lv: float) -> float:
+	if lv < -900.0:
+		return half          # 没水位（数据缺失）时退回整幅河宽
+	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
+	var bank: float = clampf(half * 2.0 / 350.0, 1.5, 4.0)
+	var lip: float = maxf(half - 40.0, half * 0.55)
+	# 断面在 (lip..half) 上由 bed 升到 top，求 smoothstep(t) = carry/(carry+bank)
+	var want: float = clampf(carry / (carry + bank), 0.0, 1.0)
+	var lo := 0.0
+	var hi := 1.0
+	for k in 20:
+		var t := (lo + hi) * 0.5
+		if t * t * (3.0 - 2.0 * t) < want:
+			lo = t
+		else:
+			hi = t
+	var edge: float = lip + (lo + hi) * 0.5 * (half - lip)
+	# 网格 40~80 m 一个顶点，留 4 m 余量，免得水面压到岸肩的三角面
+	return maxf(edge - 4.0, half * 0.25)
+
+
 ## 供 detail_fine 用：该点是否在河道影响范围内
 static func profile(lon: float, lat: float) -> Vector3:
 	if not _loaded:

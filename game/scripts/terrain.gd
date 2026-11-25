@@ -319,19 +319,8 @@ func _clip_below(a: Vector3, b: Vector3, c: Vector3) -> PackedVector2Array:
 	return out
 
 
-## 从中心沿 dir 方向找地形仍低于水位的最远距离（二分，8 次）
-func _water_edge(cx: float, cz: float, dx: float, dz: float, hw: float, lvl: float) -> float:
-	if lvl < -900.0:
-		return hw
-	var lo := 0.0
-	var hi := hw
-	for k in 8:
-		var mid := (lo + hi) * 0.5
-		if height_xyz(cx + dx * mid, cz + dz * mid) < lvl - 0.03:
-			lo = mid
-		else:
-			hi = mid
-	return lo
+## 水面半宽交给断面公式解析求根（见 RiverSurface.water_half），不再二分采样世界地形：
+## 采样点在最近河段之外时量到的是别的河段的岸，水面宽度会忽 1 m 忽 250 m。
 
 
 func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
@@ -396,9 +385,9 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 					var base_hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
 					var dir := Vector2(-d.y, d.x).normalized()
 					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
-					# 左右各自求地形穿过水位的位置：水面边缘被岸包住，不再是直线
-					var hw_r: float = _water_edge(xz.x, xz.y, dir.x, dir.y, base_hw, lvl)
-					var hw_l: float = _water_edge(xz.x, xz.y, -dir.x, -dir.y, base_hw, lvl)
+					# 水面宽度按本段断面解析求根：只取决于（半宽, 水位），沿河稳定
+					var hw_r: float = RiverSurface.water_half(base_hw, lvl)
+					var hw_l: float = hw_r
 					var nrm_r := dir * hw_r
 					var nrm_l := dir * hw_l
 					# 每条边各自采样地形，水面就不会悬空
