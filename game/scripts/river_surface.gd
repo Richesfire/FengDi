@@ -15,7 +15,7 @@ const LEVELS_USER := "user://river_levels.bin"
 const LEVELS_MAGIC := "RVLV"
 const LEVELS_VER := 2       # v2：水位改取走廊最低点（v1 是横断面 3 点 - 2 m）
 const BUCKET := 0.05
-const CARRY_MIN := 1.5      # 最窄的河：1.5 m
+const CARRY_MIN := 2.5      # 最窄的河：2.5 m（太浅时 40~80 m 的网格顶点会把河床顶出水面，河被截断）
 const CARRY_MAX := 16.0     # 最宽的河：16 m
 const CARRY_W_DIV := 70.0   # 深度 = 河宽 / 这个数（540 m 宽 → 7.7 m，接近真实平原大河）
 const BANK_H := 1.6         # 岸顶比水面高多少米
@@ -147,6 +147,8 @@ static func build_levels(hfunc: Callable) -> void:
 
 
 ## 最近河段：返回 (距离米, 半宽米, 水位米)
+## 半宽按**平方反距离**把所有 3 km 内的河段加权平均：不同等级（宽度）的河在汇流口
+## 原来是硬切（1.7 倍一档），现在是一条很长很软的过渡带。
 static func _nearest(lon: float, lat: float) -> Vector3:
 	var cx := int(floor(lon / BUCKET))
 	var cy := int(floor(lat / BUCKET))
@@ -154,8 +156,8 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 	var best := 1e12
 	var bw := 0.0
 	var bl := -999.0
-	var d2 := 1e12
-	var h2 := 0.0
+	var wsum := 0.0
+	var bwsum := 0.0
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var arr: Variant = _buckets.get(Vector2i(cx + dx, cy + dy))
@@ -176,21 +178,15 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 				var ddy := (wy - vy * t) * 110540.0
 				var d: float = sqrt(ddx * ddx + ddy * ddy)
 				if d < best:
-					d2 = best
-					h2 = bw
 					best = d
-					bw = float(s[4])
 					bl = lerpf(s[5], s[6], t)
-				elif d < d2:
-					d2 = d
-					h2 = float(s[4])
-	if bw <= 0.0:
+				if d < 3000.0:
+					var w := 1.0 / ((d + 60.0) * (d + 60.0))
+					wsum += w
+					bwsum += float(s[4]) * w
+	if wsum <= 0.0:
 		return Vector3(1e12, 0.0, -999.0)
-	# 两条不同等级的河在接头处宽度突变：按反距离加权平滑
-	if h2 > 0.0 and d2 < best * 2.5:
-		var w1 := 1.0 / (best + 80.0)
-		var w2 := 1.0 / (d2 + 80.0)
-		bw = (bw * w1 + h2 * w2) / (w1 + w2)
+	bw = bwsum / wsum
 	return Vector3(best, bw, bl)
 
 
@@ -282,7 +278,10 @@ static func water_half(half: float, lv: float) -> float:
 		else:
 			hi = t
 	var edge: float = lip + (lo + hi) * 0.5 * (half - lip)
-	return maxf(edge - 4.0, half * 0.3)
+	# 水面再往里收 10~40 m：岸坡是 40~80 m 一个网格顶点，水面贴到岸边就会在岸肩
+	# 露出来（一条硬直的边）。收进去以后，露出来的是被挖开的河槽内壁，不再是水面边缘。
+	var inset: float = clampf(half * 0.10, 12.0, 60.0)
+	return maxf(edge - inset, half * 0.25)
 
 
 ## 供 detail_fine 用：该点是否在河道影响范围内
