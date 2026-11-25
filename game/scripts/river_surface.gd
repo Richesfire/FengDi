@@ -11,6 +11,7 @@ const BUCKET := 0.05
 const CARRY_MIN := 1.2      # 最窄的河：1.2 m
 const CARRY_MAX := 6.0      # 最宽的河：6 m
 const CARRY_W_DIV := 200.0  # 深度 = 河宽 / 这个数
+const BANK_H := 1.6         # 岸顶比水面高多少米
 const EDGE := 320.0         # 岸边过渡宽度（米）
 
 static var _buckets := {}   # Vector2i -> Array[PackedFloat32Array: ax,ay,bx,by,half,la,lb]
@@ -124,7 +125,6 @@ static func level(lon: float, lat: float) -> float:
 
 
 ## 主入口：给地形高度，返回被河槽替换后的高度
-## 断面：河心最深 → 靠岸 40 m 内陡升到岸顶 → 岸外 60 m 平滑回真实地形
 static func apply(lon: float, lat: float, h: float) -> float:
 	if not _loaded:
 		_load_geometry()
@@ -134,21 +134,15 @@ static func apply(lon: float, lat: float, h: float) -> float:
 	if r.y <= 0.0 or r.z < -900.0:
 		return h
 	var half: float = r.y
-	var lv := r.z                      # 水位（已取横断面最低点并降低）
-	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
-	var bed: float = lv - carry
+	var lv := r.z
+	var top: float = lv + BANK_H
 	var d: float = r.x
-	var lip: float = maxf(half - 40.0, half * 0.55)   # 陡岸起点
-	if d <= lip:
-		return bed                       # 河床：平的
-	if d <= half:
-		# 陡岸：40 m 内从河床升到岸顶
-		var t: float = (d - lip) / maxf(half - lip, 1.0)
-		return lerpf(bed, lv, t * t * (3.0 - 2.0 * t))
 	if d <= half + 60.0:
-		# 岸外：从水位平滑回到真实地形
+		var target: float = section_height(d, half, lv)
+		if d <= half:
+			return target
 		var k: float = (d - half) / 60.0
-		return lerpf(lv, h, k * k * (3.0 - 2.0 * k))
+		return lerpf(top, h, k * k * (3.0 - 2.0 * k))
 	return h
 
 
@@ -176,13 +170,14 @@ static func half_at(lon: float, lat: float) -> float:
 static func section_height(d: float, half: float, lv: float) -> float:
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var bed: float = lv - carry
+	var top: float = lv + BANK_H
 	var lip: float = maxf(half - 40.0, half * 0.55)
 	if d <= lip:
 		return bed
 	if d <= half:
 		var t: float = (d - lip) / maxf(half - lip, 1.0)
-		return lerpf(bed, lv, t * t * (3.0 - 2.0 * t))
-	return lv
+		return lerpf(bed, top, t * t * (3.0 - 2.0 * t))
+	return top
 
 
 ## 供 detail_fine 用：该点是否在河道影响范围内
