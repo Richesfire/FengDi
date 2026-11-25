@@ -319,6 +319,21 @@ func _clip_below(a: Vector3, b: Vector3, c: Vector3) -> PackedVector2Array:
 	return out
 
 
+## 从中心沿 dir 方向找地形仍低于水位的最远距离（二分，8 次）
+func _water_edge(cx: float, cz: float, dx: float, dz: float, hw: float, lvl: float) -> float:
+	if lvl < -900.0:
+		return hw
+	var lo := 0.0
+	var hi := hw
+	for k in 8:
+		var mid := (lo + hi) * 0.5
+		if height_xyz(cx + dx * mid, cz + dz * mid) < lvl - 0.03:
+			lo = mid
+		else:
+			hi = mid
+	return lo
+
+
 func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var t0 := Time.get_ticks_msec()
 	var st := SurfaceTool.new()
@@ -378,53 +393,44 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 					# 半宽逐点取（river_surface 已做相邻河段平滑），接头处不再突变
 					var lp := lonlat_of(prev.x, prev.y)
 					var lc := lonlat_of(xz.x, xz.y)
-					var hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
+					var base_hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
 					var dir := Vector2(-d.y, d.x).normalized()
-					# 岸边高就把水面收窄：水面边缘跟着地形走，不再是一条硬直线
 					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
-					if lvl > -900.0:
-						for fv in [1.0, 0.85, 0.7, 0.55, 0.4]:
-							var f: float = fv
-							var tx: float = xz.x + dir.x * hw * f
-							var tz: float = xz.y + dir.y * hw * f
-							var ux: float = xz.x - dir.x * hw * f
-							var uz: float = xz.y - dir.y * hw * f
-							if height_xyz(tx, tz) < lvl - 0.05 and height_xyz(ux, uz) < lvl - 0.05:
-								hw = hw * f
-								break
-							if f == 0.4:
-								hw = hw * 0.4
-					var nrm := dir * hw
+					# 左右各自求地形穿过水位的位置：水面边缘被岸包住，不再是直线
+					var hw_r: float = _water_edge(xz.x, xz.y, dir.x, dir.y, base_hw, lvl)
+					var hw_l: float = _water_edge(xz.x, xz.y, -dir.x, -dir.y, base_hw, lvl)
+					var nrm_r := dir * hw_r
+					var nrm_l := dir * hw_l
 					# 每条边各自采样地形，水面就不会悬空
 					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
 					var h_pl: float = RiverSurface.level(lp.x, lp.y)
 					if h_pl < -900.0:
-						h_pl = minf(height_xyz(prev.x + nrm.x, prev.y + nrm.y),
-								height_xyz(prev.x - nrm.x, prev.y - nrm.y)) + 0.05
+						h_pl = minf(height_xyz(prev.x + nrm_r.x, prev.y + nrm_r.y),
+								height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) + 0.05
 					var h_pr := h_pl
 					var h_cl: float = RiverSurface.level(lc.x, lc.y)
 					if h_cl < -900.0:
-						h_cl = minf(height_xyz(xz.x + nrm.x, xz.y + nrm.y),
-								height_xyz(xz.x - nrm.x, xz.y - nrm.y)) + 0.05
+						h_cl = minf(height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y),
+								height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) + 0.05
 					var h_cr := h_cl
 					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_pl) - height_xyz(prev.x + nrm.x, prev.y + nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(prev.x + nrm.x, h_pl, prev.y + nrm.y))
+					st.set_color(Color(clampf(((h_pl) - height_xyz(prev.x + nrm_r.x, prev.y + nrm_r.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
+					st.add_vertex(Vector3(prev.x + nrm_r.x, h_pl, prev.y + nrm_r.y))
 					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm.x, xz.y + nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(xz.x + nrm.x, h_cl, xz.y + nrm.y))
+					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
+					st.add_vertex(Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y))
 					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm.x, prev.y - nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(prev.x - nrm.x, h_pr, prev.y - nrm.y))
+					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
+					st.add_vertex(Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y))
 					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm.x, prev.y - nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(prev.x - nrm.x, h_pr, prev.y - nrm.y))
+					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
+					st.add_vertex(Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y))
 					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm.x, xz.y + nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(xz.x + nrm.x, h_cl, xz.y + nrm.y))
+					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
+					st.add_vertex(Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y))
 					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_cr) - height_xyz(xz.x - nrm.x, xz.y - nrm.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(xz.x - nrm.x, h_cr, xz.y - nrm.y))
+					st.set_color(Color(clampf(((h_cr) - height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
+					st.add_vertex(Vector3(xz.x - nrm_r.x, h_cr, xz.y - nrm_r.y))
 					riv += 1
 			prev = xz
 			prev_h = h
