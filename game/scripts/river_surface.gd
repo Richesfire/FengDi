@@ -197,8 +197,16 @@ static func level(lon: float, lat: float) -> float:
 	return _nearest(lon, lat).z
 
 
-## 主入口：给地形高度，返回被河槽替换后的高度
-static func apply(lon: float, lat: float, h: float) -> float:
+## 河宽按网格精度放宽：远处顶点间距 60~200 m，比窄河本身还宽，河槽落在一两个三角形里
+## 就会被插值抹掉（河看起来被陆地截断）。让河槽至少占 1.5 个格子，但最多放宽到 3 倍 + 60 m。
+static func lod_half(half: float, spacing: float) -> float:
+	if spacing <= 0.0:
+		return half
+	return minf(maxf(half, spacing * 0.75), half * 3.0 + 60.0)
+
+
+## 主入口：给地形高度，返回被河槽替换后的高度。spacing 是该点地形网格的顶点间距
+static func apply(lon: float, lat: float, h: float, spacing: float = 0.0) -> float:
 	if not _loaded:
 		_load_geometry()
 	if not _levels_ready:
@@ -206,7 +214,7 @@ static func apply(lon: float, lat: float, h: float) -> float:
 	var r := _nearest(lon, lat)
 	if r.y <= 0.0 or r.z < -900.0:
 		return h
-	var half: float = r.y
+	var half: float = lod_half(r.y, spacing)
 	var lv := r.z
 	var top: float = section_height(half, half, lv)
 	var d: float = r.x
@@ -261,9 +269,11 @@ static func section_height(d: float, half: float, lv: float) -> float:
 
 
 ## 水面半宽：断面高度刚好等于水位处的距离（解析解，只依赖本段半宽与水位，沿河稳定）
-static func water_half(half: float, lv: float) -> float:
+## spacing 与 apply() 用同一条 lod_half 规则，保证"水面不超出河槽"
+static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 	if lv < -900.0:
 		return half          # 没水位（数据缺失）时退回整幅河宽
+	half = lod_half(half, spacing)
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var bank: float = clampf(half * 2.0 / 300.0, 1.5, 4.0)
 	var lip: float = maxf(half - clampf(carry * 3.0, 40.0, 200.0), half * 0.45)

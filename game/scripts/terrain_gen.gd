@@ -1609,10 +1609,18 @@ static func _levels_checksum() -> float:
 static func _min3(a: float, b: float, c: float) -> float:
 	return minf(a, minf(b, c))
 
-static func _river_apply(lon: float, lat: float, h: float) -> float:
+static func _river_apply(lon: float, lat: float, h: float, spacing: float) -> float:
 	if _river_busy:
 		return h
-	return RiverSurface.apply(lon, lat, h)
+	return RiverSurface.apply(lon, lat, h, spacing)
+
+
+## 挖完槽后的收尾：河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
+static func _finish_carve(lon: float, lat: float, h: float, spacing: float) -> float:
+	var carved: float = _river_apply(lon, lat, h, spacing)
+	if h > 1.0 and carved < 0.8:
+		carved = 0.8
+	return carved
 
 
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
@@ -1623,8 +1631,10 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		return h
 	if spacing <= 0.0:
 		var w_near := RiverSurface.detail_weight(lon, lat)
-		return h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
+		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
+		# 玩家/植被按全精度取高度，也要挖槽 —— 否则站在"没挖开的幽灵地面"上，比河面高一截
+		return _finish_carve(lon, lat, hn, 6.0)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
@@ -1639,10 +1649,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if rw > 0.001:
 		h += detail_fine(lon, lat, h) * 0.35 * rw
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	var carved: float = _river_apply(lon, lat, h)
-	if h > 1.0 and carved < 0.8:
-		carved = 0.8
-	return carved
+	return _finish_carve(lon, lat, h, spacing)
 
 
 # =====================================================================

@@ -385,8 +385,10 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 					var base_hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
 					var dir := Vector2(-d.y, d.x).normalized()
 					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
-					# 水面宽度按本段断面解析求根：只取决于（半宽, 水位），沿河稳定
-					var hw_r: float = RiverSurface.water_half(base_hw, lvl)
+					# 水面宽度按本段断面解析求根；同时按该处的网格间距放宽（与地形挖槽同一条规则），
+					# 免得远处的窄河只有水面、底下网格却表达不出河槽
+					var sp: float = spacing_at(maxf(xz.length(), 1.0))
+					var hw_r: float = RiverSurface.water_half(base_hw, lvl, sp)
 					var hw_l: float = hw_r
 					var nrm_r := dir * hw_r
 					var nrm_l := dir * hw_l
