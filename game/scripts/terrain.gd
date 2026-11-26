@@ -355,14 +355,18 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	_load_hydro()
 	var edge := R_MAX * 1.05
 	var riv := 0
-	for r in _hydro_rivers:
-		var pts: Array = r["p"]
-		var w := clampf(110.0 * pow(1.7, 6.0 - float(r.get("r", 5))), 60.0, 1200.0)
+	# 水面改用 rivers.bin 的河段（跟挖槽同一份数据）。以前用 hydro.json 的折线 + _nearest 查水位，
+	# 两者会对不上：小河的折线被画上大河的水位，水就积在河外的坑里（用户截图那个"水洼"）。
+	var step_m := 250.0
+	for s in RiverSurface.segments():
+		if float(s[5]) < -900.0 or float(s[6]) < -900.0:
+			continue
+		var pts: Array = [[float(s[0]), float(s[1])], [float(s[2]), float(s[3])]]
+		var w := maxf(float(s[4]) * 2.0, 60.0)
 		# 折线重采样：河网顶点间距能到几十公里，直接两两连成四边形的话，
 		# 一个四边形就跨几十公里、两端水位差好几米 —— 插值成一块斜插到天上的水板，
 		# 边缘直接露在天空里。按 ≤250 m 重采样后，每块水面只跨几百米、水位差可以忽略。
 		var fine: Array = []
-		var step_m := 250.0
 		for i in range(pts.size() - 1):
 			var a := Vector2(float(pts[i][0]), float(pts[i][1]))
 			var b := Vector2(float(pts[i + 1][0]), float(pts[i + 1][1]))

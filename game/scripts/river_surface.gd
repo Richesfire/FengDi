@@ -197,6 +197,14 @@ static func level(lon: float, lat: float) -> float:
 	return _nearest(lon, lat).z
 
 
+## 全部河段（[ax, ay, bx, by, 半宽, 水位A, 水位B]），供建水面用：
+## 水面和挖槽必须是同一份数据，否则会出现"水面铺到河外的坑里"
+static func segments() -> Array:
+	if not _loaded:
+		_load_geometry()
+	return _segs
+
+
 ## 河宽按网格精度放宽：远处顶点间距 60~200 m，比窄河本身还宽，河槽落在一两个三角形里
 ## 就会被插值抹掉（河看起来被陆地截断）。让河槽至少占 1.5 个格子，但最多放宽到 3 倍 + 60 m。
 static func lod_half(half: float, spacing: float) -> float:
