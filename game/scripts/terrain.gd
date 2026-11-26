@@ -358,9 +358,27 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	for r in _hydro_rivers:
 		var pts: Array = r["p"]
 		var w := clampf(110.0 * pow(1.7, 6.0 - float(r.get("r", 5))), 60.0, 1200.0)
+		# 折线重采样：河网顶点间距能到几十公里，直接两两连成四边形的话，
+		# 一个四边形就跨几十公里、两端水位差好几米 —— 插值成一块斜插到天上的水板，
+		# 边缘直接露在天空里。按 ≤250 m 重采样后，每块水面只跨几百米、水位差可以忽略。
+		var fine: Array = []
+		var step_m := 250.0
+		for i in range(pts.size() - 1):
+			var a := Vector2(float(pts[i][0]), float(pts[i][1]))
+			var b := Vector2(float(pts[i + 1][0]), float(pts[i + 1][1]))
+			var axz := _xz_of(a.x, a.y)
+			var bxz := _xz_of(b.x, b.y)
+			if axz.length() > edge and bxz.length() > edge:
+				continue       # 整段都在视野外，不必细分
+			var n: int = clampi(int(ceil(axz.distance_to(bxz) / step_m)), 1, 400)
+			for k in n:
+				fine.append(a.lerp(b, float(k) / float(n)))
+		if pts.size() > 0:
+			var last := Vector2(float(pts[pts.size() - 1][0]), float(pts[pts.size() - 1][1]))
+			fine.append(last)
 		var prev := Vector2(INF, INF)
 		var prev_h := 0.0
-		for q in pts:
+		for q in fine:
 			var xz := _xz_of(float(q[0]), float(q[1]))
 			if xz.length() > edge:
 				prev = Vector2(INF, INF)
