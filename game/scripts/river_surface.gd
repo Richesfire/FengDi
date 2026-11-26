@@ -218,7 +218,7 @@ static func apply(lon: float, lat: float, h: float, spacing: float = 0.0) -> flo
 	var lv := r.z
 	var top: float = section_height(half, half, lv)
 	var d: float = r.x
-	var blend: float = minf(half * 0.5, 200.0)   # 从岸顶过渡回自然地形的水平距离
+	var blend: float = minf(half * 0.2, 80.0)   # 从岸顶过渡回自然地形的水平距离（贴岸：别拖太远）
 	if d <= half + blend:
 		var target: float = section_height(d, half, lv)
 		if d <= half:
@@ -258,7 +258,7 @@ static func section_height(d: float, half: float, lv: float) -> float:
 	# 站岸上是"俯看一条河"而不是"水面和岸齐平"。
 	var bank: float = clampf(half * 2.0 / 300.0, 1.5, 4.0)
 	var top: float = lv + bank
-	var rise: float = clampf(carry * 3.0, 40.0, 200.0)   # 水下岸坡的水平宽度
+	var rise: float = clampf(carry * 2.0, 30.0, 120.0)   # 水下岸坡的水平宽度（更陡：岸贴着河）
 	var lip: float = maxf(half - rise, half * 0.45)
 	if d <= lip:
 		return bed
@@ -288,9 +288,8 @@ static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 		else:
 			hi = t
 	var edge: float = lip + (lo + hi) * 0.5 * (half - lip)
-	# 水面再往里收 10~40 m：岸坡是 40~80 m 一个网格顶点，水面贴到岸边就会在岸肩
-	# 露出来（一条硬直的边）。收进去以后，露出来的是被挖开的河槽内壁，不再是水面边缘。
-	var inset: float = clampf(half * 0.10, 12.0, 60.0)
+	# 水面只留 6~20 m 余量：岸要贴着水，不能留一圈宽宽的干滩
+	var inset: float = clampf(half * 0.03, 6.0, 20.0)
 	return maxf(edge - inset, half * 0.25)
 
 
