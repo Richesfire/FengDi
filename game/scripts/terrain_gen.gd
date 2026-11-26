@@ -1577,8 +1577,8 @@ static func preload_river_levels() -> void:
 			# 以前只取 3 点再减 2 m，等于凭空造一条 1.5 m 的堤：旁边真实地形还在 ±4 m 抖动，
 			# 于是岸和水一样高、有的地方比水面还低。取走廊最低点后，水面落在河谷底，
 			# 岸顶回到自然地形，河道才能真正比岸低。
-			s[5] = _corridor_min(ax, ay, px, py, dgx, dgy) - 0.5
-			s[6] = _corridor_min(bx, by, px, py, dgx, dgy) - 0.5
+			s[5] = _corridor_min(ax, ay, px, py, dgx, dgy) - 1.5
+			s[6] = _corridor_min(bx, by, px, py, dgx, dgy) - 1.5
 			n += 1
 	RiverSurface._levels_ready = true
 	var _saved := RiverSurface.save_levels()
@@ -1587,12 +1587,13 @@ static func preload_river_levels() -> void:
 			_saved if _saved != "" else "写失败"])
 
 
-## 走廊最低点：横断面中心 + 两侧 0.6/1.1 倍半宽处共 5 点取最低。
-## 采样点比河槽宽一圈，保证"河道两岸附近没有比水面更低的地方"。
+## 走廊最低点：横断面中心 + 两侧 0.9/1.8/2.7 倍半宽处共 7 点取最低。
+## 采样窗必须比"看得见的河岸"宽得多：否则紧邻河槽的平原若低于水位，
+## 水面就会浮在地面之上、露出边缘（站岸上看就是"河和岸之间空了"）。
 static func _corridor_min(lon: float, lat: float, px: float, py: float,
 		dgx: float, dgy: float) -> float:
 	var m := height_no_river(lon, lat)
-	for k in [0.6, 1.1]:
+	for k in [0.9, 1.8, 2.7]:
 		m = minf(m, height_no_river(lon + px * dgx * k, lat + py * dgy * k))
 		m = minf(m, height_no_river(lon - px * dgx * k, lat - py * dgy * k))
 	return m

@@ -1,5 +1,7 @@
 shader_type spatial;
-render_mode blend_mix, cull_disabled, depth_draw_opaque, specular_schlick_ggx;
+render_mode blend_mix, cull_back, depth_draw_opaque, specular_schlick_ggx;
+// cull_back：只画正面。以前是 cull_disabled，站在河床（水面之下）能看到水面背面 ——
+// 一大片斜着插到天上的水板，那是"从水下看水面"的产物，不是地形问题。
 
 // 3D 水面：海面/河/湖共用。几何是平的（y 由 GDScript 给），只做法线扰动，
 // 避免在 180 km 的平面上做顶点位移（细分不够会穿帮，也没有必要）。
