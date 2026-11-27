@@ -2791,18 +2791,47 @@ func _settle_fill_panel(nm: String) -> void:
 		var tex := _settle_icon(img_name)
 		pic.texture = tex
 		pic.visible = tex != null
+	var parts: Array = []
+	var par := str(row.get("parent", ""))
+	var reg := str(row.get("region", ""))
+	var lv := str(row.get("level", ""))
+	var role := str(row.get("role", ""))
+	if lv != "" and lv != "<null>":
+		parts.append("层级 " + lv)
+	if par != "" and par != "<null>":
+		parts.append("上级 " + par)
+	if reg != "" and reg != "<null>":
+		parts.append("区域 " + reg)
+	if role != "" and role != "<null>":
+		parts.append(role)
+	var meta_line := " · ".join(parts)
 	var desc := city_panel.get_node("Desc") as Label
 	if desc != null:
 		var note := str(row.get("note", ""))
-		desc.text = "" if note == "<null>" else note
+		if note == "<null>":
+			note = ""
+		desc.text = note
 	var sub := city_panel.get_node("Sub") as Label
 	if sub != null:
+		# 外文名放最前（中文名下面一行小字的效果），再接 势力 · 类型 · 答法
 		var fac := str(row.get("faction", ""))
-		if fac == "<null>":
-			fac = ""
-		var tmap := {"capital": "都城", "city": "城", "town": "镇", "fort": "关", "village": "邑"}
-		var tname: String = tmap.get(String(row.get("type", "")), String(row.get("type", "")))
-		sub.text = "%s · %s" % [fac, tname] if fac != "" else tname
+		var kd := str(row.get("kind", ""))
+		var ans := str(row.get("answer", ""))
+		var orig := str(row.get("name_orig", ""))
+		var bits: Array = []
+		if orig != "" and orig != "<null>":
+			bits.append(orig)
+		if fac != "" and fac != "<null>":
+			bits.append(fac)
+		if kd != "" and kd != "<null>":
+			bits.append(kd)
+		if ans != "" and ans != "<null>" and ans != "—":
+			bits.append("答法「%s」" % ans)
+		if par != "" and par != "<null>":
+			bits.append(par)
+		if reg != "" and reg != "<null>":
+			bits.append(reg)
+		sub.text = " · ".join(bits)
 
 
 ## 街道 = 城中心；府衙 = 城北偏内
@@ -4173,11 +4202,39 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		if ico != null:
 			map_root.draw_texture_rect(ico, Rect2(p - Vector2(sz, sz), Vector2(sz, sz) * 2.0), false)
 		else:
-			var col := Color(0.42, 0.30, 0.16) if t != "village" else Color(0.55, 0.42, 0.24)
-			if t == "fort":
-				map_root.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), col, false, 1.3)
-			else:
-				map_root.draw_circle(p, sz * 0.5, col)
+			# 没有图标贴图时按 kind 画不同形状：港=三角 / 圣所=菱形 / 陵=山形 /
+			# 遗迹=空心圈 / 渡=双横线 / 游牧营地=帐篷 / 关=方框 / 其余=圆点
+			_settle_mark(str(r.get("kind", "")), p, sz)
+
+
+## 聚落标记：没有图标贴图时按 kind 画不同形状（尺寸随 sz）
+func _settle_mark(kind: String, p: Vector2, sz: float) -> void:
+	var col := Color(0.42, 0.30, 0.16)
+	var r := maxf(sz * 0.5, 3.0)
+	match kind:
+		"关":
+			map_root.draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), col, false, 1.4)
+		"港":
+			map_root.draw_colored_polygon(PackedVector2Array([
+					p + Vector2(0, -r * 1.2), p + Vector2(r * 1.1, r * 0.9), p + Vector2(-r * 1.1, r * 0.9)]), col)
+		"圣所":
+			map_root.draw_colored_polygon(PackedVector2Array([
+					p + Vector2(0, -r * 1.2), p + Vector2(r, 0), p + Vector2(0, r * 1.2), p + Vector2(-r, 0)]), col)
+		"陵":
+			map_root.draw_colored_polygon(PackedVector2Array([
+					p + Vector2(0, -r), p + Vector2(r * 1.3, r * 0.8), p + Vector2(-r * 1.3, r * 0.8)]), col)
+		"遗迹":
+			map_root.draw_arc(p, r * 0.9, 0.0, TAU, 18, col, 1.4)
+		"渡":
+			map_root.draw_line(p + Vector2(-r, -r * 0.4), p + Vector2(r, -r * 0.4), col, 1.5)
+			map_root.draw_line(p + Vector2(-r, r * 0.4), p + Vector2(r, r * 0.4), col, 1.5)
+		"游牧营地":
+			map_root.draw_polyline(PackedVector2Array([
+					p + Vector2(-r * 1.2, r * 0.9), p + Vector2(0, -r * 1.1), p + Vector2(r * 1.2, r * 0.9)]), col, 1.5)
+		"都":
+			map_root.draw_circle(p, r * 0.8, col)
+		_:
+			map_root.draw_circle(p, r * 0.55, col)
 
 
 func _draw_settle_name(p: Vector2, nm: String, sz: float) -> void:
