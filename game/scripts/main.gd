@@ -2116,7 +2116,8 @@ func _poi_cands(pos: Vector2) -> Array:
 	var out: Array = []
 	for r in _settle_rows:
 		var t := str(r.get("type", "village"))
-		if not _settle_visible(t):
+		var mode := _settle_mode(t)
+		if mode <= 0:
 			continue
 		var id := str(r.get("id", ""))
 		var p: Vector2 = _settle_pos.get(id, Vector2(-9999, -9999))
@@ -2931,6 +2932,7 @@ func _draw_map() -> void:
 	_draw_world_cities(content_rect)
 	_draw_counties(content_rect)
 	_draw_settlements(content_rect)
+	_draw_west_density(content_rect)
 	_draw_settle_layer(content_rect)
 	_draw_sites(content_rect)
 	_proj_debug(content_rect)
@@ -4156,13 +4158,53 @@ func _settle_size(t: String) -> float:
 	return base * k
 
 
-## 缩放分级：都常显 → 城 8× → 镇/关 30× → 其余 30×（与地图图例一致）
+## 缩放分级（三档）：远景全是小点 → 中景城用图标、其余小点 → 30× 起全部图标
+func _settle_mode(t: String) -> int:
+	if map_zoom >= 30.0:
+		return 2
+	if map_zoom >= 6.0:
+		return 2 if (t == "capital" or t == "city") else 1
+	return 1
+
+
 func _settle_visible(t: String) -> bool:
-	if t == "capital":
-		return true
-	if t == "city":
-		return map_zoom >= 8.0
-	return map_zoom >= 30.0
+	return _settle_mode(t) > 0
+
+
+## 西半边的密度层（Pleiades 5317 点，只画小点、不参与点选）
+var _west_pts: Array = []
+var _west_loaded := false
+
+func _load_west() -> void:
+	if _west_loaded:
+		return
+	_west_loaded = true
+	var f := FileAccess.open("res://data/raw/places_west.json", FileAccess.READ)
+	if f == null:
+		return
+	var js: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(js) != TYPE_DICTIONARY:
+		return
+	for q in (js.get("places", []) as Array):
+		var lon := float(q.get("lon", 0.0))
+		var lat := float(q.get("lat", 0.0))
+		if lon != 0.0 or lat != 0.0:
+			_west_pts.append(Vector2(lon, lat))
+
+
+func _draw_west_density(cr: Rect2) -> void:
+	if map_zoom < 1.0:
+		return
+	_load_west()
+	var n := 0
+	for ll in _west_pts:
+		var p := _map_point_pub(ll.x, ll.y)
+		if cr.has_point(p):
+			map_root.draw_circle(p, 1.6 if map_zoom < 6.0 else 1.2, Color(0.48, 0.42, 0.30, 0.5))
+			n += 1
+		if n > 4000:
+			break
 
 
 ## 屏幕布局：大的先占位，小的撞上了就按角度挪开 —— 保证每个都点得到
@@ -4180,14 +4222,12 @@ func _settle_layout() -> void:
 	ordered.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
 	var used := {}
 	for r in ordered:
-		if not _settle_visible(str(r.get("type", ""))):
-			continue
 		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
 		var sz := _settle_size(str(r.get("type", "")))
 		var cell := Vector2i(roundi(p.x / 13.0), roundi(p.y / 13.0))
 		var tries := 0
 		# 只挪小的：都城/城不挪（它们是地标，位置要准）
-		while used.has(cell) and tries < 8 and sz < 8.0:
+		while map_zoom >= 30.0 and used.has(cell) and tries < 8 and sz < 8.0:
 			tries += 1
 			var ang := float(tries) * 1.2566
 			p += Vector2(cos(ang), sin(ang)) * 9.0
@@ -4204,7 +4244,7 @@ func _open_settle_panel(r: Dictionary) -> void:
 	_settle_fill_panel(nm)
 
 func _draw_settle_layer(cr: Rect2) -> void:
-	if map_zoom < 3.0:
+	if map_zoom < 1.0:
 		return
 	_load_settlements()
 	if _settle_rows.is_empty():
@@ -4212,7 +4252,8 @@ func _draw_settle_layer(cr: Rect2) -> void:
 	_settle_layout()
 	for r in _settle_rows:
 		var t := str(r.get("type", "village"))
-		if not _settle_visible(t):
+		var mode := _settle_mode(t)
+		if mode <= 0:
 			continue
 		var id := str(r.get("id", ""))
 		var p: Vector2 = _settle_pos.get(id, Vector2(-9999, -9999))
@@ -4221,6 +4262,9 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		var sz := _settle_size(t)
 		var col := _faction_color(str(r.get("faction", "")))
 		var hov: bool = _hover_id == id
+		if mode == 1 and not hov:
+			map_root.draw_circle(p, 1.9 if map_zoom < 6.0 else 2.6, col)
+			continue
 		if hov:
 			# 高亮 = 图标描边（同形状放大一点的金边），不是套个圆圈
 			_settle_mark(str(r.get("kind", "")), p, sz + 2.6, Color(0.98, 0.84, 0.44, 0.95), true)
