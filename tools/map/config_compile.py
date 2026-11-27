@@ -95,19 +95,57 @@ def coerce(value, ftype, spec, where, errors):
     return str(value)
 
 
+def read_tables_all(path):
+    """读一个工作簿里**所有**带 ##var 表头的工作表，合并成一个列表。
+
+    没有 ##var 的表（说明页）自动跳过；各表表头必须一致。
+    每行带 `_sheet`，供 `kind_column` 未填时用它当类型（一表一类，避免几十种类型挤一张表）。
+    """
+    wb = load_workbook(path, read_only=True, data_only=True)
+    names = [ws.title for ws in wb.worksheets]
+    wb.close()
+    headers = types = None
+    rows_all = []
+    for nm in names:
+        try:
+            h, t, rs = read_table(path, nm)
+        except ValueError:
+            continue
+        if headers is None:
+            headers, types = h, t
+        elif h != headers:
+            raise ValueError("工作表「%s」的表头和其他表不一致" % nm)
+        for r in rs:
+            r["_sheet"] = nm
+        rows_all.extend(rs)
+    if headers is None:
+        raise ValueError("没有任何工作表带 ##var 表头")
+    return headers, types, rows_all
+
+
 def compile_table(name, tspec, errors, warns):
     path = CONFIG / tspec["file"]
     if not path.exists():
         errors.append("%s：找不到 %s" % (name, tspec["file"]))
         return None
     try:
-        headers, types, rows = read_table(path, tspec.get("sheet"))
+        if tspec.get("sheets") == "all":
+            headers, types, rows = read_tables_all(path)
+        else:
+            headers, types, rows = read_table(path, tspec.get("sheet"))
     except PermissionError:
         errors.append("%s：文件被 Excel 占用，请先保存并关闭" % tspec["file"])
         return None
     except ValueError as e:
         errors.append("%s：%s" % (tspec["file"], e))
         return None
+
+    # 一表一类：工作表名直接当类型（行里自己填了就按行的）
+    kind_col = tspec.get("kind_column")
+    if kind_col:
+        for rec in rows:
+            if not str(rec.get(kind_col) or "").strip():
+                rec[kind_col] = rec.get("_sheet", "")
 
     fields = tspec["fields"]
     # 表头与 schema 对齐检查
@@ -121,11 +159,13 @@ def compile_table(name, tspec, errors, warns):
     out = []
     for rec in rows:
         row_no = rec["_row"]
+        sheet = rec.get("_sheet", "")
         item = {}
         for col, spec in fields.items():
-            where = "%s 第%d行 %s" % (tspec["file"], row_no, col)
+            where = "%s%s 第%d行 %s" % (tspec["file"], ("[%s]" % sheet) if sheet else "", row_no, col)
             item[col] = coerce(rec.get(col, ""), spec["type"], spec, where, errors)
         item["_row"] = row_no
+        item["_sheet"] = sheet
         out.append(item)
 
     # 唯一键
@@ -202,7 +242,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, rows in compiled.items():
         tspec = tables[name]
-        clean = [{k: v for k, v in r.items() if k != "_row"} for r in rows]
+        clean = [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
         dst = OUT / tspec["output"]
         if dst.exists():
             shutil.copyfile(dst, dst.with_suffix(".bak.json"))
