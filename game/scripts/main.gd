@@ -4121,6 +4121,7 @@ func _draw_settle_layer(cr: Rect2) -> void:
 	_load_settlements()
 	if _settle_rows.is_empty():
 		return
+
 	var sc := _proj()
 	var sx: float = float(sc[0])
 	var ll0 := _screen_to_lonlat(cr.position)
@@ -4187,4 +4188,7 @@ func _draw_settle_name(p: Vector2, nm: String, sz: float) -> void:
 
 
 func _map_point_pub(lon: float, lat: float) -> Vector2:
-	return _vec_org + Vector2((lon + 180.0) * _vec_ppd, (LAT_LIMIT - lat) * _vec_ppy)
+	# 必须用地图本身的投影（_lonlat_to_screen_off）。以前用的是矢量覆盖层那套
+	# （_vec_org/_vec_ppd，从 -180° 起的等距投影），两个投影不一致 ——
+	# 结果 1530 条聚落里九成落到画布外，只画出十几座。
+	return _lonlat_to_screen_off(Vector2(lon, lat), 0.0)
