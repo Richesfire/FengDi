@@ -1336,12 +1336,12 @@ func _draw_settlements(sr: Rect2) -> void:
 		var half := Vector2(sz, sz) * 0.5
 		var r := Rect2(p - half, Vector2(sz, sz))
 		# 优先用 map_icons/ 里的 PNG（可热替换）；没有就画剪影
-		var kind := "capital" if String(ct.get("name", "")) == "咸阳" else "city"
+		var kind := "capital" if str(ct.get("name", "")) == "咸阳" else "city"
 		var ico := _settle_icon(kind)
 		if ico != null:
 			var s2: float = sz * 2.0
 			map_root.draw_texture_rect(ico, Rect2(p - Vector2(s2, s2) * 0.5, Vector2(s2, s2)), false)
-			if not _hover.is_empty() and String(_hover.get("kind", "")) == "city" \
+			if not _hover.is_empty() and str(_hover.get("kind", "")) == "city" \
 					and (_hover["ll"] as Vector2).is_equal_approx(Vector2(float(ct["lon"]), float(ct["lat"]))):
 				map_root.draw_arc(p, sz * 1.3, 0.0, TAU, 24, Color(0.98, 0.84, 0.44, 0.95), 2.0)
 			continue
@@ -1368,7 +1368,7 @@ func _draw_settlements(sr: Rect2) -> void:
 			Vector2(flag_x, p.y - sz * 0.38),
 			Vector2(flag_x + sz * 0.22, p.y - sz * 0.32),
 			Vector2(flag_x, p.y - sz * 0.26)]), Color(0.55, 0.16, 0.12))
-		if not _hover.is_empty() and String(_hover.get("kind", "")) == "city" \
+		if not _hover.is_empty() and str(_hover.get("kind", "")) == "city" \
 				and (_hover["ll"] as Vector2).is_equal_approx(Vector2(float(ct["lon"]), float(ct["lat"]))):
 			map_root.draw_arc(p, sz * 0.85, 0.0, TAU, 24, Color(0.98, 0.84, 0.44, 0.95), 2.0)
 		# 城门（够大才画；不写"南/东/北/西"，地图上不落文字）
@@ -4124,10 +4124,15 @@ func _draw_settle_layer(cr: Rect2) -> void:
 
 	var sc := _proj()
 	var sx: float = float(sc[0])
-	var ll0 := _screen_to_lonlat(cr.position)
-	var ll1 := _screen_to_lonlat(cr.position + cr.size)
+	# cr 是**地图画布**坐标：投影是 p = _vec_org + (lon+180)*_vec_ppd，
+	# 所以反算必须先减 _vec_org。以前用 _screen_to_lonlat(cr) 混了屏幕/画布两套坐标，
+	# 算出的视野是 lon −465°~−105°，1514/1530 条被误判"不在视野"，地图上一座都画不出来。
+	var ll0 := Vector2((cr.position.x - _vec_org.x) / _vec_ppd - 180.0,
+			LAT_LIMIT - (cr.position.y + cr.size.y - _vec_org.y) / _vec_ppy)
+	var ll1 := Vector2((cr.position.x + cr.size.x - _vec_org.x) / _vec_ppd - 180.0,
+			LAT_LIMIT - (cr.position.y - _vec_org.y) / _vec_ppy)
 	for r in _settle_rows:
-		var t: String = String(r.get("type", "village"))
+		var t: String = str(r.get("type", "village"))
 		# 分级显示：都城常显 → 城 8 倍 → 镇/关 30 倍 → 邑 120 倍
 		var need := 1.0
 		if t == "city": need = 8.0
@@ -4139,7 +4144,7 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		if t == "capital" or t == "city":
 			var is_cn := false
 			for ct in TG.cities():
-				if String(ct["name"]) == String(r.get("name", "")):
+				if str(ct["name"]) == str(r.get("name", "")):
 					is_cn = true
 					break
 			if is_cn:
@@ -4159,7 +4164,7 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		elif t == "city": sz = 12.0
 		elif t == "town" or t == "fort": sz = 7.5
 		# 图标：优先用配置表的 icon 字段，留空则按 type
-		var icon_name := String(r.get("icon", "")).strip_edges()
+		var icon_name := str(r.get("icon", "")).strip_edges()
 		if icon_name == "":
 			icon_name = t
 		if icon_name.ends_with(".png"):
@@ -4188,7 +4193,6 @@ func _draw_settle_name(p: Vector2, nm: String, sz: float) -> void:
 
 
 func _map_point_pub(lon: float, lat: float) -> Vector2:
-	# 必须用地图本身的投影（_lonlat_to_screen_off）。以前用的是矢量覆盖层那套
-	# （_vec_org/_vec_ppd，从 -180° 起的等距投影），两个投影不一致 ——
-	# 结果 1530 条聚落里九成落到画布外，只画出十几座。
-	return _lonlat_to_screen_off(Vector2(lon, lat), 0.0)
+	# 和地图底图同一个变换（_vec_org/_vec_ppd 是画布投影）。
+	# 别再换成 _lonlat_to_screen_off：那是屏幕坐标，两者不在一个空间。
+	return _vec_org + Vector2((lon + 180.0) * _vec_ppd, (LAT_LIMIT - lat) * _vec_ppy)
