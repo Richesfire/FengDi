@@ -256,17 +256,28 @@ static func half_at(lon: float, lat: float) -> float:
 	return _nearest(lon, lat).y
 
 
+## 断面几何的**单一来源**：岸坡水平宽度与岸高。
+## 水面求根（water_half）和地形挖槽（section_height）必须用同一套，
+## 以前两处各写一份（carry*2 / carry*3），水面边界就落在地形之外——看起来是一条露出来的硬边。
+static func _rise(carry: float) -> float:
+	return clampf(carry * 2.0, 30.0, 120.0)
+
+
+## 岸顶高出水面多少米：小支流 2.5 m、大江 6 m。
+## 比原来（1.5~4）抬高，让水面明显低于两岸，也给水面边缘留出埋进去的余量。
+static func _bank(half: float) -> float:
+	return clampf(half * 2.0 / 220.0, 2.5, 6.0)
+
+
 ## 河道断面高度：给定（距中线, 半宽, 水位），返回该处地形应处的高度
 ## 岸顶 = 水位本身：水位已经取"走廊最低点"，所以岸就是自然地形，不再凭空造堤。
 ## 河床比水位低 5~16 m（按河宽），水面于是明显低于两岸 —— 真实河道就是这个关系。
 static func section_height(d: float, half: float, lv: float) -> float:
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var bed: float = lv - carry
-	# 岸顶要高出水面：小支流 1.5 m、大江 4 m。水面因此明显低于两岸，
-	# 站岸上是"俯看一条河"而不是"水面和岸齐平"。
-	var bank: float = clampf(half * 2.0 / 300.0, 1.5, 4.0)
+	var bank: float = _bank(half)
 	var top: float = lv + bank
-	var rise: float = clampf(carry * 2.0, 30.0, 120.0)   # 水下岸坡的水平宽度（更陡：岸贴着河）
+	var rise: float = _rise(carry)
 	var lip: float = maxf(half - rise, half * 0.45)
 	if d <= lip:
 		return bed
@@ -283,8 +294,8 @@ static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 		return half          # 没水位（数据缺失）时退回整幅河宽
 	half = lod_half(half, spacing)
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
-	var bank: float = clampf(half * 2.0 / 300.0, 1.5, 4.0)
-	var lip: float = maxf(half - clampf(carry * 3.0, 40.0, 200.0), half * 0.45)
+	var bank: float = _bank(half)
+	var lip: float = maxf(half - _rise(carry), half * 0.45)
 	# 断面在 (lip..half) 上从 bed 升到 top，解 smoothstep(t) = carry/(carry+bank)
 	var want: float = clampf(carry / (carry + bank), 0.0, 1.0)
 	var lo := 0.0
@@ -296,9 +307,12 @@ static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 		else:
 			hi = t
 	var edge: float = lip + (lo + hi) * 0.5 * (half - lip)
-	# 水面只留 6~20 m 余量：岸要贴着水，不能留一圈宽宽的干滩
-	var inset: float = clampf(half * 0.03, 6.0, 20.0)
-	return maxf(edge - inset, half * 0.25)
+	# 水面**伸进岸里**，不是缩进河道。
+	# 从 edge 再往外，地形一路升到岸顶（lv+bank），所以多出来的这段水面是埋在岸坡里的；
+	# 埋的深度按网格间距放大，远处的粗网格把岸坡插值抹平时也盖得住。
+	# 以前是 edge − inset（往回收），结果水面边界正好停在地形脊线上，LOD 一抖就露出来。
+	var tuck: float = minf(clampf(spacing * 0.5, 6.0, 30.0), half * 0.15)
+	return edge + tuck
 
 
 ## 供 detail_fine 用：该点是否在河道影响范围内
