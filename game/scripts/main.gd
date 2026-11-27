@@ -1325,6 +1325,7 @@ func _draw_brocade(sr: Rect2, pad_x: float, pad_y: float) -> void:
 
 ## 聚落层：城市画平面简图，村庄随缩放渐显
 func _draw_settlements(sr: Rect2) -> void:
+	return    # 大城图标已废弃：统一由 _draw_settle_layer 画（用户 2026-11-27：这些图案不要了）
 	if terrain == null:
 		return
 	# 城市：平面简图（城墙 + 十字街 + 街区）
@@ -4141,15 +4142,18 @@ func _faction_color(fac: String) -> Color:
 	return Color.from_hsv(h, 0.48, 0.58)
 
 
-## 显示等级 → 图标半径（屏幕像素，不随缩放变粗）
+## 显示等级 → 图标半径（像素）。借鉴原来"按真实尺寸算"的思路：随缩放变大，
+## 但用幂函数压一下，免得放大到 100× 时图标糊满屏。
 func _settle_size(t: String) -> float:
+	var base := 9.0
 	if t == "capital":
-		return 13.0
-	if t == "city":
-		return 10.0
-	if t == "fort" or t == "town":
-		return 7.0
-	return 6.0
+		base = 17.0
+	elif t == "city":
+		base = 13.0
+	elif t == "fort" or t == "town":
+		base = 10.5
+	var k := clampf(pow(maxf(map_zoom, 1.0) / 30.0, 0.35), 0.6, 1.55)
+	return base * k
 
 
 ## 缩放分级：都常显 → 城 8× → 镇/关 30× → 其余 30×（与地图图例一致）
