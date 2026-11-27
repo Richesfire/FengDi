@@ -323,6 +323,27 @@ func _clip_below(a: Vector3, b: Vector3, c: Vector3) -> PackedVector2Array:
 ## 采样点在最近河段之外时量到的是别的河段的岸，水面宽度会忽 1 m 忽 250 m。
 
 
+## 铺一块水面四边形（两个三角），保证**从上方看是正面**。
+## 河段走向不同，顶点顺序会反转 —— 不统一的话，一半的河只能从水底下看见
+## （用户报的"上面看不见、下面才看得到"）。
+func _water_quad(st: SurfaceTool, pos: Array, depth: Array) -> void:
+	var tris := [[0, 2, 1], [1, 2, 3]]
+	for tri in tris:
+		var a: Vector3 = pos[tri[0]]
+		var b: Vector3 = pos[tri[1]]
+		var c: Vector3 = pos[tri[2]]
+		# Godot 的正面是**顺时针**（从上方看），所以法线朝上时要把后两个顶点换过来
+		if (b - a).cross(c - a).y > 0.0:
+			var tmp: int = tri[1]
+			tri[1] = tri[2]
+			tri[2] = tmp
+		for k in tri:
+			var p: Vector3 = pos[k]
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(clampf(float(depth[k]) / 5.0, 0.0, 1.0), 0, 0, 1))
+			st.add_vertex(p)
+
+
 func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var t0 := Time.get_ticks_msec()
 	var st := SurfaceTool.new()
@@ -426,24 +447,15 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 						h_cl = minf(height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y),
 								height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) + 0.05
 					var h_cr := h_cl
-					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_pl) - height_xyz(prev.x + nrm_r.x, prev.y + nrm_r.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(prev.x + nrm_r.x, h_pl, prev.y + nrm_r.y))
-					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y))
-					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y))
-					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_pr) - height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y))
-					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_cl) - height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y))
-					st.set_normal(Vector3.UP)
-					st.set_color(Color(clampf(((h_cr) - height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) / 5.0, 0.0, 1.0), 0, 0, 1))
-					st.add_vertex(Vector3(xz.x - nrm_r.x, h_cr, xz.y - nrm_r.y))
+					# 四个角 + 各自的水深（0=岸边 1=河心），交给 _water_quad 统一绕序
+					var pr := Vector3(prev.x + nrm_r.x, h_pl, prev.y + nrm_r.y)
+					var pl := Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y)
+					var cr := Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y)
+					var cl := Vector3(xz.x - nrm_r.x, h_cr, xz.y - nrm_r.y)
+					_water_quad(st,
+							[pr, pl, cr, cl],
+							[h_pl - height_xyz(pr.x, pr.z), h_pr - height_xyz(pl.x, pl.z),
+							h_cl - height_xyz(cr.x, cr.z), h_cr - height_xyz(cl.x, cl.z)])
 					riv += 1
 			prev = xz
 			prev_h = h
