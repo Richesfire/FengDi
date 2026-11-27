@@ -21,8 +21,13 @@ const MAP_HI_H := 2048
 
 ## 时间：1 现实秒 = 1 游戏分钟（一天 24 现实分钟）
 const TIME_SCALE := 1.0
-## 行军速度（公里/天），快速旅行按它折算耗时
-const MARCH_KM_PER_DAY := 45.0
+## 行军速度表（公里/天）：依据 文工作区\机制\00_时间与世界时钟_V0.2.md §3
+## 快速旅行按它折算耗时；带不带部队/辎重是真实选择，不只是数字
+const MARCH_KM_SOLO := 70.0        # 单人快马轻装
+const MARCH_KM_SOLO_PLAIN := 50.0  # 单人常速（还没接：单人默认取快马轻装）
+const MARCH_KM_MOUNTED := 40.0     # 骑马 + 少量随从（还没接）
+const MARCH_KM_PARTY := 30.0       # 带部队步行
+const MARCH_KM_CART := 22.0        # 带辎重车
 ## 玩家离网格中心超过这个距离就重建（碰撞跟着玩家走）
 const RECENTER_R := 4000.0
 ## TAB 轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
@@ -169,6 +174,10 @@ var _flags := {}                    # 上面参数的集合，避免逐帧 OS.ge
 
 func _ready() -> void:
 	_parse_args()
+	if _flags.has("--speedcheck"):
+		print("[速度] 本次取 %.0f km/日（单人 70 / 部队 30 / 车 22）" % _march_km_per_day())
+		get_tree().quit()
+		return
 	MapDetail.dbg_state = _flags.has("--dbgstate")
 	MapDetail.dbg_bakelog = _flags.has("--bakelog")
 	MapDetail.cache_on = not _flags.has("--nocache")
@@ -245,6 +254,18 @@ func _ready() -> void:
 		_run_shots()
 
 	_bug_unused()
+
+
+## 当前行军速度（公里/天）。
+## 部队/辎重系统还没做（docs\交接\交接_地图系统.md §7），先用调试开关驱动：
+##   --party 带部队 30、--cart 带辎重车 22、都不给 = 单人快马 70。
+## 等招兵/粮草做出来，把这里换成读队伍状态即可，别改速度表本身。
+func _march_km_per_day() -> float:
+	if _flags.has("--cart"):
+		return MARCH_KM_CART
+	if _flags.has("--party"):
+		return MARCH_KM_PARTY
+	return MARCH_KM_SOLO
 
 
 ## 调试参数：--at lon,lat   --fresh   --shot 路径.png
@@ -1141,8 +1162,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_traveling = true
 	_close_map()
 	var dist_km := TG.distance_m(terrain.center_lon, terrain.center_lat, dest.x, dest.y) / 1000.0
-	var days := maxf(dist_km / MARCH_KM_PER_DAY, 0.5)
-	_show_boot("正在前往……行程 %d 公里，约 %s 日" % [int(round(dist_km)), _cn(int(round(days)))])
+	var days := maxf(dist_km / _march_km_per_day(), 0.5)
+	_show_boot("正在前往……行程 %d 公里（%d 公里/日），约 %s 日"
+			% [int(round(dist_km)), int(_march_km_per_day()), _cn(int(round(days)))])
 	_boot_set(0.02)
 	await get_tree().process_frame
 	await get_tree().process_frame
