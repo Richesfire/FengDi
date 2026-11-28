@@ -4208,7 +4208,8 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		return 1 if map_zoom >= 40.0 else 0
+		# 最后一层放到 100×：低缩放时它们会挤在大城图标上，看着乱
+		return 1 if map_zoom >= 100.0 else 0
 	if k == "县治":
 		if map_zoom >= 30.0:
 			return 2
@@ -4293,14 +4294,15 @@ func _settle_layout() -> void:
 		if view.size.x > 1.0 and not view.has_point(p):
 			continue    # 视野外：不画也不参与拾取
 		var sz := _settle_size(str(r.get("type", "")))
-		var cell := Vector2i(roundi(p.x / 13.0), roundi(p.y / 13.0))
+		# 只挪小的：都城/城是地标不挪。格子 18 px（大城图标半径 13~17），
+		# 保证小点不会压在大城图标上；20× 起就生效（县治一出现就开始避让）
+		var cell := Vector2i(roundi(p.x / 18.0), roundi(p.y / 18.0))
 		var tries := 0
-		# 只挪小的：都城/城不挪（它们是地标，位置要准）
-		while map_zoom >= 30.0 and used.has(cell) and tries < 8 and sz < 8.0:
+		while map_zoom >= 20.0 and used.has(cell) and tries < 10 and sz < 8.0:
 			tries += 1
 			var ang := float(tries) * 1.2566
-			p += Vector2(cos(ang), sin(ang)) * 9.0
-			cell = Vector2i(roundi(p.x / 13.0), roundi(p.y / 13.0))
+			p += Vector2(cos(ang), sin(ang)) * 11.0
+			cell = Vector2i(roundi(p.x / 18.0), roundi(p.y / 18.0))
 		used[cell] = true
 		_settle_pos[str(r.get("id", ""))] = p
 		_settle_vis.append(r)
