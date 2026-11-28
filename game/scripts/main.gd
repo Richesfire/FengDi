@@ -3051,6 +3051,11 @@ func _setup_world() -> void:
 	sky.sky_material = psm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	# 环境光兜底：天光之外再给一层冷色半球光，避免背光坡/阴影面在黄昏时发黑
+	env.ambient_light_sky_contribution = 0.65
+	env.ambient_light_color = Color(0.70, 0.75, 0.82)
+	env.ambient_light_energy = 1.25
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.80, 0.86)
 	env.fog_density = 0.000012
