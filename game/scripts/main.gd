@@ -2748,9 +2748,15 @@ func _open_county_panel(hit: Dictionary) -> void:
 
 
 ## 用配置表填充详情页（图 / 简介 / 副标题）。找不到就保持原样。
+## 按名字填面板（旧入口，重名时只会取到最后一条 —— 尽量别用）
 func _settle_fill_panel(nm: String) -> void:
 	_load_settlements()
-	var row: Dictionary = _settle_by_name.get(nm, {})
+	_settle_fill_panel_row(_settle_by_name.get(nm, {}))
+
+
+## 按**行**填面板：重名（当前 125 组）时不会取错
+func _settle_fill_panel_row(row: Dictionary) -> void:
+	_load_settlements()
 	if row.is_empty():
 		return
 	var img_name := str(row.get("image", "")).strip_edges()
@@ -4165,6 +4171,22 @@ func _settle_size(t: String) -> float:
 ##   关/港/渡/圣所/陵/遗迹/游牧营地：8× 起小点、30× 起图标
 ##   县治 ：20× 起小点、30× 起图标
 ##   邑   ：40× 起小点（Pleiades 5000 个，最后才出）
+
+## ---- 小点批处理：每个 draw_circle 都是一次绘制调用，1500 个点就是 1500 次；
+## 攒成 draw_multiline（每色一次）能压到个位数调用 ----
+var _dot_batch := {}
+
+func _add_dot(col: Color, p: Vector2, r: float) -> void:
+	var arr: PackedVector2Array = _dot_batch.get(col, PackedVector2Array())
+	arr.append(p + Vector2(-r, 0.0)); arr.append(p + Vector2(r, 0.0))
+	arr.append(p + Vector2(0.0, -r)); arr.append(p + Vector2(0.0, r))
+	_dot_batch[col] = arr
+
+func _flush_dots(width: float = 1.6) -> void:
+	for col in _dot_batch:
+		map_root.draw_multiline(_dot_batch[col], col, width)
+	_dot_batch.clear()
+
 func _settle_mode(r: Dictionary) -> int:
 	var t := str(r.get("type", "village"))
 	var k := str(r.get("kind", ""))
@@ -4177,8 +4199,7 @@ func _settle_mode(r: Dictionary) -> int:
 	if k == "邑":
 		return 1 if map_zoom >= 40.0 else 0
 	if k == "县治":
-		if map_zoom >= 30.0:
-			return 2
+		# 县治一律用批量小点（图标要逐条 draw_texture，1000 多个 = 70 ms/帧）
 		return 1 if map_zoom >= 20.0 else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
@@ -4220,10 +4241,11 @@ func _draw_west_density(cr: Rect2) -> void:
 	for ll in _west_pts:
 		var p := _map_point_pub(ll.x, ll.y)
 		if cr.has_point(p):
-			map_root.draw_circle(p, 1.6 if map_zoom < 6.0 else 1.2, Color(0.48, 0.42, 0.30, 0.5))
+			_add_dot(Color(0.48, 0.42, 0.30, 0.5), p, 1.2)
 			n += 1
 		if n > 1500:
 			break
+	_flush_dots()
 
 
 ## 屏幕布局：大的先占位，小的撞上了就按角度挪开 —— 保证每个都点得到
@@ -4262,7 +4284,7 @@ func _open_settle_panel(r: Dictionary) -> void:
 	var nm := str(r.get("name", ""))
 	var ll := Vector2(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
 	_open_place_panel(nm, "", ll)
-	_settle_fill_panel(nm)
+	_settle_fill_panel_row(r)
 
 func _draw_settle_layer(cr: Rect2) -> void:
 	if map_zoom < 1.0:
@@ -4284,7 +4306,10 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		var col := _faction_color(str(r.get("faction", "")))
 		var hov: bool = _hover_id == id
 		if mode == 1 and not hov:
-			map_root.draw_circle(p, 1.9 if map_zoom < 6.0 else 2.6, col)
+			var rr := 2.0 if map_zoom < 6.0 else 2.8
+			if str(r.get("kind", "")) == "县治":
+				rr = 3.4 if map_zoom < 45.0 else 4.4
+			_add_dot(col, p, rr)
 			continue
 		if hov:
 			# 高亮 = 图标描边（同形状放大一点的金边），不是套个圆圈
