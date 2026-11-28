@@ -4162,6 +4162,34 @@ func _load_settlements() -> void:
 				n += int(cellcnt.get(Vector2i(cx + dx, cy + dy), 0))
 		if n > 8:
 			_west_dense[str(row.get("id", ""))] = true
+	# 县治的出现倍数：按"离最近都/城多远"排序，**按分位均匀摊到 20~40×** ——
+	# 直接按公里数摊会堆在中段，还是像"一次冒出来"
+	_county_need.clear()
+	var bigs: Array = []
+	for row in _settle_rows:
+		var ty := str(row.get("type", ""))
+		if ty == "capital" or ty == "city":
+			bigs.append(Vector2(float(row.get("lon", 0.0)), float(row.get("lat", 0.0))))
+	var tmp: Array = []      # [[km, id], ...]
+	for row in _settle_rows:
+		if str(row.get("kind", "")) != "县治":
+			continue
+		var ll := Vector2(float(row.get("lon", 0.0)), float(row.get("lat", 0.0)))
+		var best := 1e9
+		for b0 in bigs:
+			var b: Vector2 = b0
+			var ca: float = cos(deg_to_rad((ll.y + b.y) * 0.5))
+			var dx: float = (ll.x - b.x) * 111.32 * ca
+			var dy: float = (ll.y - b.y) * 110.54
+			var d: float = dx * dx + dy * dy
+			if d < best:
+				best = d
+		tmp.append([sqrt(best), str(row.get("id", ""))])
+	tmp.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var n := maxi(tmp.size() - 1, 1)
+	for i in tmp.size():
+		# 近的 20×，远的 40×，按名次均匀分
+		_county_need[str(tmp[i][1])] = 20.0 + 20.0 * float(i) / float(n)
 	_s_pos = PackedVector2Array(); _s_pos.resize(_settle_rows.size())
 	_layout_key = ""
 	print("[聚落] 配置表 %d 条" % _settle_rows.size())
@@ -4270,16 +4298,9 @@ func _settle_mode(r: Dictionary) -> int:
 			return 0 if _west_dense.get(str(r.get("id", "")), false) else 1
 		return 0
 	if k == "县治":
-		# 每个县治有自己的出现倍数（按重要性错开），避免"一下空、一下满"：
-		#   rank1（郡治）18× · rank2 → 22× · 有势力的县 → 26× · 其余 → 32×
-		var need := 32.0
-		var rk := int(r.get("rank", 3))
-		if rk <= 1:
-			need = 18.0
-		elif rk == 2:
-			need = 22.0
-		elif str(r.get("faction", "")) != "":
-			need = 26.0
+		# 出现倍数按"离最近都/城多远"连续摊开（20~40×）：
+		# 核心区先出、边地后出，中间不会出现"整片一起冒出来"
+		var need := float(_county_need.get(str(r.get("id", "")), 32.0))
 		return 2 if map_zoom >= need else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
@@ -4344,6 +4365,7 @@ var _s_id := PackedStringArray()
 var _s_pos := PackedVector2Array()     # 与 _settle_rows 同序的屏幕坐标
 var _west_dense := {}                  # 邑 id → 是否在密集区
 var _west_major := {}                  # 邑 id → 是否"大邑"（设防聚落/卫城/港口）
+var _county_need := {}                 # 县治 id → 出现倍数（按离城距离摊开 20~40×）
 var _s_vis := PackedInt32Array()       # 当前可见的下标
 var _last_org := Vector2(1e9, 1e9)
 var _key_zoom := -1.0
