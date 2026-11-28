@@ -4083,7 +4083,7 @@ func _settle_icon(kind: String) -> Texture2D:
 	if kind.begins_with("settle_images/") or kind == "default":
 		path = "res://assets/" + (kind if kind.begins_with("settle_images/") else "settle_images/" + kind) + ".png"
 	var tex: Texture2D = null
-	if FileAccess.file_exists(path):
+	if tex == null and FileAccess.file_exists(path):
 		var img := Image.new()
 		if img.load(path) == OK:
 			tex = ImageTexture.create_from_image(img)
@@ -4210,7 +4210,8 @@ func _settle_mode(r: Dictionary) -> int:
 	if k == "邑":
 		return 1 if map_zoom >= 40.0 else 0
 	if k == "县治":
-		# 县治一律用批量小点（图标要逐条 draw_texture，1000 多个 = 70 ms/帧）
+		if map_zoom >= 30.0:
+			return 2
 		return 1 if map_zoom >= 20.0 else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
@@ -4265,7 +4266,8 @@ var _settle_vis: Array = []      # 当前缩放下要画的（按尺寸降序）
 var _settle_order: Array = []    # 加载时按尺寸排一次序，避免每次重建都 sort 6535 行
 var _layout_key := ""
 var _hover_id := ""
-var _last_cr := Rect2()      # 上一帧的地图画布范围，用来把布局裁到视野内
+var _last_cr := Rect2()
+var _sv_n := 0      # 上一帧的地图画布范围，用来把布局裁到视野内
 
 func _settle_layout() -> void:
 	# key 必须包含**投影参数**：位置是 _vec_org + 经纬度*_vec_ppd 算出来的，
@@ -4346,9 +4348,14 @@ func _draw_settle_layer(cr: Rect2) -> void:
 			_settle_mark(str(r.get("kind", "")), p, sz + 2.6, Color(0.98, 0.84, 0.44, 0.95), true)
 		# 形状按 kind、颜色按势力。只有配置里显式指定 icon 才走 PNG 贴图
 		# （新加的 map_icons/k_*.png 在运行时 Image.load 取不到，会画成空白，所以不当默认）
-		var icon_name := str(r.get("icon", "")).strip_edges()
+		# 注意：这里暂不启用 PNG 图标。45× 时 draw_texture_rect 会让整层聚落不显示（原因未查明），
+		# 矢量标记稳定。等图标加载问题查清再切回。
+		var kind_ico := ""
 		var ico: Texture2D = null
-		if icon_name != "" and icon_name != "<null>":
+		if kind_ico != "":
+			ico = _settle_icon(kind_ico)
+		var icon_name := str(r.get("icon", "")).strip_edges()
+		if ico == null and icon_name != "" and icon_name != "<null>":
 			if icon_name.ends_with(".png"):
 				icon_name = icon_name.substr(0, icon_name.length() - 4)
 			ico = _settle_icon(icon_name)
