@@ -4308,7 +4308,30 @@ func _settle_layout() -> void:
 		# 位置一律用真实经纬度（不再做运行时避让：太近的点已在数据里挪开）
 		_settle_pos[str(r.get("id", ""))] = p
 		_settle_vis.append(r)
-	# 密度：同一格 26 px 内有别人就算挤 —— 挤的地方剪影会互相压，画法要退化
+	# 让位：小点若压到大城（都/城）的剪影上，沿轴向推开一点（城不动，城是地标）
+	var bigs: Array = []
+	for r in _settle_vis:
+		var ty := str(r.get("type", ""))
+		if ty == "capital" or ty == "city":
+			bigs.append(r)
+	for r in _settle_vis:
+		var ty := str(r.get("type", ""))
+		if ty == "capital" or ty == "city":
+			continue
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos[id]
+		for b in bigs:
+			var bid := str(b.get("id", ""))
+			var bp: Vector2 = _settle_pos[bid]
+			var need := _settle_size(str(b.get("type", ""))) * 1.45 + 8.0
+			var d := p.distance_to(bp)
+			if d < need:
+				var dir := (p - bp)
+				if dir.length() < 0.5:
+					dir = Vector2(1, 0.35).normalized()
+				p = bp + dir.normalized() * need
+		_settle_pos[id] = p
+	# 密度：小点之间太挤才退化成点（城不参与，城永远画剪影）
 	_settle_crowded.clear()
 	var grid := {}
 	for r in _settle_vis:
@@ -4323,7 +4346,11 @@ func _settle_layout() -> void:
 		var p: Vector2 = _settle_pos[id]
 		var cell := Vector2i(floori(p.x / 36.0), floori(p.y / 36.0))
 		# 阈值 = 自己的图标宽度 + 6 px（宽度 ≈ size × 0.58 × 2 × 1.25）
-		var thr := _settle_size(str(r.get("type", ""))) * 1.45 + 6.0
+		var ty2 := str(r.get("type", ""))
+		if ty2 == "capital" or ty2 == "city":
+			_settle_crowded[id] = false
+			continue
+		var thr := _settle_size(ty2) * 1.45 + 6.0
 		var crowded := false
 		for dy in [-1, 0, 1]:
 			for dx in [-1, 0, 1]:
