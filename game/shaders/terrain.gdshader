@@ -74,8 +74,13 @@ void fragment() {
 
 	// 地貌 id 从顶点色 alpha 传进来（lf + mat*32），第二个 id 与权重走 UV2：
 	// 相邻两顶点用同一对 id（min/max），插值不会串类别，权重负责把硬边过渡开
-	float pa = floor(COLOR.a * 128.0 + 0.5);
-	float pb = floor(UV2.x * 128.0 + 0.5);
+	// 抖动量化：地貌 id 是逐顶点的整数，插值后四舍五入会在极坐标环上留下整齐的环带。
+	// 用世界坐标噪声把"取整边界"打散成斑点，环带就看不出来了。
+	float dith = texture(noise_tex, wpos.xz * 0.085 + vec2(0.37, 0.71)).r;
+	float dith2 = texture(noise_tex, wpos.xz * 0.031 + vec2(0.83, 0.19)).r;
+	float jit = (dith - 0.5) * 1.7 + (dith2 - 0.5) * 0.9;
+	float pa = floor(COLOR.a * 128.0 + 0.5 + jit);
+	float pb = floor(UV2.x * 128.0 + 0.5 + jit);
 	float wb = clamp(UV2.y, 0.0, 1.0);
 	vec4 ta = lf_tiles(pa);
 	vec4 tb = lf_tiles(pb);
