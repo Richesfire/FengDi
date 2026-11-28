@@ -835,6 +835,15 @@ func _start_game() -> void:
 		var f := TG.cities()
 		if f.size() > 0:
 			_open_city_panel(f[0])
+	for fl in _flags:
+		if str(fl).begins_with("--settlepanel="):
+			var want := str(fl).substr("--settlepanel=".length())
+			_load_settlements()
+			for rr in _settle_rows:
+				if str(rr.get("name", "")) == want:
+					_open_settle_panel(rr)
+					print("[调试] 打开聚落面板:", want)
+					break
 	if _flags.has("--pickcenter"):
 		# 调试：打印"屏幕中心点到了什么"，用来校验 _poi_pick 的优先级和半径
 		_pick_probe()
@@ -2802,8 +2811,9 @@ func _settle_fill_panel_row(row: Dictionary) -> void:
 			bits.append(orig)
 		if fac != "" and fac != "<null>":
 			bits.append(fac)
-		if kd != "" and kd != "<null>":
-			bits.append(kd)
+		var kd_show := _kind_label(row)
+		if kd_show != "" and kd_show != "<null>":
+			bits.append(kd_show)
 		if ans != "" and ans != "<null>" and ans != "—":
 			bits.append("答法「%s」" % ans)
 		if par != "" and par != "<null>":
@@ -4224,6 +4234,15 @@ func _faction_color(fac: String) -> Color:
 	var d := float(abs(fac.hash() % 7)) * 0.012 - 0.036
 	return Color(0.34 + d, 0.30 + d, 0.24 + d)
 
+
+
+## 显示用类型名：数据上同级（kind=县治），但西方（Pleiades 来源，id 以 pw_ 开头）
+## 显示为「邑」——"县"是中国的行政制度，套在希腊小城上怪
+func _kind_label(row: Dictionary) -> String:
+	var k := str(row.get("kind", ""))
+	if k == "县治" and str(row.get("id", "")).begins_with("pw_"):
+		return "邑"
+	return k
 
 ## 显示等级 → 图标半径（像素）。借鉴原来"按真实尺寸算"的思路：随缩放变大，
 ## 但用幂函数压一下，免得放大到 100× 时图标糊满屏。
