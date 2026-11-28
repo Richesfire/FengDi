@@ -4285,7 +4285,6 @@ func _settle_layout() -> void:
 	if _settle_order.is_empty():
 		_settle_order = _settle_rows.duplicate()
 		_settle_order.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
-	var used := {}
 	var view := cr.grow(160.0) if cr.size.x > 1.0 else Rect2()
 	for r in _settle_order:
 		if not _settle_visible(r):
@@ -4293,19 +4292,7 @@ func _settle_layout() -> void:
 		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
 		if view.size.x > 1.0 and not view.has_point(p):
 			continue    # 视野外：不画也不参与拾取
-		var sz := _settle_size(str(r.get("type", "")))
-		# 只挪小的，而且**最多挪一次、只挪 10 px**（约等于 0.1~1 km，视缩放而定）。
-		# 挪不开就让它原位重叠：宁可两个点挨着，也不要把定居点推到看着不对的地方。
-		# 注意：这只改屏幕画法，配置表里的经纬度不动。
-		var base := p
-		var cell := Vector2i(roundi(p.x / 18.0), roundi(p.y / 18.0))
-		if map_zoom >= 20.0 and sz < 8.0 and used.has(cell):
-			var ang := float(absi(int(str(r.get("id", "")).hash())) % 628) * 0.01
-			p = base + Vector2(cos(ang), sin(ang)) * 10.0
-			cell = Vector2i(roundi(p.x / 18.0), roundi(p.y / 18.0))
-			if used.has(cell):
-				p = base      # 还是撞：保持原位，不推远
-		used[cell] = true
+		# 位置一律用真实经纬度（不再做运行时避让：太近的点已在数据里挪开）
 		_settle_pos[str(r.get("id", ""))] = p
 		_settle_vis.append(r)
 
