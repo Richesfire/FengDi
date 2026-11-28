@@ -22,7 +22,7 @@
    "name_orig": "Antiochia",
    "icon": null,
    "image": null,
-   "note": "Antiocheia"
+   "note": "王权崇拜需要一个这样的大城"
   },
   {
    "id": "w_0250",
@@ -44,7 +44,7 @@
    "name_orig": "Pataliputra",
    "icon": null,
    "image": null,
-   "note": "Pataliputra"
+   "note": "玩家在这里学到的东西别处学不到"
   },
   {
    "id": "w_0197",
@@ -66,7 +66,7 @@
    "name_orig": "Bactra",
    "icon": null,
    "image": null,
-   "note": "Baktra"
+   "note": "安条克东征的终点"
   },
   {
    "id": "w_0235",
@@ -88,7 +88,7 @@
    "name_orig": "Meroe",
    "icon": null,
    "image": null,
-   "note": "Meroe"
+   "note": "尼罗河上游的另一个埃及"
   },
   {
    "id": "w_0213",
@@ -110,7 +110,7 @@
    "name_orig": "Alexandria",
    "icon": null,
    "image": null,
-   "note": "Alexandreia"
+   "note": "全图最富的一座城"
   },
   {
    "id": "xianyang",
@@ -132,7 +132,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "秦都，渭河北岸"
+   "note": "玩家效忠与建国都绕不开的地方"
   },
   {
    "id": "w_0275",
@@ -154,7 +154,7 @@
    "name_orig": "Wanggeom-seong",
    "icon": null,
    "image": null,
-   "note": "Wanggeom-seong"
+   "note": "还没被污染的地方"
   },
   {
    "id": "w_0000",
@@ -176,7 +176,7 @@
    "name_orig": "Roma",
    "icon": null,
    "image": null,
-   "note": "Roma"
+   "note": "全图的法从这里出发"
   },
   {
    "id": "w_0232",
@@ -198,7 +198,7 @@
    "name_orig": "Carthago",
    "icon": null,
    "image": null,
-   "note": "Carthago"
+   "note": "钱一断人就走的城"
   },
   {
    "id": "w_0087",
@@ -220,7 +220,7 @@
    "name_orig": "Pella",
    "icon": null,
    "image": null,
-   "note": "Pella"
+   "note": "腓力五世的宫廷"
   },
   {
    "id": "linzi",
@@ -528,7 +528,7 @@
    "name_orig": "Numantia",
    "icon": null,
    "image": null,
-   "note": "Numantia"
+   "note": "后来让罗马吃了大亏的一座小城"
   },
   {
    "id": "v3_md_604",
@@ -594,7 +594,7 @@
    "name_orig": "Gergovia",
    "icon": null,
    "image": null,
-   "note": "Gergovia"
+   "note": "阿维尔尼人的堡"
   },
   {
    "id": "w_0065",
@@ -616,7 +616,7 @@
    "name_orig": "Bibracte",
    "icon": null,
    "image": null,
-   "note": "Bibracte"
+   "note": "高卢的心脏，一年一次的议事"
   },
   {
    "id": "w_0062",
@@ -726,7 +726,7 @@
    "name_orig": "Alesia",
    "icon": null,
    "image": null,
-   "note": "Alesia"
+   "note": "后来会成为一场围城的名字"
   },
   {
    "id": "w_0241",
@@ -748,7 +748,7 @@
    "name_orig": "Cirta",
    "icon": null,
    "image": null,
-   "note": "Cirta"
+   "note": "努米底亚骑手，迦太基最爱雇的人"
   },
   {
    "id": "han_0852",
@@ -770,7 +770,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "今广西桂林市"
+   "note": "进了林子就打不过他们"
   },
   {
    "id": "w_0168",
@@ -902,7 +902,7 @@
    "name_orig": "Ecbatana",
    "icon": null,
    "image": null,
-   "note": "Ekbatana"
+   "note": "上高原的第一站"
   },
   {
    "id": "w_0165",
@@ -968,7 +968,7 @@
    "name_orig": "Seleucia",
    "icon": null,
    "image": null,
-   "note": "Seleukeia"
+   "note": "底格里斯边的第二都城"
   },
   {
    "id": "w_0145",
@@ -1056,7 +1056,7 @@
    "name_orig": "Babylon",
    "icon": null,
    "image": null,
-   "note": "Babylon"
+   "note": "已经空了，但还在"
   },
   {
    "id": "w_0163",
@@ -1276,7 +1276,7 @@
    "name_orig": "Susa",
    "icon": null,
    "image": null,
-   "note": "Sousa"
+   "note": "往东的补给起点"
   },
   {
    "id": "w_0203",
@@ -1298,7 +1298,7 @@
    "name_orig": "Alexandria Eschate",
    "icon": null,
    "image": null,
-   "note": "Alexandria Eschate"
+   "note": "世界尽头的名字"
   },
   {
    "id": "w_0135",
@@ -1320,7 +1320,7 @@
    "name_orig": "Sardis",
    "icon": null,
    "image": null,
-   "note": "Sardes"
+   "note": "克罗伊索斯的金子"
   },
   {
    "id": "w_0172",
@@ -1452,7 +1452,7 @@
    "name_orig": "Apamea",
    "icon": null,
    "image": null,
-   "note": "Apameia"
+   "note": "战象的厩在这里"
   },
   {
    "id": "w_0157",
@@ -1540,7 +1540,7 @@
    "name_orig": "Antiochia Margiana",
    "icon": null,
    "image": null,
-   "note": "Antiochia Margiana"
+   "note": "安条克东征的中继"
   },
   {
    "id": "w_0198",
@@ -1562,7 +1562,7 @@
    "name_orig": "Maracanda",
    "icon": null,
    "image": null,
-   "note": "Marakanda"
+   "note": "粟特的心脏"
   },
   {
    "id": "w_0265",
@@ -1606,7 +1606,7 @@
    "name_orig": "Taxila",
    "icon": null,
    "image": null,
-   "note": "Taxila"
+   "note": "兴都库什走廊的南口"
   },
   {
    "id": "w_0268",
@@ -1650,7 +1650,7 @@
    "name_orig": "Kaushambi",
    "icon": null,
    "image": null,
-   "note": "Kaushambi"
+   "note": "恒河中游的粮仓"
   },
   {
    "id": "w_0252",
@@ -1672,7 +1672,7 @@
    "name_orig": "Mathura",
    "icon": null,
    "image": null,
-   "note": "Mathura"
+   "note": "南北与东西在这里交叉"
   },
   {
    "id": "w_0266",
@@ -1716,7 +1716,7 @@
    "name_orig": "Vidisha",
    "icon": null,
    "image": null,
-   "note": "Vidisha"
+   "note": "山与河之间"
   },
   {
    "id": "w_0257",
@@ -1870,7 +1870,7 @@
    "name_orig": "Ujjayini",
    "icon": null,
    "image": null,
-   "note": "Ujjayini"
+   "note": "南北商道的交点"
   },
   {
    "id": "w_0267",
@@ -1892,7 +1892,7 @@
    "name_orig": "Sisupalgarh",
    "icon": null,
    "image": null,
-   "note": "Sisupalgarh"
+   "note": "往羯陵伽的门"
   },
   {
    "id": "w_0255",
@@ -2068,7 +2068,7 @@
    "name_orig": "Ephesus",
    "icon": null,
    "image": null,
-   "note": "Ephesos"
+   "note": "阿尔忒弥斯庙，全图最富的庙产之一"
   },
   {
    "id": "w_0110",
@@ -2090,7 +2090,7 @@
    "name_orig": "Pergamon",
    "icon": null,
    "image": null,
-   "note": "Pergamon"
+   "note": "将来会把书送给埃及的那家"
   },
   {
    "id": "w_0076",
@@ -2112,7 +2112,7 @@
    "name_orig": "Corinthus",
    "icon": null,
    "image": null,
-   "note": "Korinthos"
+   "note": "博斯普鲁斯之外的另一个喉咙"
   },
   {
    "id": "w_0074",
@@ -2134,7 +2134,7 @@
    "name_orig": "Athenae",
    "icon": null,
    "image": null,
-   "note": "Athenai"
+   "note": "两边下注的典型"
   },
   {
    "id": "w_0204",
@@ -2156,7 +2156,7 @@
    "name_orig": "Nisa",
    "icon": null,
    "image": null,
-   "note": "Nisa"
+   "note": "帕提亚的老根"
   },
   {
    "id": "w_0178",
@@ -2178,7 +2178,7 @@
    "name_orig": "Hecatompylos",
    "icon": null,
    "image": null,
-   "note": "Hekatompylos"
+   "note": "现在弱，以后吃塞琉古"
   },
   {
    "id": "w_0223",
@@ -2244,7 +2244,7 @@
    "name_orig": "Memphis",
    "icon": null,
    "image": null,
-   "note": "Memphis"
+   "note": "尼罗河就是它的地脉"
   },
   {
    "id": "w_0219",
@@ -2354,7 +2354,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "今张掖市西北"
+   "note": "祁连雪水养出来的绿洲"
   },
   {
    "id": "v3_ch_201",
@@ -2420,7 +2420,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "汉书·地理志 长沙国"
+   "note": "往岭南的补给点"
   },
   {
    "id": "shouchun",
@@ -2662,7 +2662,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·秦本纪"
+   "note": "河东铁官"
   },
   {
    "id": "chengdu",
@@ -2728,7 +2728,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·秦本纪"
+   "note": "献公旧都，秦的兵工底子在这"
   },
   {
    "id": "qm72",
@@ -2750,7 +2750,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "汉书·地理志 巴郡"
+   "note": "巴盐与丹砂"
   },
   {
    "id": "v3_ch_125",
@@ -2794,7 +2794,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "今山东郯城县北一百公尺"
+   "note": "往齐与往楚的岔口"
   },
   {
    "id": "qm32",
@@ -2816,7 +2816,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·高祖本纪"
+   "note": "故道北端，往汉中的门"
   },
   {
    "id": "luoyang",
@@ -3124,7 +3124,7 @@
    "name_orig": "Capua",
    "icon": null,
    "image": null,
-   "note": "Capua"
+   "note": "汉尼拔冬营地，最危险的一块"
   },
   {
    "id": "w_0023",
@@ -3168,7 +3168,7 @@
    "name_orig": "Tarraco",
    "icon": null,
    "image": null,
-   "note": "Tarraco"
+   "note": "罗马在西班牙的地砖"
   },
   {
    "id": "w_0039",
@@ -3542,7 +3542,7 @@
    "name_orig": "Saguntum",
    "icon": null,
    "image": null,
-   "note": "Saguntum"
+   "note": "汉尼拔战争的导火索"
   },
   {
    "id": "w_0024",
@@ -4224,7 +4224,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·项羽本纪"
+   "note": "水战与粮食"
   },
   {
    "id": "pengcheng",
@@ -5346,7 +5346,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·魏豹彭越列传"
+   "note": "解池的盐，是六国的钱袋"
   },
   {
    "id": "qm07",
@@ -5368,7 +5368,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·项羽本纪"
+   "note": "天下之中，谁都想拿"
   },
   {
    "id": "qm28",
@@ -5390,7 +5390,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·陈涉世家"
+   "note": "梁楚之间"
   },
   {
    "id": "han_0612",
@@ -30492,7 +30492,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·高祖本纪"
+   "note": "不挑出身，谁给饭吃跟谁走"
   },
   {
    "id": "v3_ch_003",
@@ -30976,7 +30976,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·项羽本纪"
+   "note": "项羽老家"
   },
   {
    "id": "w_0105",
@@ -31702,7 +31702,7 @@
    "name_orig": "Pelusium",
    "icon": null,
    "image": null,
-   "note": "Pelousion"
+   "note": "从叙利亚进埃及的唯一路"
   },
   {
    "id": "v3_ch_204",
@@ -31746,7 +31746,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·蒙恬列传"
+   "note": "长城西头，再往西就是羌与昆仑"
   },
   {
    "id": "qm70",
@@ -31768,7 +31768,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·蒙恬列传"
+   "note": "直道四千里，从咸阳直插到这里"
   },
   {
    "id": "qm34",
@@ -31790,7 +31790,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·项羽本纪；读史方舆纪要"
+   "note": "关东进关中的唯一窄门"
   },
   {
    "id": "v3_ch_205",
@@ -31834,7 +31834,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·高祖本纪"
+   "note": "武关道北口，蓝田玉出于此"
   },
   {
    "id": "v3_md_606",
@@ -31878,7 +31878,7 @@
    "name_orig": null,
    "icon": null,
    "image": null,
-   "note": "史记·南越列传"
+   "note": "赵佗封岭南的锁"
   },
   {
    "id": "w_0208",
@@ -31900,7 +31900,7 @@
    "name_orig": "Chersonesus",
    "icon": null,
    "image": null,
-   "note": "Chersonesos"
+   "note": "克里米亚的希腊前哨"
   },
   {
    "id": "w_0115",
@@ -31922,7 +31922,7 @@
    "name_orig": "Halicarnassus",
    "icon": null,
    "image": null,
-   "note": "Halikarnassos"
+   "note": "摩索拉斯陵，七个奇迹之一"
   },
   {
    "id": "w_0206",
@@ -31944,7 +31944,7 @@
    "name_orig": "Olbia",
    "icon": null,
    "image": null,
-   "note": "Olbia"
+   "note": "希腊的粮仓，草原的耳朵"
   },
   {
    "id": "w_0046",
@@ -31966,7 +31966,7 @@
    "name_orig": "Emporion",
    "icon": null,
    "image": null,
-   "note": "Emporion"
+   "note": "希腊人在西边最远的市"
   },
   {
    "id": "w_0207",
@@ -31988,7 +31988,7 @@
    "name_orig": "Pantikapaion",
    "icon": null,
    "image": null,
-   "note": "Pantikapaion"
+   "note": "两个海之间的关卡"
   },
   {
    "id": "v3_md_648",
@@ -32032,7 +32032,7 @@
    "name_orig": "Miletus",
    "icon": null,
    "image": null,
-   "note": "Miletos"
+   "note": "从这里派出去的殖民地有几十个"
   },
   {
    "id": "w_0079",
@@ -32054,7 +32054,7 @@
    "name_orig": "Rhodes",
    "icon": null,
    "image": null,
-   "note": "Rhodos"
+   "note": "全图最好的投石兵和海商法"
   },
   {
    "id": "v3_md_647",
@@ -32098,7 +32098,7 @@
    "name_orig": "Massilia",
    "icon": null,
    "image": null,
-   "note": "Massalia"
+   "note": "希腊人的西边前哨"
   },
   {
    "id": "w_0233",
@@ -32120,7 +32120,7 @@
    "name_orig": "Cyrene",
    "icon": null,
    "image": null,
-   "note": "Kyrene"
+   "note": "希腊人的殖民地，现在归托勒密"
   },
   {
    "id": "w_0215",
@@ -32142,7 +32142,7 @@
    "name_orig": "Naukratis",
    "icon": null,
    "image": null,
-   "note": "Naukratis"
+   "note": "希腊人在埃及的唯一合法市"
   },
   {
    "id": "w_0035",
@@ -32164,7 +32164,7 @@
    "name_orig": "Syracusae",
    "icon": null,
    "image": null,
-   "note": "Syrakousai"
+   "note": "阿基米德的城"
   },
   {
    "id": "w_0007",
@@ -32186,7 +32186,7 @@
    "name_orig": "Tarentum",
    "icon": null,
    "image": null,
-   "note": "Tarentum"
+   "note": "大希腊的门户"
   },
   {
    "id": "w_0006",
@@ -32208,7 +32208,7 @@
    "name_orig": "Neapolis",
    "icon": null,
    "image": null,
-   "note": "Neapolis"
+   "note": "同盟体系的样板"
   },
   {
    "id": "w_0236",
@@ -32230,7 +32230,7 @@
    "name_orig": "Utica",
    "icon": null,
    "image": null,
-   "note": "Utica"
+   "note": "老港，比迦太基还老"
   },
   {
    "id": "w_0045",
@@ -32252,7 +32252,7 @@
    "name_orig": "Gades",
    "icon": null,
    "image": null,
-   "note": "Gades"
+   "note": "汉尼拔的出发地"
   },
   {
    "id": "w_0234",
@@ -32274,7 +32274,7 @@
    "name_orig": "Leptis Magna",
    "icon": null,
    "image": null,
-   "note": "Leptis Magna"
+   "note": "往撒哈拉的门"
   },
   {
    "id": "w_0237",
@@ -32296,7 +32296,7 @@
    "name_orig": "Hippo Regius",
    "icon": null,
    "image": null,
-   "note": "Hippo Regius"
+   "note": "迦太基北岸的粮仓"
   },
   {
    "id": "w_0044",
@@ -32318,7 +32318,7 @@
    "name_orig": "Carthago Nova",
    "icon": null,
    "image": null,
-   "note": "Carthago Nova"
+   "note": "巴卡家族的银库"
   },
   {
    "id": "w_0111",
@@ -32340,7 +32340,7 @@
    "name_orig": "Byzantium",
    "icon": null,
    "image": null,
-   "note": "Byzantion"
+   "note": "黑海粮食的唯一出海口"
   },
   {
    "id": "langya",
@@ -32384,7 +32384,7 @@
    "name_orig": "Genava",
    "icon": null,
    "image": null,
-   "note": "Geneva"
+   "note": "往阿尔卑斯走廊的门"
   },
   {
    "id": "w_0224",
@@ -32406,7 +32406,7 @@
    "name_orig": "Elephantine",
    "icon": null,
    "image": null,
-   "note": "Elephantine"
+   "note": "尼罗河走廊的南闸"
   },
   {
    "id": "v3_md_613",
@@ -32538,7 +32538,7 @@
    "name_orig": "Varanasi",
    "icon": null,
    "image": null,
-   "note": "Kashi"
+   "note": "恒河上最古老的城"
   },
   {
    "id": "v3_in_009",
@@ -32604,7 +32604,7 @@
    "name_orig": "Delphi",
    "icon": null,
    "image": null,
-   "note": "Delphi"
+   "note": "全图最贵的一次'问'"
   },
   {
    "id": "w_0225",
@@ -32626,7 +32626,7 @@
    "name_orig": "Napata",
    "icon": null,
    "image": null,
-   "note": "Napata"
+   "note": "阿蒙神在这座山下"
   },
   {
    "id": "w_0222",
@@ -32648,7 +32648,7 @@
    "name_orig": "Thebae",
    "icon": null,
    "image": null,
-   "note": "Waset/Thebai 埃及旧都"
+   "note": "百门之城，现在只是神庙"
   },
   {
    "id": "v3_le_001",
@@ -48114,7 +48114,7 @@
    "name_orig": "Napata",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:805634"
+   "note": "阿蒙神在这座山下"
   },
   {
    "id": "pw_00698",
@@ -55814,7 +55814,7 @@
    "name_orig": "Apamea",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:912806"
+   "note": "战象的厩在这里"
   },
   {
    "id": "pw_01048",
@@ -59026,7 +59026,7 @@
    "name_orig": "Neapolis",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:678301"
+   "note": "同盟体系的样板"
   },
   {
    "id": "pw_01194",
@@ -68288,7 +68288,7 @@
    "name_orig": "Apamea",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:658385"
+   "note": "战象的厩在这里"
   },
   {
    "id": "pw_01615",
@@ -74228,7 +74228,7 @@
    "name_orig": "Neapolis",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:639008"
+   "note": "同盟体系的样板"
   },
   {
    "id": "pw_01885",
@@ -74382,7 +74382,7 @@
    "name_orig": "Nisa",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:639010"
+   "note": "帕提亚的老根"
   },
   {
    "id": "pw_01892",
@@ -74514,7 +74514,7 @@
    "name_orig": "Olbia",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:639016"
+   "note": "希腊的粮仓，草原的耳朵"
   },
   {
    "id": "pw_01898",
@@ -86108,7 +86108,7 @@
    "name_orig": "Emporion",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:599611"
+   "note": "希腊人在西边最远的市"
   },
   {
    "id": "pw_02425",
@@ -116358,7 +116358,7 @@
    "name_orig": "Emporion",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:452323"
+   "note": "希腊人在西边最远的市"
   },
   {
    "id": "pw_03800",
@@ -122760,7 +122760,7 @@
    "name_orig": "Neapolis",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:315093"
+   "note": "同盟体系的样板"
   },
   {
    "id": "pw_04091",
@@ -123464,7 +123464,7 @@
    "name_orig": "Olbia",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:157896"
+   "note": "希腊的粮仓，草原的耳朵"
   },
   {
    "id": "pw_04123",
@@ -123486,7 +123486,7 @@
    "name_orig": "Olbia",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:471987"
+   "note": "希腊的粮仓，草原的耳朵"
   },
   {
    "id": "pw_04124",
@@ -135256,7 +135256,7 @@
    "name_orig": "Alexandria",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:29457"
+   "note": "全图最富的一座城"
   },
   {
    "id": "pw_04659",
@@ -135278,7 +135278,7 @@
    "name_orig": "Alexandria Eschate",
    "icon": null,
    "image": null,
-   "note": "Pleiades pleiades:59672"
+   "note": "世界尽头的名字"
   },
   {
    "id": "pw_04660",
