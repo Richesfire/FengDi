@@ -78,7 +78,7 @@ void fragment() {
 	vec2 tuv = fract(uv) * 0.985 + 0.0075;
 	vec2 cellN = vec2(float(t0 % 4), floor(float(t0) / 4.0)) * (1.0 / atlas_n);
 	vec3 tn = texture(ground_normal, cellN + tuv * (1.0 / atlas_n)).rgb * 2.0 - 1.0;
-	float nstr = normal_strength * (1.0 - smoothstep(140.0, 460.0, distance(wpos, CAMERA_POSITION_WORLD)));
+	float nstr = normal_strength * (1.0 - smoothstep(200.0, 1100.0, distance(wpos, CAMERA_POSITION_WORLD)));
 
 	// 两套尺度混合：近尺度 13m、远尺度 78m，压掉重复感
 	vec2 uv_big = uv * 0.17 + vec2(13.7, 5.3);
@@ -126,11 +126,11 @@ void fragment() {
 	vec3 mid_a = tile_at(uv_mid, t0);
 	vec3 mid_b = tile_at(uv_mid * 1.37 + vec2(19.3, 8.7), t1);
 	vec3 ground_mid = mix(mid_a, mid_b, p_big);
-	float near_w = 1.0 - smoothstep(60.0, 300.0, distance(wpos, CAMERA_POSITION_WORLD));
+	float near_w = 1.0 - smoothstep(60.0, 900.0, distance(wpos, CAMERA_POSITION_WORLD));
 	ground = mix(ground_mid, ground, near_w);
 
 	// 远处淡出纹理（否则重复贴图在掠射角会产生同心摩尔纹）
-	float dfade = 1.0 - smoothstep(250.0, 900.0, distance(wpos, CAMERA_POSITION_WORLD));
+	float dfade = 1.0 - smoothstep(500.0, 2400.0, distance(wpos, CAMERA_POSITION_WORLD));
 	float ts = tex_strength * dfade;
 	// 3m 级微颗粒，近看才有的细节
 	float micro = texture(noise_tex, wpos.xz * 0.32).r;
@@ -138,12 +138,16 @@ void fragment() {
 	// 远处不能"没纹理"：520 m 外贴图淡完了，改喂一层约 900 m 的大尺度色差，
 	// 否则远山就是一整片均匀的顶点色，看着像云、也看不出形状
 	float far_n = texture(noise_tex, wpos.xz * 0.0011 + vec2(0.21, 0.63)).r;
-	vec3 ground_far = c * (0.88 + 0.26 * far_n);
+	// 远景倍频：约 250 m 一层，800 m 之后权重升高，远处不会只剩"一大块纯色"
+	float far_n2 = texture(noise_tex, wpos.xz * 0.0040 + vec2(0.57, 0.19)).r;
+	float far_mix = smoothstep(700.0, 2200.0, distance(wpos, CAMERA_POSITION_WORLD));
+	far_n = mix(far_n, far_n * 0.6 + far_n2 * 0.4, far_mix);
+	vec3 ground_far = c * (0.86 + 0.30 * far_n);
 	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.32 * smoothstep(0.30, 0.72, slope);
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
-	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(80.0, 300.0, distance(wpos, CAMERA_POSITION_WORLD)));
+	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);
 	ROUGHNESS = mix(0.97, 0.88, smoothstep(0.45, 0.8, slope));
 	SPECULAR = 0.06;
