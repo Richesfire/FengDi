@@ -1657,13 +1657,8 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	# 河岸细节：只在离河线 5 km 内加高频起伏，远处不受影响
 	if need_rw:
 		h += df * 0.35 * rw
-	# 河槽：先用 _carve_at 判一次（0.02 ms），没河槽就跳过 _river_apply（0.09 ms）——
-	# 绝大多数顶点都不在河槽里，这一步省下的是主要开销
-	if rw > 0.001 or _carve_at(lon, lat) > 0.001:
-		h = _finish_carve(lon, lat, h, spacing)
-	elif h > 1.0:
-		h = maxf(h, 0.8)   # 复刻 _finish_carve 里的"陆地不低于 0.8 m"保护
-	return h
+	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
+	return _finish_carve(lon, lat, h, spacing)
 
 
 # =====================================================================
