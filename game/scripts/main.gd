@@ -4162,33 +4162,18 @@ func _load_settlements() -> void:
 				n += int(cellcnt.get(Vector2i(cx + dx, cy + dy), 0))
 		if n > 8:
 			_west_dense[str(row.get("id", ""))] = true
-	# 县治的出现倍数：按"离最近都/城多远"排序，**按分位均匀摊到 20~40×** ——
-	# 直接按公里数摊会堆在中段，还是像"一次冒出来"
+	# 县治的出现倍数：按 id 哈希排序后**分位摊到 20~40×** ——
+	# 用哈希而不是"离城距离"：按距离排会先铺满城周围一圈，看着不均匀
 	_county_need.clear()
-	var bigs: Array = []
-	for row in _settle_rows:
-		var ty := str(row.get("type", ""))
-		if ty == "capital" or ty == "city":
-			bigs.append(Vector2(float(row.get("lon", 0.0)), float(row.get("lat", 0.0))))
-	var tmp: Array = []      # [[km, id], ...]
+	var tmp: Array = []
 	for row in _settle_rows:
 		if str(row.get("kind", "")) != "县治":
 			continue
-		var ll := Vector2(float(row.get("lon", 0.0)), float(row.get("lat", 0.0)))
-		var best := 1e9
-		for b0 in bigs:
-			var b: Vector2 = b0
-			var ca: float = cos(deg_to_rad((ll.y + b.y) * 0.5))
-			var dx: float = (ll.x - b.x) * 111.32 * ca
-			var dy: float = (ll.y - b.y) * 110.54
-			var d: float = dx * dx + dy * dy
-			if d < best:
-				best = d
-		tmp.append([sqrt(best), str(row.get("id", ""))])
-	tmp.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		var id := str(row.get("id", ""))
+		tmp.append([absi(int(id.hash())) % 100000, id])
+	tmp.sort_custom(func(a, b): return int(a[0]) < int(b[0]))
 	var n := maxi(tmp.size() - 1, 1)
 	for i in tmp.size():
-		# 近的 20×，远的 40×，按名次均匀分
 		_county_need[str(tmp[i][1])] = 20.0 + 20.0 * float(i) / float(n)
 	_s_pos = PackedVector2Array(); _s_pos.resize(_settle_rows.size())
 	_layout_key = ""
