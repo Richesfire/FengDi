@@ -4280,6 +4280,7 @@ var _settle_order: Array = []    # 加载时按尺寸排一次序，避免每次
 var _layout_key := ""
 var _hover_id := ""
 var _last_cr := Rect2()
+var _settle_crowded := {}      # id → 是否太挤（挤就不画剪影，改画点）
 var _sv_n := 0      # 上一帧的地图画布范围，用来把布局裁到视野内
 
 func _settle_layout() -> void:
@@ -4307,6 +4308,32 @@ func _settle_layout() -> void:
 		# 位置一律用真实经纬度（不再做运行时避让：太近的点已在数据里挪开）
 		_settle_pos[str(r.get("id", ""))] = p
 		_settle_vis.append(r)
+	# 密度：同一格 26 px 内有别人就算挤 —— 挤的地方剪影会互相压，画法要退化
+	_settle_crowded.clear()
+	var grid := {}
+	for r in _settle_vis:
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos[id]
+		var cell := Vector2i(floori(p.x / 36.0), floori(p.y / 36.0))
+		if not grid.has(cell):
+			grid[cell] = []
+		(grid[cell] as Array).append(id)
+	for r in _settle_vis:
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos[id]
+		var cell := Vector2i(floori(p.x / 36.0), floori(p.y / 36.0))
+		# 阈值 = 自己的图标宽度 + 6 px（宽度 ≈ size × 0.58 × 2 × 1.25）
+		var thr := _settle_size(str(r.get("type", ""))) * 1.45 + 6.0
+		var crowded := false
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				for oid in grid.get(cell + Vector2i(dx, dy), []):
+					if oid != id and (_settle_pos[oid] as Vector2).distance_to(p) < thr:
+						crowded = true
+						break
+				if crowded: break
+			if crowded: break
+		_settle_crowded[id] = crowded
 
 
 ## 点开某个聚落（配置表行）
@@ -4340,6 +4367,9 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		var sz := _settle_size(t)
 		var col := _faction_color(str(r.get("faction", "")))
 		var hov: bool = _hover_id == id
+		if mode == 2 and not hov and _settle_crowded.get(id, false):
+			_add_dot(col, p, 2.6)
+			continue
 		if mode == 1 and not hov:
 			var rr := 1.6 if map_zoom < 6.0 else 2.0
 			if str(r.get("kind", "")) == "县治":
