@@ -4130,6 +4130,18 @@ func _load_settlements() -> void:
 		_s_type.append(str(row.get("type", "village")))
 		_s_kind.append(str(row.get("kind", "")))
 		_s_id.append(str(row.get("id", "")))
+	# "大邑"：Pleiades types 里带 fortified-settlement / acropolis / port 的
+	_west_major.clear()
+	var wf := FileAccess.open("res://data/raw/places_west.json", FileAccess.READ)
+	if wf != null:
+		var wjs: Variant = JSON.parse_string(wf.get_as_text())
+		wf.close()
+		if typeof(wjs) == TYPE_DICTIONARY:
+			for q in (wjs.get("places", []) as Array):
+				var types := str(q.get("types", ""))
+				if types.contains("fortified-settlement") or types.contains("acropolis") or types.contains("port"):
+					_west_major[str(q.get("name", ""))] = true
+	print("[聚落] 大邑 %d 个" % _west_major.size())
 	# 邑的密度：0.5° 网格里数邻居，>8 个算密集区（密集区分两批出现）
 	_west_dense.clear()
 	var cellcnt := {}
@@ -4249,19 +4261,21 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		# 稀疏区 100× 一次全出；密集区（0.5° 内 >8 个）分两批：奇偶各一批，
-		# 第一批 100×，第二批 140×
+		# 稀疏区 100× 全出；密集区按大小分两批：大的（设防聚落/卫城/港口）100×，其余 140×
 		if map_zoom >= 140.0:
 			return 1
 		if map_zoom >= 100.0:
 			if _west_dense.get(str(r.get("id", "")), false):
-				return 1 if absi(int(str(r.get("id", "")).hash())) % 2 == 0 else 0
+				return 1 if _west_major.has(str(r.get("name_orig", r.get("name", "")))) else 0
 			return 1
 		return 0
 	if k == "县治":
-		# 20× 起就算"要画城墙"，但真画不画由密度决定（挤的点在绘制时退化成点）——
-		# 稀疏处贴脸看就该是座城，密集处自然还是点
-		return 2 if map_zoom >= 20.0 else 0
+		# 大县先出（rank≤2，多为郡治/名县），小县 6 倍之后再出；画不画城墙由密度决定
+		if map_zoom < 20.0:
+			return 0
+		if int(r.get("rank", 3)) > 2 and map_zoom < 26.0:
+			return 0
+		return 2
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
 		return 2
@@ -4324,6 +4338,7 @@ var _s_kind := PackedStringArray()
 var _s_id := PackedStringArray()
 var _s_pos := PackedVector2Array()     # 与 _settle_rows 同序的屏幕坐标
 var _west_dense := {}                  # 邑 id → 是否在密集区
+var _west_major := {}                  # 邑 id → 是否"大邑"（设防聚落/卫城/港口）
 var _s_vis := PackedInt32Array()       # 当前可见的下标
 var _last_org := Vector2(1e9, 1e9)
 var _key_zoom := -1.0
@@ -4339,18 +4354,6 @@ func _settle_layout() -> void:
 			_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
 	if key == _layout_key and not _settle_vis.is_empty():
 		return
-	# 平移快路径：缩放与每度像素数没变 → 全部点只加一个位移，不重算投影与密集度
-	var proj_key := "%.4f|%.4f|%.3f" % [_vec_ppd, _vec_ppy, map_zoom]
-	if proj_key == _key_proj and not _settle_pos.is_empty() and _last_org.x > -1e8:
-		var d := Vector2(_vec_org.x, _vec_org.y) - _last_org
-		if d.length() > 0.01:
-			for k in _settle_pos:
-				_settle_pos[k] = (_settle_pos[k] as Vector2) + d
-			_last_org = Vector2(_vec_org.x, _vec_org.y)
-			_layout_key = key
-			return
-	_key_proj = proj_key
-	_last_org = Vector2(_vec_org.x, _vec_org.y)
 	_layout_key = key
 	_settle_pos.clear()
 	_settle_vis.clear()
