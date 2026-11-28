@@ -4130,6 +4130,26 @@ func _load_settlements() -> void:
 		_s_type.append(str(row.get("type", "village")))
 		_s_kind.append(str(row.get("kind", "")))
 		_s_id.append(str(row.get("id", "")))
+	# 邑的密度：0.5° 网格里数邻居，>8 个算密集区（密集区分两批出现）
+	_west_dense.clear()
+	var cellcnt := {}
+	for row in _settle_rows:
+		if str(row.get("kind", "")) != "邑":
+			continue
+		var cx := int(floor(float(row.get("lon", 0.0)) * 2.0))
+		var cy := int(floor(float(row.get("lat", 0.0)) * 2.0))
+		cellcnt[Vector2i(cx, cy)] = int(cellcnt.get(Vector2i(cx, cy), 0)) + 1
+	for row in _settle_rows:
+		if str(row.get("kind", "")) != "邑":
+			continue
+		var cx := int(floor(float(row.get("lon", 0.0)) * 2.0))
+		var cy := int(floor(float(row.get("lat", 0.0)) * 2.0))
+		var n := 0
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				n += int(cellcnt.get(Vector2i(cx + dx, cy + dy), 0))
+		if n > 8:
+			_west_dense[str(row.get("id", ""))] = true
 	_s_pos = PackedVector2Array(); _s_pos.resize(_settle_rows.size())
 	_layout_key = ""
 	print("[聚落] 配置表 %d 条" % _settle_rows.size())
@@ -4229,14 +4249,19 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		# 最后一层放到 100×：低缩放时它们会挤在大城图标上，看着乱
-		return 1 if map_zoom >= 100.0 else 0
+		# 稀疏区 100× 一次全出；密集区（0.5° 内 >8 个）分两批：奇偶各一批，
+		# 第一批 100×，第二批 140×
+		if map_zoom >= 140.0:
+			return 1
+		if map_zoom >= 100.0:
+			if _west_dense.get(str(r.get("id", "")), false):
+				return 1 if absi(int(str(r.get("id", "")).hash())) % 2 == 0 else 0
+			return 1
+		return 0
 	if k == "县治":
-		# 中景用点（1200 个剪影会糊成噪声）；放得很大（≥120×，屏上只剩几十个）才画城墙，
-		# 否则贴脸看是一片空白
-		if map_zoom >= 120.0:
-			return 2
-		return 1 if map_zoom >= 20.0 else 0
+		# 20× 起就算"要画城墙"，但真画不画由密度决定（挤的点在绘制时退化成点）——
+		# 稀疏处贴脸看就该是座城，密集处自然还是点
+		return 2 if map_zoom >= 20.0 else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
 		return 2
@@ -4298,6 +4323,7 @@ var _s_type := PackedStringArray()
 var _s_kind := PackedStringArray()
 var _s_id := PackedStringArray()
 var _s_pos := PackedVector2Array()     # 与 _settle_rows 同序的屏幕坐标
+var _west_dense := {}                  # 邑 id → 是否在密集区
 var _s_vis := PackedInt32Array()       # 当前可见的下标
 var _last_org := Vector2(1e9, 1e9)
 var _key_zoom := -1.0
