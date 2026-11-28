@@ -124,17 +124,6 @@ void fragment() {
 	ground = mix(ground, soil, smoothstep(0.52, 0.74, p_fine) * 0.75);
 	// 干湿仍然大范围地影响枯/绿比例
 	ground = mix(ground, dry, smoothstep(0.60, 0.82, dryness) * 0.6);
-	// 陡坡露岩、碎石：坡度 8° 起先出碎石、15° 起露岩、40° 以上几乎全岩
-	// 岩石用三平面投影，陡壁不会被拉长
-	vec3 rock_tri = tile_at_tri(wpos, wnrm, 6);
-	float w_scree = smoothstep(0.05, 0.20, slope) * (1.0 - smoothstep(0.22, 0.42, slope));
-	float w_rock = smoothstep(0.16, 0.42, slope);
-	ground = mix(ground, gravel, w_scree * 0.55);
-	ground = mix(ground, mix(rock, rock_tri, 0.65), w_rock);
-	// 高处（1500~2600 m）整体偏灰岩色；极陡处再压暗
-	float w_high = smoothstep(1500.0, 2600.0, wpos.y);
-	ground = mix(ground, tile_at_tri(wpos, wnrm, 6) * 0.92, w_high * 0.45);
-	ground = mix(ground, snowt, snow);
 
 	vec3 c = COLOR.rgb;
 	c *= 0.86 + 0.24 * fine;
@@ -149,6 +138,17 @@ void fragment() {
 	vec3 ground_mid = mix(mid_a, mid_b, p_big);
 	float near_w = 1.0 - smoothstep(60.0, 900.0, distance(wpos, CAMERA_POSITION_WORLD));
 	ground = mix(ground_mid, ground, near_w);
+	// 陡坡露岩、碎石：坡度 8° 起先出碎石、15° 起露岩、40° 以上几乎全岩
+	// 岩石用三平面投影，陡壁不会被拉长
+	vec3 rock_tri = tile_at_tri(wpos, wnrm, 6);
+	float w_scree = smoothstep(0.05, 0.20, slope) * (1.0 - smoothstep(0.22, 0.42, slope));
+	float w_rock = smoothstep(0.16, 0.42, slope);
+	ground = mix(ground, gravel, w_scree * 0.55);
+	ground = mix(ground, mix(rock, rock_tri, 0.65), w_rock);
+	// 高处（1500~2600 m）整体偏灰岩色；极陡处再压暗
+	float w_high = smoothstep(1500.0, 2600.0, wpos.y);
+	ground = mix(ground, tile_at_tri(wpos, wnrm, 6) * 0.92, w_high * 0.45);
+	ground = mix(ground, snowt, snow);
 
 	// 远处淡出纹理（否则重复贴图在掠射角会产生同心摩尔纹）
 	float dfade = 1.0 - smoothstep(500.0, 2400.0, distance(wpos, CAMERA_POSITION_WORLD));
