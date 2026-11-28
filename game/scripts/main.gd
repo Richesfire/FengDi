@@ -4211,8 +4211,7 @@ func _settle_mode(r: Dictionary) -> int:
 		# 最后一层放到 100×：低缩放时它们会挤在大城图标上，看着乱
 		return 1 if map_zoom >= 100.0 else 0
 	if k == "县治":
-		if map_zoom >= 30.0:
-			return 2
+		# 县治始终用小点：1200 个城池剪影会糊成一片（都/城 才画剪影）
 		return 1 if map_zoom >= 20.0 else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
@@ -4360,46 +4359,101 @@ func _draw_settle_layer(cr: Rect2) -> void:
 
 ## 聚落标记：没有图标贴图时按 kind 画不同形状（尺寸随 sz）
 func _settle_mark(kind: String, p: Vector2, sz: float, col: Color, hollow: bool) -> void:
-	var r := maxf(sz * 0.5, 3.0)
+	var r := maxf(sz * 0.5, 2.6)
 	match kind:
+		"都", "城", "县治":
+			# 城池剪影：夯土城墙 + 垛口 + 城楼（都=三门楼，城=一门楼，县治=无楼）+ 门洞
+			# 县治画小一号：1200 个县治用大剪影会糊成一片
+			var k := 1.0 if kind != "县治" else 0.62
+			var w := r * 2.1 * k
+			var ht := p.y - r * 0.25 * k      # 墙顶
+			var hb := p.y + r * 1.05 * k      # 墙底
+			var wall := Rect2(p.x - w, ht, w * 2.0, hb - ht)
+			if hollow:
+				map_root.draw_rect(wall, col, false, 1.5)
+			else:
+				map_root.draw_rect(wall, col)
+			# 垛口
+			var n := 5 if kind == "都" else (4 if kind == "城" else 2)
+			var step := (w * 2.0) / float(n * 2 - 1)
+			for i in n:
+				var cx := wall.position.x + float(i) * step * 2.0
+				var cr := Rect2(cx, ht - r * 0.34 * k, step, r * 0.34 * k)
+				if hollow:
+					map_root.draw_rect(cr, col, false, 1.2)
+				else:
+					map_root.draw_rect(cr, col)
+			# 城楼
+			if kind != "县治":
+				_tower_glyph(p.x, ht, r * 0.95, r * 0.95, col, hollow)
+				if kind == "都":
+					_tower_glyph(p.x - w * 0.72, ht, r * 0.7, r * 0.7, col, hollow)
+					_tower_glyph(p.x + w * 0.72, ht, r * 0.7, r * 0.7, col, hollow)
+			# 门洞（挖空效果：用底图色的近似 —— 这里改用透明缺口不好做，改成描边小门）
+			if not hollow:
+				map_root.draw_rect(Rect2(p.x - r * 0.24, hb - r * 0.55, r * 0.48, r * 0.55), Color(0.20, 0.16, 0.12, 0.85))
 		"关":
-			map_root.draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), col, false, 1.4)
+			# 城门：两柱 + 横楣
+			map_root.draw_rect(Rect2(p.x - r * 1.2, p.y - r * 0.9, r * 0.5, r * 2.0), col)
+			map_root.draw_rect(Rect2(p.x + r * 0.7, p.y - r * 0.9, r * 0.5, r * 2.0), col)
+			map_root.draw_rect(Rect2(p.x - r * 1.35, p.y - r * 1.15, r * 2.7, r * 0.45), col)
 		"港":
-			var tri := PackedVector2Array([p + Vector2(0, -r * 1.2), p + Vector2(r * 1.1, r * 0.9), p + Vector2(-r * 1.1, r * 0.9)])
-			if hollow:
-				map_root.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), col, 1.6)
-			else:
-				map_root.draw_colored_polygon(tri, col)
+			# 锚
+			map_root.draw_line(p + Vector2(0, -r * 1.1), p + Vector2(0, r * 1.0), col, maxf(r * 0.28, 1.3))
+			map_root.draw_line(p + Vector2(-r * 0.8, -r * 0.7), p + Vector2(r * 0.8, -r * 0.7), col, maxf(r * 0.24, 1.2))
+			map_root.draw_arc(p + Vector2(0, r * 0.15), r * 0.9, 0.35, PI - 0.35, 14, col, maxf(r * 0.26, 1.3))
+		"渡":
+			for dy in [-r * 0.5, r * 0.15]:
+				map_root.draw_line(p + Vector2(-r * 1.1, dy), p + Vector2(r * 1.1, dy), col, maxf(r * 0.26, 1.2))
 		"圣所":
-			var dia := PackedVector2Array([p + Vector2(0, -r * 1.2), p + Vector2(r, 0), p + Vector2(0, r * 1.2), p + Vector2(-r, 0)])
+			# 神庙：山墙 + 柱
+			var ped := PackedVector2Array([p + Vector2(0, -r * 1.2), p + Vector2(r * 1.1, -r * 0.2), p + Vector2(-r * 1.1, -r * 0.2)])
 			if hollow:
-				map_root.draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), col, 1.6)
+				map_root.draw_polyline(PackedVector2Array([ped[0], ped[1], ped[2], ped[0]]), col, 1.4)
 			else:
-				map_root.draw_colored_polygon(dia, col)
+				map_root.draw_colored_polygon(ped, col)
+			for i in 3:
+				var cx := p.x + (float(i) - 1.0) * r * 0.62
+				map_root.draw_line(Vector2(cx, p.y - r * 0.2), Vector2(cx, p.y + r * 1.0), col, maxf(r * 0.22, 1.1))
 		"陵":
-			var mt := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r * 1.3, r * 0.8), p + Vector2(-r * 1.3, r * 0.8)])
+			var mt := PackedVector2Array([p + Vector2(0, -r * 1.1), p + Vector2(r * 1.35, r * 0.9), p + Vector2(-r * 1.35, r * 0.9)])
 			if hollow:
-				map_root.draw_polyline(PackedVector2Array([mt[0], mt[1], mt[2], mt[0]]), col, 1.6)
+				map_root.draw_polyline(PackedVector2Array([mt[0], mt[1], mt[2], mt[0]]), col, 1.5)
 			else:
 				map_root.draw_colored_polygon(mt, col)
 		"遗迹":
-			map_root.draw_arc(p, r * 0.9, 0.0, TAU, 18, col, 1.4)
-		"渡":
-			map_root.draw_line(p + Vector2(-r, -r * 0.4), p + Vector2(r, -r * 0.4), col, 1.5)
-			map_root.draw_line(p + Vector2(-r, r * 0.4), p + Vector2(r, r * 0.4), col, 1.5)
+			for i in 2:
+				var cx := p.x + (float(i) - 0.5) * r * 1.2
+				var top := p.y - r * (0.8 if i == 0 else 0.45)
+				map_root.draw_rect(Rect2(cx - r * 0.22, top, r * 0.44, p.y + r * 0.9 - top), col)
 		"游牧营地":
 			map_root.draw_polyline(PackedVector2Array([
-					p + Vector2(-r * 1.2, r * 0.9), p + Vector2(0, -r * 1.1), p + Vector2(r * 1.2, r * 0.9)]), col, 1.5)
-		"都":
-			if hollow:
-				map_root.draw_arc(p, r * 0.95, 0.0, TAU, 20, col, 1.8)
-			else:
-				map_root.draw_circle(p, r * 0.8, col)
+					p + Vector2(-r * 1.2, r * 0.95), p + Vector2(0, -r * 1.05), p + Vector2(r * 1.2, r * 0.95)]),
+					col, maxf(r * 0.24, 1.2))
+			map_root.draw_line(p + Vector2(0, -r * 1.05), p + Vector2(0, r * 0.95), col, maxf(r * 0.2, 1.0))
 		_:
 			if hollow:
-				map_root.draw_arc(p, r * 0.8, 0.0, TAU, 16, col, 1.6)
+				map_root.draw_arc(p, r * 0.95, 0.0, TAU, 16, col, 1.6)
 			else:
-				map_root.draw_circle(p, r * 0.55, col)
+				map_root.draw_circle(p, r * 0.62, col)
+
+
+## 城楼：夯土台 + 翘檐屋顶
+func _tower_glyph(cx: float, ybase: float, w: float, h: float, col: Color, hollow: bool) -> void:
+	var body := Rect2(cx - w * 0.5, ybase - h, w, h)
+	if hollow:
+		map_root.draw_rect(body, col, false, 1.3)
+	else:
+		map_root.draw_rect(body, col)
+	var roof := PackedVector2Array([
+			Vector2(cx - w * 0.72, ybase - h),
+			Vector2(cx + w * 0.72, ybase - h),
+			Vector2(cx + w * 0.5, ybase - h * 1.42),
+			Vector2(cx - w * 0.5, ybase - h * 1.42)])
+	if hollow:
+		map_root.draw_polyline(PackedVector2Array([roof[0], roof[1], roof[2], roof[3], roof[0]]), col, 1.3)
+	else:
+		map_root.draw_colored_polygon(roof, col)
 
 
 func _draw_settle_name(p: Vector2, nm: String, sz: float) -> void:
