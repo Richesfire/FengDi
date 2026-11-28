@@ -4272,10 +4272,8 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		# 出现倍数来自同一张表（60~120× 之间摊开），大邑自然靠前
-		var need_y := float(_county_need.get(str(r.get("id", "")), 100.0))
-		if need_y <= 40.0:
-			need_y = 60.0 + need_y          # 表里 20~40 → 60~100
+		# 出现倍数直接用表里的值（表里已是 80~150×，大邑靠前）
+		var need_y := float(_county_need.get(str(r.get("id", "")), 110.0))
 		return 1 if map_zoom >= need_y else 0
 	if k == "县治":
 		# 出现倍数按"离最近都/城多远"连续摊开（20~40×）：
