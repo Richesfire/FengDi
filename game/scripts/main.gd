@@ -2114,7 +2114,7 @@ func _poi_dedup() -> void:
 func _poi_cands(pos: Vector2) -> Array:
 	_settle_layout()
 	var out: Array = []
-	for r in _settle_rows:
+	for r in _settle_vis:
 		var t := str(r.get("type", "village"))
 		var mode := _settle_mode(r)
 		if mode <= 0:
@@ -4202,7 +4202,7 @@ func _settle_mode(r: Dictionary) -> int:
 	var t := str(r.get("type", "village"))
 	var k := str(r.get("kind", ""))
 	if t == "capital":
-		return 2 if map_zoom >= 3.0 else 1
+		return 2    # 都城任何缩放都画图标：世界视角只有 18 个，不会卡
 	if t == "city":
 		if map_zoom >= 8.0:
 			return 2
@@ -4261,19 +4261,25 @@ func _draw_west_density(cr: Rect2) -> void:
 
 ## 屏幕布局：大的先占位，小的撞上了就按角度挪开 —— 保证每个都点得到
 var _settle_pos := {}
+var _settle_vis: Array = []      # 当前缩放下要画的（按尺寸降序），绘制/拾取都遍历它
+var _settle_order: Array = []    # 加载时按尺寸排一次序，避免每次重建都 sort 6535 行
 var _layout_key := ""
 var _hover_id := ""
 
 func _settle_layout() -> void:
-	var key := "%.2f|%.3f|%.3f" % [map_zoom, map_center.x, map_center.y]
-	if key == _layout_key and not _settle_pos.is_empty():
+	# key 必须包含**投影参数**：位置是 _vec_org + 经纬度*_vec_ppd 算出来的，
+	# 只看 zoom/center 会在缩放那一帧沿用上一帧的投影，settle 点短暂偏移。
+	var key := "%.2f|%.2f|%.4f|%.4f|%.2f" % [_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
+	if key == _layout_key and not _settle_vis.is_empty():
 		return
 	_layout_key = key
 	_settle_pos.clear()
-	var ordered := _settle_rows.duplicate()
-	ordered.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
+	_settle_vis.clear()
+	if _settle_order.is_empty():
+		_settle_order = _settle_rows.duplicate()
+		_settle_order.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
 	var used := {}
-	for r in ordered:
+	for r in _settle_order:
 		if not _settle_visible(r):
 			continue
 		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
@@ -4288,6 +4294,7 @@ func _settle_layout() -> void:
 			cell = Vector2i(roundi(p.x / 13.0), roundi(p.y / 13.0))
 		used[cell] = true
 		_settle_pos[str(r.get("id", ""))] = p
+		_settle_vis.append(r)
 
 
 ## 点开某个聚落（配置表行）
@@ -4304,7 +4311,7 @@ func _draw_settle_layer(cr: Rect2) -> void:
 	if _settle_rows.is_empty():
 		return
 	_settle_layout()
-	for r in _settle_rows:
+	for r in _settle_vis:
 		var t := str(r.get("type", "village"))
 		var mode := _settle_mode(r)
 		if mode <= 0:
@@ -4337,6 +4344,7 @@ func _draw_settle_layer(cr: Rect2) -> void:
 			map_root.draw_texture_rect(ico, Rect2(p - Vector2(sz, sz), Vector2(sz, sz) * 2.0), false, col)
 		else:
 			_settle_mark(str(r.get("kind", "")), p, sz, col, false)
+	_flush_dots()
 	
 
 
