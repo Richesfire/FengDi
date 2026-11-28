@@ -4261,21 +4261,26 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		# 稀疏区 100× 全出；密集区按大小分两批：大的（设防聚落/卫城/港口）100×，其余 140×
-		if map_zoom >= 140.0:
+		# 同样错开：大邑 90× 起、普通邑 105×、密集区的其余邑 125×
+		if _west_major.has(str(r.get("name_orig", r.get("name", "")))):
+			return 1 if map_zoom >= 90.0 else 0
+		if map_zoom >= 125.0:
 			return 1
-		if map_zoom >= 100.0:
-			if _west_dense.get(str(r.get("id", "")), false):
-				return 1 if _west_major.has(str(r.get("name_orig", r.get("name", "")))) else 0
-			return 1
+		if map_zoom >= 105.0:
+			return 0 if _west_dense.get(str(r.get("id", "")), false) else 1
 		return 0
 	if k == "县治":
-		# 大县先出（rank≤2，多为郡治/名县），小县 6 倍之后再出；画不画城墙由密度决定
-		if map_zoom < 20.0:
-			return 0
-		if int(r.get("rank", 3)) > 2 and map_zoom < 26.0:
-			return 0
-		return 2
+		# 每个县治有自己的出现倍数（按重要性错开），避免"一下空、一下满"：
+		#   rank1（郡治）18× · rank2 → 22× · 有势力的县 → 26× · 其余 → 32×
+		var need := 32.0
+		var rk := int(r.get("rank", 3))
+		if rk <= 1:
+			need = 18.0
+		elif rk == 2:
+			need = 22.0
+		elif str(r.get("faction", "")) != "":
+			need = 26.0
+		return 2 if map_zoom >= need else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
 		return 2
