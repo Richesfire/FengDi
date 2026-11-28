@@ -517,6 +517,27 @@ const ATLAS_COLS := [
 	Color(0.28, 0.24, 0.17), Color(0.28, 0.40, 0.20), Color(0.48, 0.40, 0.28),
 	Color(0.54, 0.40, 0.28), Color(0.56, 0.52, 0.28), Color(0.24, 0.28, 0.14),
 	Color(0.70, 0.66, 0.52),
+	# ---- 16~35：只给"坡度/高程"规则用的补充材质 ----
+	Color(0.46, 0.43, 0.38),   # 16 碎石坡（砾石+砂）
+	Color(0.36, 0.35, 0.34),   # 17 裸岩（深灰）
+	Color(0.30, 0.33, 0.26),   # 18 苔岩（岩石带苔）
+	Color(0.55, 0.52, 0.44),   # 19 河滩砾（浅灰砾）
+	Color(0.42, 0.34, 0.22),   # 20 耕地（翻耕土）
+	Color(0.74, 0.72, 0.62),   # 21 盐壳
+	Color(0.26, 0.22, 0.20),   # 22 火山渣
+	Color(0.60, 0.50, 0.34),   # 23 砂岩（暖褐）
+	Color(0.52, 0.52, 0.50),   # 24 石灰岩（浅灰）
+	Color(0.44, 0.38, 0.30),   # 25 黄土陡壁
+	Color(0.22, 0.26, 0.19),   # 26 密林地被
+	Color(0.64, 0.60, 0.42),   # 27 干草原
+	Color(0.48, 0.46, 0.40),   # 28 戈壁砾幕
+	Color(0.78, 0.74, 0.58),   # 29 风成沙脊
+	Color(0.32, 0.30, 0.26),   # 30 阴坡岩
+	Color(0.50, 0.44, 0.36),   # 31 冲积土
+	Color(0.38, 0.36, 0.30),   # 32 碎石堆（talus）
+	Color(0.66, 0.64, 0.58),   # 33 雪原（带石）
+	Color(0.40, 0.44, 0.34),   # 34 高山草甸
+	Color(0.28, 0.26, 0.22),   # 35 玄武岩
 ]
 
 
@@ -541,12 +562,12 @@ func _make_atlas() -> ImageTexture:
 	streak.frequency = 0.05
 	streak.fractal_octaves = 2
 
-	var size := ATLAS_TILE * 4
+	var size := ATLAS_TILE * 6
 	var buf := PackedByteArray()
 	buf.resize(size * size * 3)
 	for k in 16:
-		var ox := (k % 4) * ATLAS_TILE
-		var oy := (k / 4) * ATLAS_TILE
+		var ox := (k % 6) * ATLAS_TILE
+		var oy := (k / 6) * ATLAS_TILE
 		var base: Color = ATLAS_COLS[k]
 		var amp := 0.11
 		if k == 4 or k == 5 or k == 6:
@@ -595,7 +616,7 @@ func _make_atlas() -> ImageTexture:
 	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGB8, buf)
 	img.generate_mipmaps()
 	_atlas_tex = ImageTexture.create_from_image(img)
-	print("[地形] 地表纹理图集 %dx%d（16 张 256px）" % [size, size])
+	print("[地形] 地表纹理图集 %dx%d（%d 张 256px）" % [size, size, ATLAS_COLS.size()])
 	return _atlas_tex
 
 
@@ -660,6 +681,7 @@ func _mat() -> ShaderMaterial:
 	if nrm != null and not nrm.is_empty():
 		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
 	m.set_shader_parameter("tex_scale", 0.075)
+	m.set_shader_parameter("atlas_n", 6.0)
 	# 远景宏观色：世界配色图（map_color.bin），降采样到 4096×2048 后带 mipmap
 	var wc := _world_color_tex()
 	if wc != null:

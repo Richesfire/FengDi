@@ -8,7 +8,7 @@ uniform sampler2D ground_normal : hint_normal, filter_linear, repeat_enable;
 // 地貌 → 4 张贴图索引的查表（128x1，索引 = lf + mat*32）
 uniform sampler2D kind_tex : filter_nearest, repeat_disable;
 uniform float normal_strength = 1.55;
-uniform float atlas_n = 4.0;
+uniform float atlas_n = 6.0;
 uniform float tex_scale = 0.075;     // 1/米：贴图重复尺度（约 13m 一次）
 uniform float tex_strength = 0.80;   // 纹理占最终颜色的比例
 uniform float snow_line = 2800.0;
@@ -27,11 +27,21 @@ varying vec3 wnrm;
 
 vec3 tile_at(vec2 uv, int idx) {
 	float t = 1.0 / atlas_n;
-	float ix = float(idx % 4);
-	float iy = floor(float(idx) / 4.0);
+	float ix = float(idx % 6);
+	float iy = float(idx / 6);      // GLSL 整数除法：36 格也够用
 	vec2 cell = vec2(ix, iy) * t;
 	// 收缩半个像素级别，避免采样到图集相邻格（会在每 13m 出现一条亮线）
 	return texture(ground_atlas, cell + (fract(uv) * 0.985 + 0.0075) * t).rgb;
+}
+
+// 三平面采样：陡壁沿 Y 投影会把纹理拉成面条，这里按法线权重组三次采样
+vec3 tile_at_tri(vec3 p, vec3 nrm, int idx) {
+	vec3 tw = pow(abs(nrm), vec3(4.0));
+	tw /= max(tw.x + tw.y + tw.z, 0.0001);
+	vec3 cx = tile_at(p.zy * 0.075, idx);
+	vec3 cy = tile_at(p.xz * 0.075, idx);
+	vec3 cz = tile_at(p.xy * 0.075, idx);
+	return cx * tw.x + cy * tw.y + cz * tw.z;
 }
 
 // 查表：(t0,t1,t2,t3) 存成 index*17，读回时还原成 0..15
@@ -114,9 +124,16 @@ void fragment() {
 	ground = mix(ground, soil, smoothstep(0.52, 0.74, p_fine) * 0.75);
 	// 干湿仍然大范围地影响枯/绿比例
 	ground = mix(ground, dry, smoothstep(0.60, 0.82, dryness) * 0.6);
-	// 陡坡露岩、碎石
-	ground = mix(ground, mix(gravel, rock, smoothstep(0.38, 0.72, slope)),
-			smoothstep(0.24, 0.50, slope));
+	// 陡坡露岩、碎石：坡度 8° 起先出碎石、15° 起露岩、40° 以上几乎全岩
+	// 岩石用三平面投影，陡壁不会被拉长
+	vec3 rock_tri = tile_at_tri(wpos, wnrm, 6);
+	float w_scree = smoothstep(0.05, 0.20, slope) * (1.0 - smoothstep(0.22, 0.42, slope));
+	float w_rock = smoothstep(0.16, 0.42, slope);
+	ground = mix(ground, gravel, w_scree * 0.55);
+	ground = mix(ground, mix(rock, rock_tri, 0.65), w_rock);
+	// 高处（1500~2600 m）整体偏灰岩色；极陡处再压暗
+	float w_high = smoothstep(1500.0, 2600.0, wpos.y);
+	ground = mix(ground, tile_at_tri(wpos, wnrm, 6) * 0.92, w_high * 0.45);
 	ground = mix(ground, snowt, snow);
 
 	vec3 c = COLOR.rgb;
@@ -158,7 +175,7 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, mc * (0.94 + 0.10 * far_n), fw);
 	}
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
-	ALBEDO *= 1.0 - 0.32 * smoothstep(0.30, 0.72, slope);
+	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
 	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);
