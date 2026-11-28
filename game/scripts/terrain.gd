@@ -682,12 +682,6 @@ func _mat() -> ShaderMaterial:
 		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
 	m.set_shader_parameter("tex_scale", 0.075)
 	m.set_shader_parameter("atlas_n", 6.0)
-	# 远景宏观色：世界配色图（map_color.bin），降采样到 4096×2048 后带 mipmap
-	var wc := _world_color_tex()
-	if wc != null:
-		m.set_shader_parameter("world_color", wc)
-		m.set_shader_parameter("world_lon", center_lon)
-		m.set_shader_parameter("world_lat", center_lat)
 	var n := FastNoiseLite.new()
 	n.frequency = 0.32
 	n.fractal_octaves = 4

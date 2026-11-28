@@ -90,8 +90,8 @@ void fragment() {
 
 	// 法线：取主纹理的法线贴图，按世界 XZ 近似扰动
 	vec2 tuv = fract(uv) * 0.985 + 0.0075;
-	vec2 cellN = vec2(float(t0 % 4), floor(float(t0) / 4.0)) * (1.0 / atlas_n);
-	vec3 tn = texture(ground_normal, cellN + tuv * (1.0 / atlas_n)).rgb * 2.0 - 1.0;
+	vec2 cellN = vec2(float(t0 % 4), floor(float(t0) / 4.0)) * 0.25;   // 法线图固定 4 列 512px
+	vec3 tn = texture(ground_normal, cellN + tuv * 0.25).rgb * 2.0 - 1.0;
 	float nstr = normal_strength * (1.0 - smoothstep(200.0, 1100.0, distance(wpos, CAMERA_POSITION_WORLD)));
 
 	// 两套尺度混合：近尺度 13m、远尺度 78m，压掉重复感
@@ -165,15 +165,7 @@ void fragment() {
 	far_n = mix(far_n, far_n * 0.6 + far_n2 * 0.4, far_mix);
 	vec3 ground_far = c * (0.86 + 0.30 * far_n);
 	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);
-	// 远景宏观上色：1.5 km 外用世界配色图（山脊、河谷、戈壁的真实色块）
-	{
-		float mdeg = 111320.0 * cos(radians(world_lat));
-		vec2 ll = vec2((world_lon + wpos.x / mdeg + 180.0) / 360.0,
-				(90.0 - (world_lat - wpos.z / 110540.0)) / 180.0);
-		vec3 mc = texture(world_color, clamp(ll, vec2(0.0), vec2(1.0))).rgb;
-		float fw = smoothstep(1500.0, 5000.0, distance(wpos, CAMERA_POSITION_WORLD));
-		ALBEDO = mix(ALBEDO, mc * (0.94 + 0.10 * far_n), fw);
-	}
+
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
