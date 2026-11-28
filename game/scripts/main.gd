@@ -4162,19 +4162,17 @@ func _load_settlements() -> void:
 				n += int(cellcnt.get(Vector2i(cx + dx, cy + dy), 0))
 		if n > 8:
 			_west_dense[str(row.get("id", ""))] = true
-	# 县治的出现倍数：按 id 哈希排序后**分位摊到 20~40×** ——
-	# 用哈希而不是"离城距离"：按距离排会先铺满城周围一圈，看着不均匀
+	# 县治/邑的出现倍数：优先用 data/raw/settle_need.json（按 GeoNames 人口 + 地理分块轮转生成），
+	# 没有该文件时退回哈希分位
 	_county_need.clear()
-	var tmp: Array = []
-	for row in _settle_rows:
-		if str(row.get("kind", "")) != "县治":
-			continue
-		var id := str(row.get("id", ""))
-		tmp.append([absi(int(id.hash())) % 100000, id])
-	tmp.sort_custom(func(a, b): return int(a[0]) < int(b[0]))
-	var n := maxi(tmp.size() - 1, 1)
-	for i in tmp.size():
-		_county_need[str(tmp[i][1])] = 20.0 + 20.0 * float(i) / float(n)
+	var nf := FileAccess.open("res://data/raw/settle_need.json", FileAccess.READ)
+	if nf != null:
+		var njs: Variant = JSON.parse_string(nf.get_as_text())
+		nf.close()
+		if typeof(njs) == TYPE_DICTIONARY:
+			for k in (njs.get("need", {}) as Dictionary):
+				_county_need[str(k)] = float(njs["need"][k])
+	print("[聚落] 出现倍数表 %d 条" % _county_need.size())
 	_s_pos = PackedVector2Array(); _s_pos.resize(_settle_rows.size())
 	_layout_key = ""
 	print("[聚落] 配置表 %d 条" % _settle_rows.size())
@@ -4274,14 +4272,11 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		# 同样错开：大邑 90× 起、普通邑 105×、密集区的其余邑 125×
-		if _west_major.has(str(r.get("name_orig", r.get("name", "")))):
-			return 1 if map_zoom >= 90.0 else 0
-		if map_zoom >= 125.0:
-			return 1
-		if map_zoom >= 105.0:
-			return 0 if _west_dense.get(str(r.get("id", "")), false) else 1
-		return 0
+		# 出现倍数来自同一张表（60~120× 之间摊开），大邑自然靠前
+		var need_y := float(_county_need.get(str(r.get("id", "")), 100.0))
+		if need_y <= 40.0:
+			need_y = 60.0 + need_y          # 表里 20~40 → 60~100
+		return 1 if map_zoom >= need_y else 0
 	if k == "县治":
 		# 出现倍数按"离最近都/城多远"连续摊开（20~40×）：
 		# 核心区先出、边地后出，中间不会出现"整片一起冒出来"
