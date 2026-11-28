@@ -4221,7 +4221,10 @@ func _settle_mode(r: Dictionary) -> int:
 		# 最后一层放到 100×：低缩放时它们会挤在大城图标上，看着乱
 		return 1 if map_zoom >= 100.0 else 0
 	if k == "县治":
-		# 县治一律小点：1200 个城池剪影在任何缩放都像"砖块噪声"（试过 20/30/80×）
+		# 中景用点（1200 个剪影会糊成噪声）；放得很大（≥120×，屏上只剩几十个）才画城墙，
+		# 否则贴脸看是一片空白
+		if map_zoom >= 120.0:
+			return 2
 		return 1 if map_zoom >= 20.0 else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
@@ -4372,13 +4375,20 @@ func _settle_mark(kind: String, p: Vector2, sz: float, col: Color, hollow: bool)
 	var r := maxf(sz * 0.58, 3.0)     # 放大 15%：小尺寸下也看得出是个城
 	match kind:
 		"县治":
-			# 只用两次绘制（墙 + 女墙）：1200 个县治，每次多画一笔就是几千次调用
 			var w2 := r * 1.25
 			var ht2 := p.y - r * 0.15
 			var hb2 := p.y + r * 0.72
 			if hollow:
 				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col, false, 1.3)
+			elif r >= 4.0:
+				# 放得很大：城墙 + 三个垛口 + 门洞（此时屏上只有几十个，画细一点不亏）
+				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col)
+				for i in 3:
+					var cx2 := p.x - w2 + (float(i) * 2.0 + 0.5) * (w2 * 2.0 / 6.0)
+					map_root.draw_rect(Rect2(cx2 - w2 * 0.22, ht2 - r * 0.26, w2 * 0.44, r * 0.26), col)
+				map_root.draw_rect(Rect2(p.x - w2 * 0.2, hb2 - r * 0.34, w2 * 0.4, r * 0.34), Color(0.20, 0.16, 0.12, 0.85))
 			else:
+				# 小尺寸：两次绘制（墙 + 女墙），1200 个也不拖慢
 				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col)
 				map_root.draw_rect(Rect2(p.x - w2 * 1.12, ht2 - r * 0.26, w2 * 2.24, r * 0.26), col)
 		"都", "城":
