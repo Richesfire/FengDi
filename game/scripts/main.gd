@@ -2761,7 +2761,8 @@ func _settle_fill_panel_row(row: Dictionary) -> void:
 		return
 	var img_name := str(row.get("image", "")).strip_edges()
 	if img_name == "" or img_name == "<null>":
-		img_name = "default"
+		# 表里没填就按 kind 选图 —— 视觉表现由代码决定，不用逐行改配置表
+		img_name = _kind_pic(str(row.get("kind", "")))
 	if img_name.ends_with(".png"):
 		img_name = img_name.substr(0, img_name.length() - 4)
 	var pic := city_panel.get_node("Pic") as TextureRect
@@ -4125,6 +4126,15 @@ func _load_settlements() -> void:
 
 
 
+
+## kind → 详情图（settle_images/<ascii>.png）。表里 image 有值时以表为准。
+func _kind_pic(kind: String) -> String:
+	var m := {"都": "settle_images/du", "城": "settle_images/cheng", "县治": "settle_images/xianzhi",
+			"港": "settle_images/gang", "关": "settle_images/guan", "渡": "settle_images/dukou",
+			"圣所": "settle_images/shengsuo", "陵": "settle_images/ling", "遗迹": "settle_images/yiji",
+			"游牧营地": "settle_images/youmu"}
+	return str(m.get(kind, "settle_images/du"))
+
 ## kind（中文）→ 图标文件名（ASCII；中文文件名在 res:// 下取不到）
 func _kind_icon(kind: String) -> String:
 	var m := {"都": "k_du", "城": "k_cheng", "县治": "k_xianzhi", "港": "k_gang", "关": "k_guan",
@@ -4211,7 +4221,7 @@ func _settle_mode(r: Dictionary) -> int:
 		# 最后一层放到 100×：低缩放时它们会挤在大城图标上，看着乱
 		return 1 if map_zoom >= 100.0 else 0
 	if k == "县治":
-		# 县治始终用小点：1200 个城池剪影会糊成一片（都/城 才画剪影）
+		# 县治一律小点：1200 个城池剪影在任何缩放都像"砖块噪声"（试过 20/30/80×）
 		return 1 if map_zoom >= 20.0 else 0
 	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
@@ -4359,12 +4369,21 @@ func _draw_settle_layer(cr: Rect2) -> void:
 
 ## 聚落标记：没有图标贴图时按 kind 画不同形状（尺寸随 sz）
 func _settle_mark(kind: String, p: Vector2, sz: float, col: Color, hollow: bool) -> void:
-	var r := maxf(sz * 0.5, 2.6)
+	var r := maxf(sz * 0.58, 3.0)     # 放大 15%：小尺寸下也看得出是个城
 	match kind:
-		"都", "城", "县治":
+		"县治":
+			# 只用两次绘制（墙 + 女墙）：1200 个县治，每次多画一笔就是几千次调用
+			var w2 := r * 1.25
+			var ht2 := p.y - r * 0.15
+			var hb2 := p.y + r * 0.72
+			if hollow:
+				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col, false, 1.3)
+			else:
+				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col)
+				map_root.draw_rect(Rect2(p.x - w2 * 1.12, ht2 - r * 0.26, w2 * 2.24, r * 0.26), col)
+		"都", "城":
 			# 城池剪影：夯土城墙 + 垛口 + 城楼（都=三门楼，城=一门楼，县治=无楼）+ 门洞
-			# 县治画小一号：1200 个县治用大剪影会糊成一片
-			var k := 1.0 if kind != "县治" else 0.62
+			var k := 1.0
 			var w := r * 2.1 * k
 			var ht := p.y - r * 0.25 * k      # 墙顶
 			var hb := p.y + r * 1.05 * k      # 墙底
