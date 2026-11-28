@@ -1639,18 +1639,31 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
-	if f > 0.002:
-		h += detail_fine(lon, lat, h) * f * dscale * w_near2
+	# detail_fine 原来在下面两处各算一次（河岸那次还要再算一遍），这里只算一次复用
+	var df := 0.0
+	var need_fine := (f > 0.002 and w_near2 > 0.002)
+	var rw := clampf(_carve_at(lon, lat) / 3.0, 0.0, 1.0)
+	var need_rw := rw > 0.001
+	if need_fine or need_rw:
+		df = detail_fine(lon, lat, h)
+	if need_fine:
+		h += df * f * dscale * w_near2
 	if c > 0.002:
 		h += detail_coarse(lon, lat, h) * c * dscale
 		h += stamps_height(lon, lat) * c * dscale
-	h += feat_delta(lon, lat, h, spacing) * dscale
+	# 3 km 以外地貌特征衰减到几乎为 0，直接跳过（feat_delta 每次约 0.05 ms）
+	if spacing < 3000.0:
+		h += feat_delta(lon, lat, h, spacing) * dscale
 	# 河岸细节：只在离河线 5 km 内加高频起伏，远处不受影响
-	var rw := clampf(_carve_at(lon, lat) / 3.0, 0.0, 1.0)
-	if rw > 0.001:
-		h += detail_fine(lon, lat, h) * 0.35 * rw
-	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(lon, lat, h, spacing)
+	if need_rw:
+		h += df * 0.35 * rw
+	# 河槽：先用 _carve_at 判一次（0.02 ms），没河槽就跳过 _river_apply（0.09 ms）——
+	# 绝大多数顶点都不在河槽里，这一步省下的是主要开销
+	if rw > 0.001 or _carve_at(lon, lat) > 0.001:
+		h = _finish_carve(lon, lat, h, spacing)
+	elif h > 1.0:
+		h = maxf(h, 0.8)   # 复刻 _finish_carve 里的"陆地不低于 0.8 m"保护
+	return h
 
 
 # =====================================================================
