@@ -57,6 +57,8 @@ var toast_timer: Timer
 var clock_min := CLOCK_START            # 游戏内分钟（连续）
 var _clock_acc := 0.0
 var _sun: DirectionalLight3D
+var _sky_mat: ProceduralSkyMaterial = null
+var _env: Environment = null
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
@@ -3049,6 +3051,8 @@ func _setup_world() -> void:
 	psm.ground_bottom_color = Color(0.24, 0.22, 0.18)
 	psm.ground_horizon_color = Color(0.72, 0.70, 0.62)
 	sky.sky_material = psm
+	_sky_mat = psm
+	_env = env
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	# 环境光兜底：天光之外再给一层冷色半球光，避免背光坡/阴影面在黄昏时发黑
@@ -3454,6 +3458,20 @@ func _update_sun() -> void:
 	_sun.light_energy = lerpf(0.06, 1.35, day)
 	_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.55, 0.62, 0.85), 1.0 - day)
 	_sun.shadow_enabled = day > 0.05
+	# 天空/环境光/雾跟着太阳走：白天亮、黄昏偏橙、夜里深蓝且暗
+	var lt := clampf(elev / 26.0, 0.0, 1.0)          # 0=夜 1=白天
+	var dusk := clampf(1.0 - absf(elev - 8.0) / 10.0, 0.0, 1.0)  # 日出日落附近
+	if _sky_mat != null:
+		var top := Color(0.32, 0.48, 0.72).lerp(Color(0.02, 0.03, 0.08), 1.0 - lt)
+		var hor := Color(0.78, 0.80, 0.76).lerp(Color(0.06, 0.07, 0.12), 1.0 - lt)
+		hor = hor.lerp(Color(0.62, 0.36, 0.24), dusk * 0.55)
+		_sky_mat.sky_top_color = top
+		_sky_mat.sky_horizon_color = hor
+		_sky_mat.ground_horizon_color = hor.lerp(Color(0.10, 0.09, 0.08), 0.35)
+		_sky_mat.ground_bottom_color = Color(0.24, 0.22, 0.18).lerp(Color(0.02, 0.02, 0.03), 1.0 - lt)
+	if _env != null:
+		_env.ambient_light_energy = lerpf(0.22, 1.25, lt)
+		_env.fog_light_color = Color(0.76, 0.80, 0.86).lerp(Color(0.05, 0.07, 0.12), 1.0 - lt)
 
 
 func toast(s: String) -> void:
