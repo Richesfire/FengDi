@@ -4193,7 +4193,7 @@ func _add_dot(col: Color, p: Vector2, r: float) -> void:
 	arr.append(p + Vector2(0.0, -r)); arr.append(p + Vector2(0.0, r))
 	_dot_batch[col] = arr
 
-func _flush_dots(width: float = 1.6) -> void:
+func _flush_dots(width: float = 2.8) -> void:
 	for col in _dot_batch:
 		map_root.draw_multiline(_dot_batch[col], col, width)
 	_dot_batch.clear()
@@ -4265,11 +4265,15 @@ var _settle_vis: Array = []      # 当前缩放下要画的（按尺寸降序）
 var _settle_order: Array = []    # 加载时按尺寸排一次序，避免每次重建都 sort 6535 行
 var _layout_key := ""
 var _hover_id := ""
+var _last_cr := Rect2()      # 上一帧的地图画布范围，用来把布局裁到视野内
 
 func _settle_layout() -> void:
 	# key 必须包含**投影参数**：位置是 _vec_org + 经纬度*_vec_ppd 算出来的，
 	# 只看 zoom/center 会在缩放那一帧沿用上一帧的投影，settle 点短暂偏移。
-	var key := "%.2f|%.2f|%.4f|%.4f|%.2f" % [_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
+	var cr := _last_cr
+	var key := "%.0f,%.0f,%.0f,%.0f|%.2f|%.2f|%.4f|%.4f|%.2f" % [
+			cr.position.x, cr.position.y, cr.size.x, cr.size.y,
+			_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
 	if key == _layout_key and not _settle_vis.is_empty():
 		return
 	_layout_key = key
@@ -4279,10 +4283,13 @@ func _settle_layout() -> void:
 		_settle_order = _settle_rows.duplicate()
 		_settle_order.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
 	var used := {}
+	var view := cr.grow(160.0) if cr.size.x > 1.0 else Rect2()
 	for r in _settle_order:
 		if not _settle_visible(r):
 			continue
 		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
+		if view.size.x > 1.0 and not view.has_point(p):
+			continue    # 视野外：不画也不参与拾取
 		var sz := _settle_size(str(r.get("type", "")))
 		var cell := Vector2i(roundi(p.x / 13.0), roundi(p.y / 13.0))
 		var tries := 0
@@ -4310,6 +4317,11 @@ func _draw_settle_layer(cr: Rect2) -> void:
 	_load_settlements()
 	if _settle_rows.is_empty():
 		return
+	# cr 是整张地图画布（几万像素见方），不是屏幕视野。用 map_root 的变换
+	# 把屏幕矩形反算回画布坐标，否则"视野裁切"等于没裁
+	var vp_size := get_viewport().get_visible_rect().size
+	var inv := map_root.get_global_transform().affine_inverse()
+	_last_cr = inv * Rect2(Vector2.ZERO, vp_size)
 	_settle_layout()
 	for r in _settle_vis:
 		var t := str(r.get("type", "village"))
@@ -4324,9 +4336,9 @@ func _draw_settle_layer(cr: Rect2) -> void:
 		var col := _faction_color(str(r.get("faction", "")))
 		var hov: bool = _hover_id == id
 		if mode == 1 and not hov:
-			var rr := 2.0 if map_zoom < 6.0 else 2.8
+			var rr := 1.6 if map_zoom < 6.0 else 2.0
 			if str(r.get("kind", "")) == "县治":
-				rr = 3.4 if map_zoom < 45.0 else 4.4
+				rr = 2.2 if map_zoom < 45.0 else 3.0
 			_add_dot(col, p, rr)
 			continue
 		if hov:
