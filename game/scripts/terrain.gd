@@ -631,6 +631,26 @@ func _kind_table() -> ImageTexture:
 			Image.create_from_data(128, 1, false, Image.FORMAT_RGBA8, buf))
 
 
+static var _world_color_cache: ImageTexture
+
+## 世界配色图（8192×4096 → 4096×2048，RGB8，带 mipmap）。只加载一次。
+func _world_color_tex() -> ImageTexture:
+	if _world_color_cache != null:
+		return _world_color_cache
+	var path := "res://data/generated/map_color.bin"
+	if not FileAccess.file_exists(path):
+		return null
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() != 8192 * 4096 * 3:
+		push_warning("map_color.bin 尺寸不对：%d" % bytes.size())
+		return null
+	var img := Image.create_from_data(8192, 4096, false, Image.FORMAT_RGB8, bytes)
+	img.resize(4096, 2048, Image.INTERPOLATE_BILINEAR)
+	img.generate_mipmaps()
+	_world_color_cache = ImageTexture.create_from_image(img)
+	return _world_color_cache
+
+
 func _mat() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
@@ -640,6 +660,12 @@ func _mat() -> ShaderMaterial:
 	if nrm != null and not nrm.is_empty():
 		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
 	m.set_shader_parameter("tex_scale", 0.075)
+	# 远景宏观色：世界配色图（map_color.bin），降采样到 4096×2048 后带 mipmap
+	var wc := _world_color_tex()
+	if wc != null:
+		m.set_shader_parameter("world_color", wc)
+		m.set_shader_parameter("world_lon", center_lon)
+		m.set_shader_parameter("world_lat", center_lat)
 	var n := FastNoiseLite.new()
 	n.frequency = 0.32
 	n.fractal_octaves = 4

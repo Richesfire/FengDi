@@ -15,6 +15,10 @@ uniform float snow_line = 2800.0;
 uniform float detail_scale = 0.04;
 uniform float mid_scale = 0.11;
 uniform float macro_scale = 0.0035;
+// 远景宏观色：世界配色图 + 当前地形中心的经纬度（用来把世界坐标换算成经纬度）
+uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform float world_lon = 113.72;
+uniform float world_lat = 36.0;
 uniform vec3 tint_a : source_color = vec3(0.96, 0.98, 0.90);
 uniform vec3 tint_b : source_color = vec3(0.98, 0.95, 0.86);
 
@@ -144,6 +148,15 @@ void fragment() {
 	far_n = mix(far_n, far_n * 0.6 + far_n2 * 0.4, far_mix);
 	vec3 ground_far = c * (0.86 + 0.30 * far_n);
 	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);
+	// 远景宏观上色：1.5 km 外用世界配色图（山脊、河谷、戈壁的真实色块）
+	{
+		float mdeg = 111320.0 * cos(radians(world_lat));
+		vec2 ll = vec2((world_lon + wpos.x / mdeg + 180.0) / 360.0,
+				(90.0 - (world_lat - wpos.z / 110540.0)) / 180.0);
+		vec3 mc = texture(world_color, clamp(ll, vec2(0.0), vec2(1.0))).rgb;
+		float fw = smoothstep(1500.0, 5000.0, distance(wpos, CAMERA_POSITION_WORLD));
+		ALBEDO = mix(ALBEDO, mc * (0.94 + 0.10 * far_n), fw);
+	}
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.32 * smoothstep(0.30, 0.72, slope);
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
