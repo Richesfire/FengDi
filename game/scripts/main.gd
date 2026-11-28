@@ -4121,6 +4121,17 @@ func _load_settlements() -> void:
 	_settle_by_name.clear()
 	for row in _settle_rows:
 		_settle_by_name[String(row.get("name", ""))] = row
+	# 平行数组：绘制/布局按索引跑，避免每帧 6500 次 Dictionary 查找
+	_s_lon = PackedFloat32Array(); _s_lat = PackedFloat32Array()
+	_s_type = PackedStringArray(); _s_kind = PackedStringArray(); _s_id = PackedStringArray()
+	for row in _settle_rows:
+		_s_lon.append(float(row.get("lon", 0.0)))
+		_s_lat.append(float(row.get("lat", 0.0)))
+		_s_type.append(str(row.get("type", "village")))
+		_s_kind.append(str(row.get("kind", "")))
+		_s_id.append(str(row.get("id", "")))
+	_s_pos = PackedVector2Array(); _s_pos.resize(_settle_rows.size())
+	_layout_key = ""
 	print("[聚落] 配置表 %d 条" % _settle_rows.size())
 
 
@@ -4281,6 +4292,16 @@ var _layout_key := ""
 var _hover_id := ""
 var _last_cr := Rect2()
 var _settle_crowded := {}      # id → 是否太挤（挤就不画剪影，改画点）
+var _s_lon := PackedFloat32Array()
+var _s_lat := PackedFloat32Array()
+var _s_type := PackedStringArray()
+var _s_kind := PackedStringArray()
+var _s_id := PackedStringArray()
+var _s_pos := PackedVector2Array()     # 与 _settle_rows 同序的屏幕坐标
+var _s_vis := PackedInt32Array()       # 当前可见的下标
+var _last_org := Vector2(1e9, 1e9)
+var _key_zoom := -1.0
+var _key_proj := ""
 var _sv_n := 0      # 上一帧的地图画布范围，用来把布局裁到视野内
 
 func _settle_layout() -> void:
@@ -4292,6 +4313,18 @@ func _settle_layout() -> void:
 			_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
 	if key == _layout_key and not _settle_vis.is_empty():
 		return
+	# 平移快路径：缩放与每度像素数没变 → 全部点只加一个位移，不重算投影与密集度
+	var proj_key := "%.4f|%.4f|%.3f" % [_vec_ppd, _vec_ppy, map_zoom]
+	if proj_key == _key_proj and not _settle_pos.is_empty() and _last_org.x > -1e8:
+		var d := Vector2(_vec_org.x, _vec_org.y) - _last_org
+		if d.length() > 0.01:
+			for k in _settle_pos:
+				_settle_pos[k] = (_settle_pos[k] as Vector2) + d
+			_last_org = Vector2(_vec_org.x, _vec_org.y)
+			_layout_key = key
+			return
+	_key_proj = proj_key
+	_last_org = Vector2(_vec_org.x, _vec_org.y)
 	_layout_key = key
 	_settle_pos.clear()
 	_settle_vis.clear()
@@ -4331,10 +4364,13 @@ func _settle_layout() -> void:
 					dir = Vector2(1, 0.35).normalized()
 				p = bp + dir.normalized() * need
 		_settle_pos[id] = p
-	# 密度：小点之间太挤才退化成点（城不参与，城永远画剪影）
+	# 密度：只有"要画剪影"的点需要算（邑/小点本来画点，不参与）——
+	# 拖动时每帧都要重算，把几千个邑算进来会明显卡
 	_settle_crowded.clear()
 	var grid := {}
 	for r in _settle_vis:
+		if _settle_mode(r) != 2:
+			continue
 		var id := str(r.get("id", ""))
 		var p: Vector2 = _settle_pos[id]
 		var cell := Vector2i(floori(p.x / 36.0), floori(p.y / 36.0))
