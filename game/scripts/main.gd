@@ -4272,9 +4272,9 @@ func _settle_mode(r: Dictionary) -> int:
 			return 2
 		return 1 if map_zoom >= 3.0 else 0
 	if k == "邑":
-		# 出现倍数直接用表里的值（表里已是 80~150×，大邑靠前）
+		# 出现倍数来自表；出现后和县治一样画城郭剪影（挤的地方在绘制时退化成点）
 		var need_y := float(_county_need.get(str(r.get("id", "")), 110.0))
-		return 1 if map_zoom >= need_y else 0
+		return 2 if map_zoom >= need_y else 0
 	if k == "县治":
 		# 出现倍数按"离最近都/城多远"连续摊开（20~40×）：
 		# 核心区先出、边地后出，中间不会出现"整片一起冒出来"
