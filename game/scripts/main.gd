@@ -4294,15 +4294,17 @@ func _settle_layout() -> void:
 		if view.size.x > 1.0 and not view.has_point(p):
 			continue    # 视野外：不画也不参与拾取
 		var sz := _settle_size(str(r.get("type", "")))
-		# 只挪小的：都城/城是地标不挪。格子 18 px（大城图标半径 13~17），
-		# 保证小点不会压在大城图标上；20× 起就生效（县治一出现就开始避让）
+		# 只挪小的，而且**最多挪一次、只挪 10 px**（约等于 0.1~1 km，视缩放而定）。
+		# 挪不开就让它原位重叠：宁可两个点挨着，也不要把定居点推到看着不对的地方。
+		# 注意：这只改屏幕画法，配置表里的经纬度不动。
+		var base := p
 		var cell := Vector2i(roundi(p.x / 18.0), roundi(p.y / 18.0))
-		var tries := 0
-		while map_zoom >= 20.0 and used.has(cell) and tries < 10 and sz < 8.0:
-			tries += 1
-			var ang := float(tries) * 1.2566
-			p += Vector2(cos(ang), sin(ang)) * 11.0
+		if map_zoom >= 20.0 and sz < 8.0 and used.has(cell):
+			var ang := float(absi(int(str(r.get("id", "")).hash())) % 628) * 0.01
+			p = base + Vector2(cos(ang), sin(ang)) * 10.0
 			cell = Vector2i(roundi(p.x / 18.0), roundi(p.y / 18.0))
+			if used.has(cell):
+				p = base      # 还是撞：保持原位，不推远
 		used[cell] = true
 		_settle_pos[str(r.get("id", ""))] = p
 		_settle_vis.append(r)
