@@ -75,10 +75,13 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 
 	var t0 := Time.get_ticks_msec()
 	var radii: Array[float] = []
+	# 近处环更密：第三人称视角最容易看到 10~300 m 的地形边缘，环距 6.2% 在那里太粗
+	# （50 m 处 3.1 m 一格 → 凸地边缘出现多边形硬边）。近处用 1.045，500 m 外保持原比例。
 	var r := R_MIN
+	var q_near := 1.045
 	while r < R_MAX:
 		radii.append(r)
-		r *= q_ratio
+		r *= (q_near if r < 500.0 else q_ratio)
 	radii.append(R_MAX)
 
 	var verts := PackedVector3Array()
