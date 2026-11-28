@@ -2116,7 +2116,7 @@ func _poi_cands(pos: Vector2) -> Array:
 	var out: Array = []
 	for r in _settle_rows:
 		var t := str(r.get("type", "village"))
-		var mode := _settle_mode(t)
+		var mode := _settle_mode(r)
 		if mode <= 0:
 			continue
 		var id := str(r.get("id", ""))
@@ -4159,16 +4159,35 @@ func _settle_size(t: String) -> float:
 
 
 ## 缩放分级（三档）：远景全是小点 → 中景城用图标、其余小点 → 30× 起全部图标
-func _settle_mode(t: String) -> int:
+## 层级显示（0=不画 1=小点 2=图标）。缩小时只留骨架，别把所有点都摊出来：
+##   都   ：任何缩放都显示
+##   城   ：3× 起小点、8× 起图标
+##   关/港/渡/圣所/陵/遗迹/游牧营地：8× 起小点、30× 起图标
+##   县治 ：20× 起小点、30× 起图标
+##   邑   ：40× 起小点（Pleiades 5000 个，最后才出）
+func _settle_mode(r: Dictionary) -> int:
+	var t := str(r.get("type", "village"))
+	var k := str(r.get("kind", ""))
+	if t == "capital":
+		return 2 if map_zoom >= 3.0 else 1
+	if t == "city":
+		if map_zoom >= 8.0:
+			return 2
+		return 1 if map_zoom >= 3.0 else 0
+	if k == "邑":
+		return 1 if map_zoom >= 40.0 else 0
+	if k == "县治":
+		if map_zoom >= 30.0:
+			return 2
+		return 1 if map_zoom >= 20.0 else 0
+	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
 	if map_zoom >= 30.0:
 		return 2
-	if map_zoom >= 6.0:
-		return 2 if (t == "capital" or t == "city") else 1
-	return 1
+	return 1 if map_zoom >= 8.0 else 0
 
 
-func _settle_visible(t: String) -> bool:
-	return _settle_mode(t) > 0
+func _settle_visible(r: Dictionary) -> bool:
+	return _settle_mode(r) > 0
 
 
 ## 西半边的密度层（Pleiades 5317 点，只画小点、不参与点选）
@@ -4194,8 +4213,8 @@ func _load_west() -> void:
 
 
 func _draw_west_density(cr: Rect2) -> void:
-	if map_zoom < 1.0:
-		return
+	if map_zoom < 6.0:
+		return          # 远景由「都/城」骨架承担，密度层只在别人看不见时才用
 	_load_west()
 	var n := 0
 	for ll in _west_pts:
@@ -4203,7 +4222,7 @@ func _draw_west_density(cr: Rect2) -> void:
 		if cr.has_point(p):
 			map_root.draw_circle(p, 1.6 if map_zoom < 6.0 else 1.2, Color(0.48, 0.42, 0.30, 0.5))
 			n += 1
-		if n > 4000:
+		if n > 1500:
 			break
 
 
@@ -4222,6 +4241,8 @@ func _settle_layout() -> void:
 	ordered.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
 	var used := {}
 	for r in ordered:
+		if not _settle_visible(r):
+			continue
 		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
 		var sz := _settle_size(str(r.get("type", "")))
 		var cell := Vector2i(roundi(p.x / 13.0), roundi(p.y / 13.0))
@@ -4252,7 +4273,7 @@ func _draw_settle_layer(cr: Rect2) -> void:
 	_settle_layout()
 	for r in _settle_rows:
 		var t := str(r.get("type", "village"))
-		var mode := _settle_mode(t)
+		var mode := _settle_mode(r)
 		if mode <= 0:
 			continue
 		var id := str(r.get("id", ""))
