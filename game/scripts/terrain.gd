@@ -798,13 +798,13 @@ func _load_tree_assets() -> Array:
 		var ps: PackedScene = load("res://assets/trees/" + f)
 		if ps == null:
 			continue
+		# 注意：不能 free 这个实例 —— 它释放时会连带放掉 mesh 资源，
+		# 之后 MultiMesh 用到的就是失效网格（表现为"0 棵"）。留着这 65 个空节点无所谓。
 		var inst := ps.instantiate()
 		var m := _find_mesh_node(inst)
 		if m == null or m.mesh == null:
-			inst.free()
 			continue
 		var mesh_ref: Mesh = m.mesh
-		inst.free()
 		if not groups.has(base):
 			groups[base] = {"base": base, "lods": [null, null, null]}
 		(groups[base]["lods"] as Array)[lod] = mesh_ref
