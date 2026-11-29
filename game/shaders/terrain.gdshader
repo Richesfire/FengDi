@@ -16,9 +16,10 @@ uniform float detail_scale = 0.04;
 uniform float mid_scale = 0.11;
 uniform float macro_scale = 0.0035;
 // 远景宏观色：世界配色图 + 当前地形中心的经纬度（用来把世界坐标换算成经纬度）
+uniform float veg_center = 0.75;
+uniform float world_lon = 0.0;
+uniform float world_lat = 0.0;
 uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
-uniform float world_lon = 113.72;
-uniform float world_lat = 36.0;
 uniform vec3 tint_a : source_color = vec3(0.96, 0.98, 0.90);
 uniform vec3 tint_b : source_color = vec3(0.98, 0.95, 0.86);
 
@@ -117,6 +118,7 @@ void fragment() {
 	vec3 gravel = tile_at(uv, 5);
 	vec3 rock = tile_at(uv, 6);
 	vec3 snowt = tile_at(uv, 8);
+	vec3 sandt = tile_at(uv, 7);
 
 	// 多尺度斑块：让 4 张贴图在同一片地里自然交错（草地/枯草/裸土/砾石）
 	float p_big = texture(noise_tex, wpos.xz * 0.0045).r;                          // 约 220 m 斑块
@@ -124,11 +126,23 @@ void fragment() {
 	float p_fine = texture(noise_tex, wpos.xz * 0.055 + vec2(0.71, 0.43)).r;      // 约 20 m 斑块
 
 	vec3 ground = grass;
-	ground = mix(ground, lush, smoothstep(0.34, 0.62, p_big));
+	// 干湿由 CPU 按地形中心点算好传进来（气候尺度 ~100 km，顶点级采样没意义）
+	float veg_w = clamp(veg_center, 0.0, 1.0);
+	ground = mix(ground, lush, smoothstep(0.34, 0.62, p_big) * veg_w);
 	ground = mix(ground, dry, smoothstep(0.48, 0.72, p_mid));
 	ground = mix(ground, soil, smoothstep(0.52, 0.74, p_fine) * 0.75);
 	// 干湿仍然大范围地影响枯/绿比例
 	ground = mix(ground, dry, smoothstep(0.60, 0.82, dryness) * 0.6);
+	// 干区再偏沙土一点（0.35→0.75 随干燥度上升）
+	ground = mix(ground, dry, (1.0 - veg_w) * 0.55);
+	// 沙化曲线（按实测湿度标定）：veg_w 0.50 → 0.15 线性过渡
+	// 洛阳草原 veg_w≈0.74 不沙化、半荒漠≈0.40 约三成、真荒漠≈0.15 全沙
+	float sand_w = clamp((0.50 - veg_w) / 0.35, 0.0, 1.0);
+	ground = mix(ground, dry, sand_w * 0.5 + (1.0 - veg_w) * 0.12);
+	ground = mix(ground, sandt * 1.02, sand_w * 0.85);
+	float g_lum = dot(ground, vec3(0.299, 0.587, 0.114));
+	ground = mix(ground, vec3(g_lum), sand_w * 0.30);
+	ground *= mix(vec3(1.0), vec3(1.10, 1.00, 0.80), sand_w * 0.70);
 
 	vec3 c = COLOR.rgb;
 	c *= 0.86 + 0.24 * fine;
