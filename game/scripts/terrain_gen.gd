@@ -767,6 +767,15 @@ static func _amp(h: float) -> float:
 static func detail_fine(lon: float, lat: float, h: float) -> float:
 	if h < -2.0:
 		return 0.0
+	# 河道作为位移项并入近处细节：和地貌置换同精度（9.4m），岸边保留地貌纹理
+	var rp := RiverSurface.profile(lon, lat)
+	var bank_w := 60.0
+	if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + bank_w:
+		var target: float = RiverSurface.section_height(rp.x, rp.y, rp.z)
+		if rp.x > rp.y:
+			var k: float = (rp.x - rp.y) / bank_w
+			target = lerpf(rp.z, h, k * k * (3.0 - 2.0 * k))
+		return target - h
 	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
 	var my := lat * 110540.0
@@ -1500,6 +1509,121 @@ static func feat_delta(lon: float, lat: float, h: float, spacing: float) -> floa
 
 ## spacing 为网格顶点间距（米）：间距多大，就只保留能分辨的尺度，避免混叠。
 ## spacing <= 0 表示全精度（玩家位置、植被、小地图）。
+## 河槽深度（m）：由 tools/map/build_river_carve.py 生成，16384x8192，单位 0.05 m
+static var _carve: PackedByteArray = PackedByteArray()
+static var _carve_loaded := false
+
+static func _carve_at(lon: float, lat: float) -> float:
+	if not _carve_loaded:
+		_carve_loaded = true
+		var f := FileAccess.open("res://data/generated/river_carve.bin", FileAccess.READ)
+		if f != null:
+			_carve = f.get_buffer(f.get_length())
+			f.close()
+	if _carve.is_empty():
+		return 0.0
+	var x := int((lon + 180.0) / 360.0 * 16384.0)
+	var y := int((90.0 - lat) / 180.0 * 8192.0)
+	if x < 0 or x >= 16384 or y < 0 or y >= 8192:
+		return 0.0
+	var v := _carve[y * 16384 + x]
+	return float(v) * 0.05 if v > 0 else 0.0
+
+
+const RiverSurface := preload("res://scripts/river_surface.gd")
+static var _river_busy := false
+
+
+## 预加载用：不挖槽的地形高度
+static func height_no_river(lon: float, lat: float) -> float:
+	_river_busy = true
+	var v := height_ll(lon, lat, 260.0)
+	_river_busy = false
+	return v
+
+
+## 启动时调用一次：算好所有河段水位
+static func preload_river_levels() -> void:
+	var _t_all := Time.get_ticks_msec()
+	RiverSurface.ensure_loaded()
+	# 先试缓存：命中就省掉 6.6 万段 × 6 次地形求值（实测 105 s）
+	if RiverSurface.load_levels():
+		print("[水系] 水位载入缓存：%d 段，用时 %d ms，校验和 %.1f"
+				% [RiverSurface._segs.size(), Time.get_ticks_msec() - _t_all, _levels_checksum()])
+		return
+	var _t_load := Time.get_ticks_msec() - _t_all
+	var b: Dictionary = RiverSurface._buckets
+	var n := 0
+	for key in b.keys():
+		for s in b[key]:
+			if s[5] != 0.0 or s[6] != 0.0:
+				continue
+			var ax: float = s[0]
+			var ay: float = s[1]
+			var bx: float = s[2]
+			var by: float = s[3]
+			var half: float = s[4]
+			var ddx := bx - ax
+			var ddy := by - ay
+			var ln := sqrt(ddx * ddx + ddy * ddy)
+			if ln < 1e-9:
+				ln = 1e-9
+			# 垂直于河线的单位向量（度）
+			var px := -ddy / ln
+			var py := ddx / ln
+			var dgx := half / (111320.0 * maxf(cos(deg_to_rad(ay)), 0.15))
+			var dgy := half / 110540.0
+			# 水位取**走廊**最低点：横断面 3 点 + 两侧更远（0.6/1.1 倍半宽）都算进去。
+			# 以前只取 3 点再减 2 m，等于凭空造一条 1.5 m 的堤：旁边真实地形还在 ±4 m 抖动，
+			# 于是岸和水一样高、有的地方比水面还低。取走廊最低点后，水面落在河谷底，
+			# 岸顶回到自然地形，河道才能真正比岸低。
+			s[5] = _corridor_min(ax, ay, px, py, dgx, dgy) - 1.5
+			s[6] = _corridor_min(bx, by, px, py, dgx, dgy) - 1.5
+			n += 1
+	RiverSurface._levels_ready = true
+	var _saved := RiverSurface.save_levels()
+	print("[水系] 预加载水位：%d 段（横断面最低点）；载入 %d ms，算水位 %d ms，校验和 %.1f，缓存 → %s"
+			% [n, _t_load, Time.get_ticks_msec() - _t_all, _levels_checksum(),
+			_saved if _saved != "" else "写失败"])
+
+
+## 走廊最低点：横断面中心 + 两侧 0.9/1.8/2.7 倍半宽处共 7 点取最低。
+## 采样窗必须比"看得见的河岸"宽得多：否则紧邻河槽的平原若低于水位，
+## 水面就会浮在地面之上、露出边缘（站岸上看就是"河和岸之间空了"）。
+static func _corridor_min(lon: float, lat: float, px: float, py: float,
+		dgx: float, dgy: float) -> float:
+	var m := height_no_river(lon, lat)
+	for k in [0.9, 1.8, 2.7]:
+		m = minf(m, height_no_river(lon + px * dgx * k, lat + py * dgy * k))
+		m = minf(m, height_no_river(lon - px * dgx * k, lat - py * dgy * k))
+	return m
+
+
+## 所有水位的总和的简单校验（对比"现算"与"读缓存"是否一致）
+static func _levels_checksum() -> float:
+	var acc := 0.0
+	for s in RiverSurface._segs:
+		acc += float(s[5]) + float(s[6])
+	return acc
+
+
+static func _min3(a: float, b: float, c: float) -> float:
+	return minf(a, minf(b, c))
+
+static func _river_apply(lon: float, lat: float, h: float, spacing: float) -> float:
+	if _river_busy:
+		return h
+	return RiverSurface.apply(lon, lat, h, spacing)
+
+
+## 挖完槽后的收尾：河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
+static func _finish_carve(lon: float, lat: float, h: float, spacing: float) -> float:
+	var carved: float = _river_apply(lon, lat, h, spacing)
+	if h > 1.0 and carved < 0.8:
+		carved = 0.8
+	return carved
+
+
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	var cb := city_blend(lon, lat)
 	var h := _macro(lon, lat, cb)
@@ -1507,17 +1631,34 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if dscale <= 0.001:
 		return h
 	if spacing <= 0.0:
-		return h + (detail_fine(lon, lat, h) + detail_coarse(lon, lat, h)
+		var w_near := RiverSurface.detail_weight(lon, lat)
+		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
+		# 玩家/植被按全精度取高度，也要挖槽 —— 否则站在"没挖开的幽灵地面"上，比河面高一截
+		return _finish_carve(lon, lat, hn, 6.0)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
-	if f > 0.002:
-		h += detail_fine(lon, lat, h) * f * dscale
+	var w_near2 := RiverSurface.detail_weight(lon, lat)
+	# detail_fine 原来在下面两处各算一次（河岸那次还要再算一遍），这里只算一次复用
+	var df := 0.0
+	var need_fine := (f > 0.002 and w_near2 > 0.002)
+	var rw := clampf(_carve_at(lon, lat) / 3.0, 0.0, 1.0)
+	var need_rw := rw > 0.001
+	if need_fine or need_rw:
+		df = detail_fine(lon, lat, h)
+	if need_fine:
+		h += df * f * dscale * w_near2
 	if c > 0.002:
 		h += detail_coarse(lon, lat, h) * c * dscale
 		h += stamps_height(lon, lat) * c * dscale
-	h += feat_delta(lon, lat, h, spacing) * dscale
-	return h
+	# 3 km 以外地貌特征衰减到几乎为 0，直接跳过（feat_delta 每次约 0.05 ms）
+	if spacing < 3000.0:
+		h += feat_delta(lon, lat, h, spacing) * dscale
+	# 河岸细节：只在离河线 5 km 内加高频起伏，远处不受影响
+	if need_rw:
+		h += df * 0.35 * rw
+	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
+	return _finish_carve(lon, lat, h, spacing)
 
 
 # =====================================================================

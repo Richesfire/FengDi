@@ -35,3 +35,8 @@ game/data/generated/*.png
 
 game/.godot/
 game/.import/
+# 编译产物备份（每次编译都会重写，纯噪声）
+game/data/generated/*.bak.json
+# 大文件备份（260MB，超 GitHub 限制）
+*.bak
+*.bin.bak

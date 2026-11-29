@@ -133,18 +133,24 @@ func _update_cam(delta: float) -> void:
 		# 弹簧臂：被地形挡住时只把相机拉近，不限制俯仰（否则上坡看平原抬不起头）
 		if terrain != null:
 			var space := get_world_3d().direct_space_state
-			var q := PhysicsRayQueryParameters3D.create(target, want, 1, [get_rid()])
-			q.collide_with_areas = false
-			var hit := space.intersect_ray(q)
-			if not hit.is_empty():
-				free = clampf(target.distance_to(hit.position) - 0.45, 0.9, dist)
+			# 一条射线容易从三角缝里漏过去（上坡时尤其明显），改成 5 条：中心 + 四向偏移
+			var right := b.x
+			var up := b.y
+			var offs := [Vector3.ZERO, right * 0.35, right * -0.35, up * 0.35, up * -0.35]
+			for off in offs:
+				var q := PhysicsRayQueryParameters3D.create(target + off, want + off, 1, [get_rid()])
+				q.collide_with_areas = false
+				var hit := space.intersect_ray(q)
+				if not hit.is_empty():
+					free = minf(free, clampf(target.distance_to(hit.position) - 0.45, 1.2, dist))
 		# 距离做平滑：撞墙立刻拉近（防穿模），离开时缓慢推回，避免沿山壁走时上下抖
 		if free < _cam_dist:
 			_cam_dist = free
 		else:
 			_cam_dist = lerpf(_cam_dist, free, clampf(delta * 5.0, 0.0, 1.0))
 		var pos := target + b * Vector3(0.0, 0.0, _cam_dist)
-		if terrain != null and free >= dist - 0.01:
+		# 地形高度钳制**始终**生效：否则被遮挡时（free<dist）相机会钻到地下，出现"仰视山体"的画面
+		if terrain != null:
 			var gh: float = terrain.height_xyz(pos.x, pos.z) + 0.35
 			if pos.y < gh:
 				pos = Vector3(pos.x, gh, pos.z)
