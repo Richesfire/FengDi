@@ -49,6 +49,96 @@
           "max": 90.0,
           "desc": "纬度"
         },
+        "level": {
+          "type": "enum",
+          "values": [
+            "都",
+            "县",
+            "点",
+            "邑"
+          ],
+          "desc": "层级"
+        },
+        "parent": {
+          "type": "string",
+          "desc": "上级（郡/行省）"
+        },
+        "language": {
+          "type": "enum",
+          "values": [
+            "中原",
+            "楚",
+            "草原",
+            "西域",
+            "地中海",
+            "印度"
+          ],
+          "desc": "语族"
+        },
+        "kind": {
+          "type": "enum",
+          "values": [
+            "都",
+            "城",
+            "县治",
+            "港",
+            "关",
+            "渡",
+            "圣所",
+            "陵",
+            "遗迹",
+            "游牧营地",
+            "邑"
+          ],
+          "desc": "类型（细分；工作表名可代替此列）"
+        },
+        "answer": {
+          "type": "enum",
+          "values": [
+            "王",
+            "钉",
+            "问",
+            "穿",
+            "苦",
+            "贩",
+            "守旧",
+            "逃",
+            "巫",
+            "藏",
+            "献",
+            "走",
+            "法",
+            "无",
+            "远",
+            "—"
+          ],
+          "desc": "答法"
+        },
+        "zone": {
+          "type": "enum",
+          "values": [
+            "核心",
+            "走廊",
+            "真空"
+          ],
+          "desc": "区域类型"
+        },
+        "region": {
+          "type": "string",
+          "desc": "区域（关中/中原/恒河…）"
+        },
+        "density": {
+          "type": "string",
+          "desc": "密度档（1:1 / 1:2 / 1:10）"
+        },
+        "role": {
+          "type": "string",
+          "desc": "玩法角色"
+        },
+        "name_orig": {
+          "type": "string",
+          "desc": "外文名（地图上画在中文名下面一行小字）"
+        },
         "icon": {
           "type": "string",
           "desc": "图标 PNG 名"
@@ -83,7 +173,9 @@
           "field": "faction",
           "message": "都城必须属于某个势力"
         }
-      ]
+      ],
+      "sheets": "all",
+      "kind_column": "kind"
     }
   }
 }
