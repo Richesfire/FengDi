@@ -6,6 +6,9 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disabl
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float wind_strength = 1.0;
 uniform float wind_speed = 1.6;
+// 图集子区：一张草卡片只取图集里的一格（默认整张）
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+uniform vec2 uv_offset = vec2(0.0, 0.0);
 
 varying float v_wind;
 
@@ -20,7 +23,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(albedo_tex, UV);
+	vec4 c = texture(albedo_tex, uv_offset + UV * uv_scale);
 	// 根部压暗，和地面自然衔接（不然像贴在土上的纸片）
 	float root = mix(0.55, 1.0, smoothstep(0.0, 0.42, UV.y));
 	ALBEDO = c.rgb * tint * root;
