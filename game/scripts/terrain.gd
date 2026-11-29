@@ -351,6 +351,9 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var t0 := Time.get_ticks_msec()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 顶点色格式必须在**第一次 add_vertex 之前**定下来：海面那段不设色，
+	# 之后河面 _water_quad 再 set_color 会报 "ARRAY_FORMAT_COLOR"（几千行刷屏）
+	st.set_color(Color(0.0, 0.0, 0.0, 1.0))
 	var tri := 0
 	# —— 海面：三角面按 y=0 精确裁剪（只留水下部分），海岸线才不会被裁成锯齿 ——
 	for i in range(0, idx.size(), 3):
@@ -616,7 +619,15 @@ func _make_atlas() -> ImageTexture:
 				buf[i] = int(clampf(base.r * fold, 0.0, 1.0) * 255.0)
 				buf[i + 1] = int(clampf(base.g * fold, 0.0, 1.0) * 255.0)
 				buf[i + 2] = int(clampf(base.b * fold, 0.0, 1.0) * 255.0)
-	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGB8, buf)
+	# 显卡不支持 RGB8 采样，补 alpha 用 RGBA8（顺带消掉 "RGB8 not supported" 警告）
+	var rgba := PackedByteArray()
+	rgba.resize(size * size * 4)
+	for i in size * size:
+		rgba[i * 4] = buf[i * 3]
+		rgba[i * 4 + 1] = buf[i * 3 + 1]
+		rgba[i * 4 + 2] = buf[i * 3 + 2]
+		rgba[i * 4 + 3] = 255
+	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, rgba)
 	img.generate_mipmaps()
 	_atlas_tex = ImageTexture.create_from_image(img)
 	print("[地形] 地表纹理图集 %dx%d（%d 张 256px）" % [size, size, ATLAS_COLS.size()])
@@ -653,26 +664,6 @@ func _kind_table() -> ImageTexture:
 		buf[p * 4 + 3] = t3 * 17
 	return ImageTexture.create_from_image(
 			Image.create_from_data(128, 1, false, Image.FORMAT_RGBA8, buf))
-
-
-static var _world_color_cache: ImageTexture
-
-## 世界配色图（8192×4096 → 4096×2048，RGB8，带 mipmap）。只加载一次。
-func _world_color_tex() -> ImageTexture:
-	if _world_color_cache != null:
-		return _world_color_cache
-	var path := "res://data/generated/map_color.bin"
-	if not FileAccess.file_exists(path):
-		return null
-	var bytes := FileAccess.get_file_as_bytes(path)
-	if bytes.size() != 8192 * 4096 * 3:
-		push_warning("map_color.bin 尺寸不对：%d" % bytes.size())
-		return null
-	var img := Image.create_from_data(8192, 4096, false, Image.FORMAT_RGB8, bytes)
-	img.resize(4096, 2048, Image.INTERPOLATE_BILINEAR)
-	img.generate_mipmaps()
-	_world_color_cache = ImageTexture.create_from_image(img)
-	return _world_color_cache
 
 
 func _mat() -> ShaderMaterial:
