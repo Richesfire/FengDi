@@ -747,6 +747,29 @@ const TREE_SPECIES := {
 	"willow": 4, "poplar": 5, "locust": 6, "walnut": 7,
 }
 
+## 读 assets/trees 下指定前缀（shrub_ / rock_）的 glb，返回网格数组
+func _load_prop_meshes(prefix: String) -> Array:
+	var out: Array = []
+	var dir := DirAccess.open("res://assets/trees")
+	if dir == null:
+		return out
+	var files: Array = []
+	for f in dir.get_files():
+		if (f.ends_with(".glb") or f.ends_with(".gltf")) and f.begins_with(prefix) and not f.contains("_lod"):
+			files.append(f)
+	files.sort()
+	for f in files:
+		var ps: PackedScene = load("res://assets/trees/" + f)
+		if ps == null:
+			continue
+		var mi := _find_mesh_node(ps.instantiate())
+		if mi != null and mi.mesh != null:
+			out.append(mi.mesh)
+	if not out.is_empty():
+		print("[植被] %s 资产 %d 个" % [prefix, out.size()])
+	return out
+
+
 ## 读 assets/trees 下的 glb：按 `<物种>_<变体>` 分组，收集 <base>.glb / _lod1 / _lod2
 func _load_tree_assets() -> Array:
 	var out: Array = []
@@ -1307,22 +1330,34 @@ func _build_props(progress: Callable = Callable()) -> void:
 	if progress.is_valid():
 		progress.call(0.95)
 
-	# 灌木：3 种（松软矮丛 / 紧密球丛 / 带刺灌丛）
-	var shrub_specs: Array = [
-		{"mesh": _make_shrub(0), "tint": Color(0.22, 0.32, 0.15)},
-		{"mesh": _make_shrub(1), "tint": Color(0.26, 0.34, 0.18)},
-		{"mesh": _make_shrub(2), "tint": Color(0.30, 0.31, 0.18)},
-	]
+	# 灌木：优先用甘的 glb（shrub_*），没有就退回程序生成
+	var shrub_glb := _load_prop_meshes("shrub_")
+	var shrub_specs: Array = []
+	if not shrub_glb.is_empty():
+		for i in mini(3, shrub_glb.size()):
+			shrub_specs.append({"mesh": shrub_glb[i], "tint": Color(1, 1, 1)})
+	else:
+		shrub_specs = [
+			{"mesh": _make_shrub(0), "tint": Color(0.22, 0.32, 0.15)},
+			{"mesh": _make_shrub(1), "tint": Color(0.26, 0.34, 0.18)},
+			{"mesh": _make_shrub(2), "tint": Color(0.30, 0.31, 0.18)},
+		]
 	_veg.add_child(await _scatter_multi(shrub_specs, SHRUB_BY_LF, 2600, 600.0, 7002,
-			0.7, 1.6, "shrub"))
-	# 岩石：3 种（圆漂砾 / 棱角碎石 / 碎石堆）
-	var rock_specs: Array = [
-		{"mesh": _make_rock(0), "tint": Color(0.42, 0.41, 0.38)},
-		{"mesh": _make_rock(1), "tint": Color(0.46, 0.44, 0.40)},
-		{"mesh": _make_rock(2), "tint": Color(0.38, 0.37, 0.35)},
-	]
+			0.7, 1.6, "shrub", _tree_mat()))
+	# 岩石：优先用甘的 glb（rock_*）
+	var rock_glb := _load_prop_meshes("rock_")
+	var rock_specs: Array = []
+	if not rock_glb.is_empty():
+		for i in mini(3, rock_glb.size()):
+			rock_specs.append({"mesh": rock_glb[i], "tint": Color(1, 1, 1)})
+	else:
+		rock_specs = [
+			{"mesh": _make_rock(0), "tint": Color(0.42, 0.41, 0.38)},
+			{"mesh": _make_rock(1), "tint": Color(0.46, 0.44, 0.40)},
+			{"mesh": _make_rock(2), "tint": Color(0.38, 0.37, 0.35)},
+		]
 	_veg.add_child(await _scatter_multi(rock_specs, ROCK_BY_LF, 1400, 1200.0, 7003,
-			0.35, 1.1, "rock"))
+			0.35, 1.1, "rock", _tree_mat()))
 	if progress.is_valid():
 		progress.call(0.97)
 
@@ -1351,6 +1386,26 @@ func _build_props(progress: Callable = Callable()) -> void:
 
 ## 树用图集：左半树皮、右半叶片（RGBA）
 static var _tree_tex: ImageTexture
+
+
+static var _tree_mat_cache: StandardMaterial3D
+
+## 树/灌木/岩石共用材质：共享图集 + alpha 裁剪 + 整体提亮
+func _tree_mat() -> StandardMaterial3D:
+	if _tree_mat_cache != null:
+		return _tree_mat_cache
+	var m := StandardMaterial3D.new()
+	var tex := _tree_albedo()
+	if tex != null:
+		m.albedo_texture = tex
+	m.albedo_color = Color(1.45, 1.45, 1.35)   # 甘的模型偏暗，整体提亮
+	m.vertex_color_use_as_albedo = false       # 不用顶点色：树冠内部暗部会把整棵压黑
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.28
+	m.roughness = 0.92
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tree_mat_cache = m
+	return m
 
 
 ## 树的反照率贴图：甘的共享图集优先，没有就退回程序生成的
@@ -1762,7 +1817,7 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 			continue
 		var asset: Dictionary = pool[rng.randi() % pool.size()]
 		# LOD：近处 LOD0，中距 LOD1，远处 LOD2
-		var lod_lvl := 0 if rad < 120.0 else (1 if rad < 700.0 else 2)
+		var lod_lvl := 0 if rad < 400.0 else (1 if rad < 1400.0 else 2)
 		var key := "%s_lod%d" % [str(asset["base"]), lod_lvl]
 		var b: Dictionary = buckets.get(key, {})
 		if b.is_empty():
@@ -1823,7 +1878,8 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if mesh_b != null:
 			var an := MultiMeshInstance3D.new()
 			an.multimesh = _mm_fill(mesh_b, trs, b["cols"])
-			# 用 glb 自带材质（顶点色/贴图都对）；覆盖成 tree.gdshader 会偏暗
+			# 共享图集 + StandardMaterial：不吃顶点色暗部，亮度可整体调
+			an.material_override = _tree_mat()
 			_veg.add_child(an)
 		else:
 			var parts := _make_tree_parts(ki, v)
