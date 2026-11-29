@@ -21,8 +21,13 @@ const MAP_HI_H := 2048
 
 ## 时间：1 现实秒 = 1 游戏分钟（一天 24 现实分钟）
 const TIME_SCALE := 1.0
-## 行军速度（公里/天），快速旅行按它折算耗时
-const MARCH_KM_PER_DAY := 45.0
+## 行军速度表（公里/天）：依据 文工作区\机制\00_时间与世界时钟_V0.2.md §3
+## 快速旅行按它折算耗时；带不带部队/辎重是真实选择，不只是数字
+const MARCH_KM_SOLO := 70.0        # 单人快马轻装
+const MARCH_KM_SOLO_PLAIN := 50.0  # 单人常速（还没接：单人默认取快马轻装）
+const MARCH_KM_MOUNTED := 40.0     # 骑马 + 少量随从（还没接）
+const MARCH_KM_PARTY := 30.0       # 带部队步行
+const MARCH_KM_CART := 22.0        # 带辎重车
 ## 玩家离网格中心超过这个距离就重建（碰撞跟着玩家走）
 const RECENTER_R := 4000.0
 ## TAB 轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
@@ -52,9 +57,14 @@ var toast_timer: Timer
 var clock_min := CLOCK_START            # 游戏内分钟（连续）
 var _clock_acc := 0.0
 var _sun: DirectionalLight3D
+var _sky_mat: ProceduralSkyMaterial = null
+var _star_dome: MeshInstance3D = null
+var _star_mat: ShaderMaterial = null
+var _env: Environment = null
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
+var _debug_soul := false
 var _debug_shot := ""
 var _debug_shot_delay := 3.0
 var _debug_shots: Array = []
@@ -168,6 +178,10 @@ var _flags := {}                    # 上面参数的集合，避免逐帧 OS.ge
 
 func _ready() -> void:
 	_parse_args()
+	if _flags.has("--speedcheck"):
+		print("[速度] 本次取 %.0f km/日（单人 70 / 部队 30 / 车 22）" % _march_km_per_day())
+		get_tree().quit()
+		return
 	MapDetail.dbg_state = _flags.has("--dbgstate")
 	MapDetail.dbg_bakelog = _flags.has("--bakelog")
 	MapDetail.cache_on = not _flags.has("--nocache")
@@ -246,6 +260,18 @@ func _ready() -> void:
 	_bug_unused()
 
 
+## 当前行军速度（公里/天）。
+## 部队/辎重系统还没做（docs\交接\交接_地图系统.md §7），先用调试开关驱动：
+##   --party 带部队 30、--cart 带辎重车 22、都不给 = 单人快马 70。
+## 等招兵/粮草做出来，把这里换成读队伍状态即可，别改速度表本身。
+func _march_km_per_day() -> float:
+	if _flags.has("--cart"):
+		return MARCH_KM_CART
+	if _flags.has("--party"):
+		return MARCH_KM_PARTY
+	return MARCH_KM_SOLO
+
+
 ## 调试参数：--at lon,lat   --fresh   --shot 路径.png
 func _parse_args() -> void:
 	_argv = OS.get_cmdline_user_args()
@@ -264,6 +290,8 @@ func _parse_args() -> void:
 				_debug_up = float(p[2])
 		elif a == "--fresh":
 			_debug_fresh = true
+		elif a == "--soul":
+			_debug_soul = true
 		elif a.begins_with("--shot="):
 			_debug_shot = a.substr(7)
 		elif a.begins_with("--shotdelay="):
@@ -741,6 +769,7 @@ func _start_game() -> void:
 	await get_tree().process_frame
 
 	terrain = load("res://scripts/terrain.gd").new()
+	TG.preload_river_levels()   # 预加载河道水位（必须在地形构建前）
 	add_child(terrain)
 
 	var sv := {} if _debug_fresh else _load_game()
@@ -766,6 +795,7 @@ func _start_game() -> void:
 	_boot_set(0.88)
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
+	print("[启动] 植被就绪，自开局 %d ms" % (Time.get_ticks_msec() - t0))
 	_boot_set(0.98)
 	await get_tree().process_frame
 
@@ -809,6 +839,15 @@ func _start_game() -> void:
 		var f := TG.cities()
 		if f.size() > 0:
 			_open_city_panel(f[0])
+	for fl in _flags:
+		if str(fl).begins_with("--settlepanel="):
+			var want := str(fl).substr("--settlepanel=".length())
+			_load_settlements()
+			for rr in _settle_rows:
+				if str(rr.get("name", "")) == want:
+					_open_settle_panel(rr)
+					print("[调试] 打开聚落面板:", want)
+					break
 	if _flags.has("--pickcenter"):
 		# 调试：打印"屏幕中心点到了什么"，用来校验 _poi_pick 的优先级和半径
 		_pick_probe()
@@ -832,6 +871,11 @@ func _start_game() -> void:
 		_th()._selftest()
 	if sv.has("soul"):
 		player.soul = bool(sv["soul"])
+	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
+	if _debug_soul and player != null:
+		player.soul = true
+		if _debug_up > 0.0:
+			player.global_position.y = _debug_up
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
@@ -1053,7 +1097,7 @@ func _map_input(e: InputEvent) -> void:
 					if not hit.is_empty():
 						_poi_open(hit)
 						return
-					_close_city_panel()
+					# 点到空白：保持当前面板不动（初始的咸阳是刻意留的）
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			pin_drag = mb.pressed
 			if mb.pressed:
@@ -1076,13 +1120,17 @@ func _map_input(e: InputEvent) -> void:
 		if not dragging and not pin_drag:
 			var hit := _poi_pick(mm.position)
 			var hv: Dictionary = {}
+			var hid := ""
 			if not hit.is_empty():
 				hv = {"kind": hit["kind"], "ll": hit["ll"]}
-			var same: bool = hv.is_empty() == _hover.is_empty()
+				if String(hit["kind"]) == "settle":
+					hid = str((hit["data"] as Dictionary).get("id", ""))
+			var same: bool = hv.is_empty() == _hover.is_empty() and hid == _hover_id
 			if same and not hv.is_empty():
 				same = (hv["ll"] as Vector2).is_equal_approx(_hover["ll"])
 			if not same:
 				_hover = hv
+				_hover_id = hid
 				map_root.queue_redraw()
 		if dragging:
 			var sc := _map_scale()
@@ -1131,8 +1179,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_traveling = true
 	_close_map()
 	var dist_km := TG.distance_m(terrain.center_lon, terrain.center_lat, dest.x, dest.y) / 1000.0
-	var days := maxf(dist_km / MARCH_KM_PER_DAY, 0.5)
-	_show_boot("正在前往……行程 %d 公里，约 %s 日" % [int(round(dist_km)), _cn(int(round(days)))])
+	var days := maxf(dist_km / _march_km_per_day(), 0.5)
+	_show_boot("正在前往……行程 %d 公里（%d 公里/日），约 %s 日"
+			% [int(round(dist_km)), int(_march_km_per_day()), _cn(int(round(days)))])
 	_boot_set(0.02)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1289,6 +1338,7 @@ func _draw_brocade(sr: Rect2, pad_x: float, pad_y: float) -> void:
 
 ## 聚落层：城市画平面简图，村庄随缩放渐显
 func _draw_settlements(sr: Rect2) -> void:
+	return    # 大城图标已废弃：统一由 _draw_settle_layer 画（用户 2026-11-27：这些图案不要了）
 	if terrain == null:
 		return
 	# 城市：平面简图（城墙 + 十字街 + 街区）
@@ -1304,12 +1354,12 @@ func _draw_settlements(sr: Rect2) -> void:
 		var half := Vector2(sz, sz) * 0.5
 		var r := Rect2(p - half, Vector2(sz, sz))
 		# 优先用 map_icons/ 里的 PNG（可热替换）；没有就画剪影
-		var kind := "capital" if String(ct.get("name", "")) == "咸阳" else "city"
+		var kind := "capital" if str(ct.get("name", "")) == "咸阳" else "city"
 		var ico := _settle_icon(kind)
 		if ico != null:
 			var s2: float = sz * 2.0
 			map_root.draw_texture_rect(ico, Rect2(p - Vector2(s2, s2) * 0.5, Vector2(s2, s2)), false)
-			if not _hover.is_empty() and String(_hover.get("kind", "")) == "city" \
+			if not _hover.is_empty() and str(_hover.get("kind", "")) == "city" \
 					and (_hover["ll"] as Vector2).is_equal_approx(Vector2(float(ct["lon"]), float(ct["lat"]))):
 				map_root.draw_arc(p, sz * 1.3, 0.0, TAU, 24, Color(0.98, 0.84, 0.44, 0.95), 2.0)
 			continue
@@ -1336,7 +1386,7 @@ func _draw_settlements(sr: Rect2) -> void:
 			Vector2(flag_x, p.y - sz * 0.38),
 			Vector2(flag_x + sz * 0.22, p.y - sz * 0.32),
 			Vector2(flag_x, p.y - sz * 0.26)]), Color(0.55, 0.16, 0.12))
-		if not _hover.is_empty() and String(_hover.get("kind", "")) == "city" \
+		if not _hover.is_empty() and str(_hover.get("kind", "")) == "city" \
 				and (_hover["ll"] as Vector2).is_equal_approx(Vector2(float(ct["lon"]), float(ct["lat"]))):
 			map_root.draw_arc(p, sz * 0.85, 0.0, TAU, 24, Color(0.98, 0.84, 0.44, 0.95), 2.0)
 		# 城门（够大才画；不写"南/东/北/西"，地图上不落文字）
@@ -1526,6 +1576,25 @@ func _draw_counties(cr: Rect2) -> void:
 
 ## 面板贴在地图内容区左上角（用户要求：窗口只出现在地图里）。
 ## 内容区被拖出屏幕时退到屏幕左上角留 8 px，免得点完看不到面板。
+## 调试：对比 _proj() 与 _vec_* 两套投影的差异（--projdbg）
+func _proj_debug(cr: Rect2) -> void:
+	if not _flags.has("--projdbg"):
+		return
+	var pr := _proj()
+	var ppd: float = pr[0]
+	var ppy: float = pr[1]
+	var vs := get_viewport().get_visible_rect().size
+	# _proj 认为(0,0)经纬度对应的屏幕坐标
+	var proj_x0: float = vs.x * 0.5 - float(pr[2]) * ppd
+	var proj_y0: float = vs.y * 0.5 + float(pr[3]) * ppy
+	# _vec 认为(0,0)对应的屏幕坐标
+	var vec_x0: float = _vec_org.x + 180.0 * _vec_ppd
+	var vec_y0: float = _vec_org.y + LAT_LIMIT * _vec_ppy
+	print("[投影] zoom=%.1f  ppd: proj=%.4f vec=%.4f (差 %.4f)  ppy: proj=%.4f vec=%.4f (差 %.4f)  原点差: (%.2f, %.2f) px  内容区=%s"
+			% [map_zoom, ppd, _vec_ppd, ppd - _vec_ppd, ppy, _vec_ppy, ppy - _vec_ppy,
+				proj_x0 - vec_x0, proj_y0 - vec_y0, str(cr)])
+
+
 func _place_map_panel(cr: Rect2, vs: Vector2) -> void:
 	if city_panel == null or not city_panel.visible:
 		return
@@ -1654,36 +1723,53 @@ func _draw_hydro_layer() -> void:
 	if fade <= 0.01:
 		return
 	var vs := get_viewport().get_visible_rect().size
-	var pr := _proj()
-	var ppd: float = pr[0]
-	var ppy: float = pr[1]
+	# 用内容区的等比例投影（_proj 的 y 多了 1.0586 的纬度拉伸，会把河纵向拉偏）
+	var ppd: float = _vec_ppd
+	var ppy: float = _vec_ppy
+	var cx: float = (vs.x * 0.5 - _vec_org.x) / ppd - 180.0
+	var cy: float = LAT_LIMIT - (vs.y * 0.5 - _vec_org.y) / ppy
 	var tf := Transform2D(Vector2(ppd, 0.0), Vector2(0.0, -ppy),
-			Vector2(vs.x * 0.5 - float(pr[2]) * ppd - map_hydro.position.x,
-					vs.y * 0.5 + float(pr[3]) * ppy - map_hydro.position.y))
+			Vector2(vs.x * 0.5 - cx * ppd - map_hydro.position.x,
+					vs.y * 0.5 + cy * ppy - map_hydro.position.y))
 	map_hydro.draw_set_transform_matrix(tf)
-	var lon0: float = float(pr[2]) - (vs.x * 0.5 + 40.0) / ppd
-	var lon1: float = float(pr[2]) + (vs.x * 0.5 + 40.0) / ppd
-	var lat0: float = float(pr[3]) - (vs.y * 0.5 + 40.0) / ppy
-	var lat1: float = float(pr[3]) + (vs.y * 0.5 + 40.0) / ppy
+	var lon0: float = cx - (vs.x * 0.5 + 40.0) / ppd
+	var lon1: float = cx + (vs.x * 0.5 + 40.0) / ppd
+	var lat0: float = cy - (vs.y * 0.5 + 40.0) / ppy
+	var lat1: float = cy + (vs.y * 0.5 + 40.0) / ppy
 	for r in _riv_list:
 		var bb: Rect2 = r["bb"]
 		if bb.end.x < lon0 or bb.position.x > lon1 or bb.end.y < lat0 or bb.position.y > lat1:
 			continue
 		var major: bool = int(r["r"]) <= 3
 		# 低倍只画主河道，支流太密会糊成一片（也省 CPU）
-		if not major and map_zoom < 40.0:
-			continue
 		# 笔触化：宽而淡的墨晕 + 细而实的笔心，线宽随缩放略微加粗
 		var pts: PackedVector2Array = r["p"]
 		# 宽度按等级分级：等级数字越小河越大（黄河/长江 r=1~3，支流到 7）
+		# 按真实宽度画：等级 -> 米 -> 度；缩小后自然变细，不再放大成一堆粗线
 		var lvl := int(r["r"])
-		var wscale := clampf((7.0 - float(lvl)) / 6.0, 0.30, 1.60)
-		var core_w: float = (0.9 + 1.7 * wscale) + clampf(map_zoom * 0.012, 0.0, 1.6)
+		# 与 3D 世界完全相同的河宽公式
+		var real_m: float = clampf(110.0 * pow(1.7, 6.0 - float(lvl)), 60.0, 1200.0)
+		# 真实宽度换算成像素：宽度(度) × 每度像素数；再保证至少 1 像素可见
+		var core_w: float = maxf((real_m / 111000.0) * ppd, 1.0)
+		core_w = minf(core_w, 14.0)
 		var col := Color(0.24, 0.31, 0.37, (0.55 if major else 0.38) * fade)
 		var halo := Color(0.24, 0.31, 0.37, (0.16 if major else 0.11) * fade)
 		var col2 := col
 		var halo2 := halo
 		# Chaikin 平滑一次再画：原始折线点距大，直接画会有硬折角
+		# 低倍（每度像素少）时抽稀：细节点在屏幕上重合，画了也看不见
+		var decim := 1
+		if ppd < 8.0:
+			decim = 4
+		elif ppd < 20.0:
+			decim = 2
+		if decim > 1 and pts.size() > 24:
+			var thin := PackedVector2Array()
+			for qd in range(0, pts.size(), decim):
+				thin.append(pts[qd])
+			thin.append(pts[pts.size() - 1])
+			pts = thin
+
 		var smooth := PackedVector2Array()
 		for i2 in range(pts.size() - 1):
 			var a2 := pts[i2]
@@ -1695,7 +1781,7 @@ func _draw_hydro_layer() -> void:
 		smooth.append(pts[pts.size() - 1])
 		var solid := smooth
 		var tail := PackedVector2Array()
-		var ncut := mini(5, smooth.size() / 3)
+		var ncut := 0    # 不做末端渐隐（用户要求去掉）
 		if ncut >= 2:
 			solid = smooth.slice(0, smooth.size() - ncut)
 			tail = smooth.slice(smooth.size() - ncut - 1)
@@ -1711,6 +1797,7 @@ func _draw_hydro_layer() -> void:
 	# 湖泊/沼泽：填水色（不描边），史记里的云梦泽这类靠这份数据表现
 	var lake_col := Color(0.44, 0.52, 0.54, 0.85 * fade)   # 与海水浅色统一
 	for l in _lake_list:
+		continue    # 水面统一由 DEM 表示，hydro 湖不再叠加绘制（否则会与地形错位）
 		var bb2: Rect2 = l["bb"]
 		if bb2.end.x < lon0 or bb2.position.x > lon1 or bb2.end.y < lat0 or bb2.position.y > lat1:
 			continue
@@ -1720,11 +1807,45 @@ func _draw_hydro_layer() -> void:
 	map_hydro.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
+## 读离线河流数据 rivers.bin（RVBN 格式，见 tools/map/prepare_rivers.py）
+func _load_rivers_bin() -> bool:
+	var path := "res://data/generated/rivers.bin"
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	if f.get_buffer(4).get_string_from_ascii() != "RVBN":
+		f.close()
+		return false
+	var _ver := f.get_32()
+	var count := f.get_32()
+	_riv_list.clear()
+	for _i in count:
+		var n := f.get_32()
+		var mn := Vector2(f.get_float(), f.get_float())
+		var mx := Vector2(f.get_float(), f.get_float())
+		var lvl_file := int(f.get_float())
+		var pts := PackedVector2Array()
+		pts.resize(n)
+		for k in n:
+			pts[k] = Vector2(f.get_float(), f.get_float())
+		# 等级来自 rivers.bin（与 3D 世界同一套）
+		var lvl: int = lvl_file if lvl_file >= 1 and lvl_file <= 7 else 5
+		_riv_list.append({"bb": Rect2(mn, mx - mn), "p": pts, "r": lvl})
+	f.close()
+	print("[水系] rivers.bin %d 条" % _riv_list.size())
+	return _riv_list.size() > 0
+
+
+
 ## 加载水系并建 0.5° 空间网格（供村庄近水判定）
 func _ensure_hydro() -> void:
 	if _hydro_loaded:
 		return
 	_hydro_loaded = true
+	# 优先读离线预处理结果（合并/延伸/加密/绕行都已在 tools/map/prepare_rivers.py 里做完），
+	# 地图和 3D 共用同一份，启动也不用再跑几百毫秒的处理。
+	if _load_rivers_bin():
+		return
 	var f := FileAccess.open("res://data/raw/hydro.json", FileAccess.READ)
 	if f == null:
 		return
@@ -2004,57 +2125,22 @@ func _poi_dedup() -> void:
 ## 用户看到的就是"点两个不同的定居点，面板都写咸阳"。
 ## cycle=true 时（左键点击）：同一个位置连点会依次切换叠在这里的候选。
 func _poi_cands(pos: Vector2) -> Array:
-	_poi_dedup()
+	_settle_layout()
 	var out: Array = []
-	# 城：图标大小随缩放变（咸阳城墙约 3.7 km 见方），命中半径跟着走
-	for c in TG.cities():
-		var lat := float(c["lat"])
-		var km_per_px: float = 40075.0 * maxf(cos(deg_to_rad(lat)), 0.05) / (_map_scale().x * 360.0)
-		var sz: float = clampf(3.7 / km_per_px, 15.0, 260.0)
-		var ll := Vector2(float(c["lon"]), lat)
-		var d := _lonlat_to_screen_off(ll, 0.0).distance_to(pos)
-		if d < maxf(sz * 0.75, 12.0):
-			out.append({"kind": "city", "ll": ll, "data": c, "d": d, "pri": 0})
-	for s in TG.sites():
-		var kd := String(s.get("kind", "要地"))
-		if kd == "邑":
-			if map_zoom < 22.0:
-				continue
-		elif map_zoom < 3.0:
+	for r in _settle_vis:
+		var t := str(r.get("type", "village"))
+		var mode := _settle_mode(r)
+		if mode <= 0:
 			continue
-		if _hid_sites.has(_ll_key(float(s["lon"]), float(s["lat"]))):
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos.get(id, Vector2(-9999, -9999))
+		if p.x < -9998.0:
 			continue
-		var ll := Vector2(float(s["lon"]), float(s["lat"]))
-		var d := _lonlat_to_screen_off(ll, 0.0).distance_to(pos)
-		if d < 12.0:
-			out.append({"kind": "site", "ll": ll, "data": s, "d": d, "pri": 1})
-	for w in TG.world_settlements():
-		var tier := int(w.get("tier", 1))
-		if tier >= 3 and map_zoom < 10.0:
-			continue
-		if tier == 2 and map_zoom < 3.0:
-			continue
-		var ll: Vector2 = w["ll"]
-		var d := _lonlat_to_screen_off(ll, 0.0).distance_to(pos)
-		var rad := 10.0 if tier <= 1 else (8.0 if tier == 2 else 6.0)
-		if d < rad:
-			out.append({"kind": "world", "ll": ll, "data": w, "d": d, "pri": 1})
-	if map_zoom >= 10.0:
-		# 汉县 1134 处：先按经纬度粗筛（全算屏幕坐标太浪费）
-		var ll0 := _screen_to_lonlat(pos)
-		var sc := _map_scale()
-		var rl := 12.0 / maxf(sc.x, 0.0001)
-		var rb := 12.0 / maxf(sc.y, 0.0001)
-		for it in TG.counties():
-			var ll: Vector2 = it["ll"]
-			if absf(ll.x - ll0.x) > rl or absf(ll.y - ll0.y) > rb:
-				continue
-			if _hid_counties.has(_ll_key(ll.x, ll.y)):
-				continue
-			var d := _lonlat_to_screen_off(ll, 0.0).distance_to(pos)
-			if d < 9.0:
-				out.append({"kind": "county", "ll": ll, "data": it, "d": d, "pri": 2})
-	# 近的优先；同距离（<1.5 px）按类别排
+		var d := p.distance_to(pos)
+		var rad: float = maxf(_settle_size(t) * 1.6, 9.0)
+		if d <= rad:
+			out.append({"kind": "settle", "ll": Vector2(float(r.get("lon", 0.0)), float(r.get("lat", 0.0))),
+					"data": r, "d": d, "pri": 0 if _settle_size(t) >= 8.5 else 1})
 	out.sort_custom(func(a, b):
 		if absf(float(a["d"]) - float(b["d"])) > 1.5:
 			return float(a["d"]) < float(b["d"])
@@ -2088,6 +2174,8 @@ func _poi_pick(pos: Vector2, cycle: bool = false) -> Dictionary:
 ## 点开命中的那个点位（三种面板的差别只在标题/副标题）
 func _poi_open(hit: Dictionary) -> void:
 	match String(hit.get("kind", "")):
+		"settle":
+			_open_settle_panel(hit["data"])
 		"city":
 			_open_city_panel(hit["data"])
 		"site":
@@ -2673,14 +2761,21 @@ func _open_county_panel(hit: Dictionary) -> void:
 
 
 ## 用配置表填充详情页（图 / 简介 / 副标题）。找不到就保持原样。
+## 按名字填面板（旧入口，重名时只会取到最后一条 —— 尽量别用）
 func _settle_fill_panel(nm: String) -> void:
 	_load_settlements()
-	var row: Dictionary = _settle_by_name.get(nm, {})
+	_settle_fill_panel_row(_settle_by_name.get(nm, {}))
+
+
+## 按**行**填面板：重名（当前 125 组）时不会取错
+func _settle_fill_panel_row(row: Dictionary) -> void:
+	_load_settlements()
 	if row.is_empty():
 		return
 	var img_name := str(row.get("image", "")).strip_edges()
 	if img_name == "" or img_name == "<null>":
-		img_name = "default"
+		# 表里没填就按 kind 选图 —— 视觉表现由代码决定，不用逐行改配置表
+		img_name = _kind_pic(str(row.get("kind", "")))
 	if img_name.ends_with(".png"):
 		img_name = img_name.substr(0, img_name.length() - 4)
 	var pic := city_panel.get_node("Pic") as TextureRect
@@ -2688,18 +2783,48 @@ func _settle_fill_panel(nm: String) -> void:
 		var tex := _settle_icon(img_name)
 		pic.texture = tex
 		pic.visible = tex != null
+	var parts: Array = []
+	var par := str(row.get("parent", ""))
+	var reg := str(row.get("region", ""))
+	var lv := str(row.get("level", ""))
+	var role := str(row.get("role", ""))
+	if lv != "" and lv != "<null>":
+		parts.append("层级 " + lv)
+	if par != "" and par != "<null>":
+		parts.append("上级 " + par)
+	if reg != "" and reg != "<null>":
+		parts.append("区域 " + reg)
+	if role != "" and role != "<null>":
+		parts.append(role)
+	var meta_line := " · ".join(parts)
 	var desc := city_panel.get_node("Desc") as Label
 	if desc != null:
 		var note := str(row.get("note", ""))
-		desc.text = "" if note == "<null>" else note
+		if note == "<null>":
+			note = ""
+		desc.text = note
 	var sub := city_panel.get_node("Sub") as Label
 	if sub != null:
+		# 外文名放最前（中文名下面一行小字的效果），再接 势力 · 类型 · 答法
 		var fac := str(row.get("faction", ""))
-		if fac == "<null>":
-			fac = ""
-		var tmap := {"capital": "都城", "city": "城", "town": "镇", "fort": "关", "village": "邑"}
-		var tname: String = tmap.get(String(row.get("type", "")), String(row.get("type", "")))
-		sub.text = "%s · %s" % [fac, tname] if fac != "" else tname
+		var kd := str(row.get("kind", ""))
+		var ans := str(row.get("answer", ""))
+		var orig := str(row.get("name_orig", ""))
+		var bits: Array = []
+		if orig != "" and orig != "<null>":
+			bits.append(orig)
+		if fac != "" and fac != "<null>":
+			bits.append(fac)
+		var kd_show := _kind_label(row)
+		if kd_show != "" and kd_show != "<null>":
+			bits.append(kd_show)
+		if ans != "" and ans != "<null>" and ans != "—":
+			bits.append("答法「%s」" % ans)
+		if par != "" and par != "<null>":
+			bits.append(par)
+		if reg != "" and reg != "<null>":
+			bits.append(reg)
+		sub.text = " · ".join(bits)
 
 
 ## 街道 = 城中心；府衙 = 城北偏内
@@ -2828,8 +2953,10 @@ func _draw_map() -> void:
 	_draw_world_cities(content_rect)
 	_draw_counties(content_rect)
 	_draw_settlements(content_rect)
+	_draw_west_density(content_rect)
 	_draw_settle_layer(content_rect)
 	_draw_sites(content_rect)
+	_proj_debug(content_rect)
 	_place_map_panel(content_rect, vs)
 	if map_hydro != null:
 		map_hydro.queue_redraw()
@@ -2926,7 +3053,14 @@ func _setup_world() -> void:
 	psm.ground_bottom_color = Color(0.24, 0.22, 0.18)
 	psm.ground_horizon_color = Color(0.72, 0.70, 0.62)
 	sky.sky_material = psm
+	_sky_mat = psm
+	_env = env
 	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	# 环境光兜底：天光之外再给一层冷色半球光，避免背光坡/阴影面在黄昏时发黑
+	env.ambient_light_sky_contribution = 0.65
+	env.ambient_light_color = Color(0.70, 0.75, 0.82)
+	env.ambient_light_energy = 1.25
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.80, 0.86)
@@ -2934,6 +3068,22 @@ func _setup_world() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	we.environment = env
 	add_child(we)
+
+	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
+	_star_dome = MeshInstance3D.new()
+	var dome := SphereMesh.new()
+	dome.radius = 9000.0
+	dome.height = 18000.0
+	dome.radial_segments = 32
+	dome.rings = 16
+	_star_dome.mesh = dome
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/star_sky.gdshader")
+	_star_mat = sm
+	_star_dome.material_override = sm
+	_star_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_star_dome.extra_cull_margin = 16384.0
+	add_child(_star_dome)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42.0, -128.0, 0.0)
@@ -3244,6 +3394,9 @@ func _clock_text() -> String:
 
 
 func _process(delta: float) -> void:
+	# 星空/月亮穹顶跟着相机，保证永远在"天上"
+	if _star_dome != null and player != null and player.cam != null:
+		_star_dome.global_position = player.cam.global_position
 	if _bb_d != null:
 		_bb_d.poll()
 		if _bb_d.done() or Time.get_ticks_msec() - _bb_t0 > 120000:
@@ -3271,9 +3424,6 @@ func _process(delta: float) -> void:
 	if _debug_air > 0.0 and player != null:
 		player.velocity = Vector3.ZERO
 		player.global_position = Vector3(player.global_position.x, _debug_air_y, player.global_position.z)
-	if _debug_pitch > 0.0 and player != null:
-		player.pitch = -deg_to_rad(_debug_pitch)
-		player.soul_pitch = -deg_to_rad(_debug_pitch)
 	if state != St.GAME:
 		return
 	if compass != null and player != null:
@@ -3329,6 +3479,23 @@ func _update_sun() -> void:
 	_sun.light_energy = lerpf(0.06, 1.35, day)
 	_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.55, 0.62, 0.85), 1.0 - day)
 	_sun.shadow_enabled = day > 0.05
+	# 天空/环境光/雾跟着太阳走：白天亮、黄昏偏橙、夜里深蓝且暗
+	var lt := clampf(elev / 26.0, 0.0, 1.0)          # 0=夜 1=白天
+	var dusk := clampf(1.0 - absf(elev - 8.0) / 10.0, 0.0, 1.0)  # 日出日落附近
+	if _sky_mat != null:
+		var top := Color(0.32, 0.48, 0.72).lerp(Color(0.02, 0.03, 0.08), 1.0 - lt)
+		var hor := Color(0.78, 0.80, 0.76).lerp(Color(0.06, 0.07, 0.12), 1.0 - lt)
+		hor = hor.lerp(Color(0.62, 0.36, 0.24), dusk * 0.55)
+		_sky_mat.sky_top_color = top
+		_sky_mat.sky_horizon_color = hor
+		_sky_mat.ground_horizon_color = hor.lerp(Color(0.10, 0.09, 0.08), 0.35)
+		_sky_mat.ground_bottom_color = Color(0.24, 0.22, 0.18).lerp(Color(0.02, 0.02, 0.03), 1.0 - lt)
+	if _star_mat != null:
+		_star_mat.set_shader_parameter("night", 1.0 - lt)
+		_star_mat.set_shader_parameter("moon_glow", clampf((1.0 - lt) * 1.2, 0.0, 1.0))
+	if _env != null:
+		_env.ambient_light_energy = lerpf(0.22, 1.25, lt)
+		_env.fog_light_color = Color(0.76, 0.80, 0.86).lerp(Color(0.05, 0.07, 0.12), 1.0 - lt)
 
 
 func toast(s: String) -> void:
@@ -3974,7 +4141,7 @@ func _settle_icon(kind: String) -> Texture2D:
 	if kind.begins_with("settle_images/") or kind == "default":
 		path = "res://assets/" + (kind if kind.begins_with("settle_images/") else "settle_images/" + kind) + ".png"
 	var tex: Texture2D = null
-	if FileAccess.file_exists(path):
+	if tex == null and FileAccess.file_exists(path):
 		var img := Image.new()
 		if img.load(path) == OK:
 			tex = ImageTexture.create_from_image(img)
@@ -4011,64 +4178,500 @@ func _load_settlements() -> void:
 	_settle_by_name.clear()
 	for row in _settle_rows:
 		_settle_by_name[String(row.get("name", ""))] = row
+	# 平行数组：绘制/布局按索引跑，避免每帧 6500 次 Dictionary 查找
+	_s_lon = PackedFloat32Array(); _s_lat = PackedFloat32Array()
+	_s_type = PackedStringArray(); _s_kind = PackedStringArray(); _s_id = PackedStringArray()
+	for row in _settle_rows:
+		_s_lon.append(float(row.get("lon", 0.0)))
+		_s_lat.append(float(row.get("lat", 0.0)))
+		_s_type.append(str(row.get("type", "village")))
+		_s_kind.append(str(row.get("kind", "")))
+		_s_id.append(str(row.get("id", "")))
+	# "大邑"：Pleiades types 里带 fortified-settlement / acropolis / port 的
+	_west_major.clear()
+	var wf := FileAccess.open("res://data/raw/places_west.json", FileAccess.READ)
+	if wf != null:
+		var wjs: Variant = JSON.parse_string(wf.get_as_text())
+		wf.close()
+		if typeof(wjs) == TYPE_DICTIONARY:
+			for q in (wjs.get("places", []) as Array):
+				var types := str(q.get("types", ""))
+				if types.contains("fortified-settlement") or types.contains("acropolis") or types.contains("port"):
+					_west_major[str(q.get("name", ""))] = true
+	print("[聚落] 大邑 %d 个" % _west_major.size())
+	# 邑的密度：0.5° 网格里数邻居，>8 个算密集区（密集区分两批出现）
+	_west_dense.clear()
+	var cellcnt := {}
+	for row in _settle_rows:
+		if str(row.get("kind", "")) != "邑":
+			continue
+		var cx := int(floor(float(row.get("lon", 0.0)) * 2.0))
+		var cy := int(floor(float(row.get("lat", 0.0)) * 2.0))
+		cellcnt[Vector2i(cx, cy)] = int(cellcnt.get(Vector2i(cx, cy), 0)) + 1
+	for row in _settle_rows:
+		if str(row.get("kind", "")) != "邑":
+			continue
+		var cx := int(floor(float(row.get("lon", 0.0)) * 2.0))
+		var cy := int(floor(float(row.get("lat", 0.0)) * 2.0))
+		var n := 0
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				n += int(cellcnt.get(Vector2i(cx + dx, cy + dy), 0))
+		if n > 8:
+			_west_dense[str(row.get("id", ""))] = true
+	# 县治/邑的出现倍数：优先用 data/raw/settle_need.json（按 GeoNames 人口 + 地理分块轮转生成），
+	# 没有该文件时退回哈希分位
+	_county_need.clear()
+	var nf := FileAccess.open("res://data/raw/settle_need.json", FileAccess.READ)
+	if nf != null:
+		var njs: Variant = JSON.parse_string(nf.get_as_text())
+		nf.close()
+		if typeof(njs) == TYPE_DICTIONARY:
+			for k in (njs.get("need", {}) as Dictionary):
+				_county_need[str(k)] = float(njs["need"][k])
+	print("[聚落] 出现倍数表 %d 条" % _county_need.size())
+	_s_pos = PackedVector2Array(); _s_pos.resize(_settle_rows.size())
+	_layout_key = ""
 	print("[聚落] 配置表 %d 条" % _settle_rows.size())
 
 
+
+
+
+## kind → 详情图（settle_images/<ascii>.png）。表里 image 有值时以表为准。
+func _kind_pic(kind: String) -> String:
+	var m := {"都": "settle_images/du", "城": "settle_images/cheng", "县治": "settle_images/xianzhi",
+			"港": "settle_images/gang", "关": "settle_images/guan", "渡": "settle_images/dukou",
+			"圣所": "settle_images/shengsuo", "陵": "settle_images/ling", "遗迹": "settle_images/yiji",
+			"游牧营地": "settle_images/youmu"}
+	return str(m.get(kind, "settle_images/du"))
+
+## kind（中文）→ 图标文件名（ASCII；中文文件名在 res:// 下取不到）
+func _kind_icon(kind: String) -> String:
+	var m := {"都": "k_du", "城": "k_cheng", "县治": "k_xianzhi", "港": "k_gang", "关": "k_guan",
+			"渡": "k_dukou", "圣所": "k_shengsuo", "陵": "k_ling", "遗迹": "k_yiji", "游牧营地": "k_youmu"}
+	return str(m.get(kind, ""))
+
+
+## 势力配色：几个主要势力手调，其余按名字哈希取色（同一势力恒定）
+func _faction_color(fac: String) -> Color:
+	# 古代舆图式的克制配色：不用高饱和彩虹，按文化圈定色系，圈内只做明度差。
+	# 墨（中原）· 赭（楚地）· 靛（燕赵多山）· 土（草原/西域）· 铜（地中海）· 暗金（印度）
+	var ink := Color(0.20, 0.18, 0.16)      # 秦
+	var palette := {
+		"秦": ink,
+		"楚": Color(0.44, 0.23, 0.16), "项氏": Color(0.38, 0.20, 0.15), "沛": Color(0.42, 0.30, 0.20),
+		"齐": Color(0.24, 0.30, 0.26), "赵": Color(0.24, 0.26, 0.32), "魏": Color(0.30, 0.25, 0.18),
+		"韩": Color(0.28, 0.28, 0.20), "燕": Color(0.20, 0.24, 0.30), "骊山刑徒军": Color(0.26, 0.22, 0.18),
+		"匈奴": Color(0.36, 0.30, 0.20), "月氏": Color(0.40, 0.34, 0.22), "西域诸国": Color(0.42, 0.36, 0.24),
+		"南越": Color(0.26, 0.28, 0.22), "箕氏朝鲜": Color(0.30, 0.32, 0.26), "徐福": Color(0.22, 0.26, 0.28),
+		"昆仑守者": Color(0.30, 0.30, 0.30),
+		"罗马": Color(0.40, 0.18, 0.14), "迦太基": Color(0.34, 0.22, 0.30), "马其顿": Color(0.26, 0.28, 0.38),
+		"塞琉古": Color(0.38, 0.28, 0.34), "托勒密埃及": Color(0.42, 0.34, 0.16), "希腊城邦": Color(0.26, 0.34, 0.36),
+		"巴克特里亚": Color(0.34, 0.30, 0.26), "帕提亚": Color(0.32, 0.26, 0.24), "库施": Color(0.36, 0.26, 0.14),
+		"努米底亚": Color(0.34, 0.28, 0.20), "纳巴泰": Color(0.38, 0.30, 0.22), "凯尔特": Color(0.24, 0.30, 0.22),
+		"日耳曼": Color(0.20, 0.26, 0.20), "孔雀": Color(0.40, 0.32, 0.14), "巽伽": Color(0.36, 0.30, 0.16),
+		"玛雅": Color(0.30, 0.28, 0.24),
+	}
+	if palette.has(fac):
+		return palette[fac]
+	if fac == "" or fac == "<null>":
+		return Color(0.32, 0.28, 0.22)
+	# 表外势力：落在一个低饱和土色上，只做很小的明度扰动
+	var d := float(abs(fac.hash() % 7)) * 0.012 - 0.036
+	return Color(0.34 + d, 0.30 + d, 0.24 + d)
+
+
+
+## 显示用类型名：数据上同级（kind=县治），但西方（Pleiades 来源，id 以 pw_ 开头）
+## 显示为「邑」——"县"是中国的行政制度，套在希腊小城上怪
+func _kind_label(row: Dictionary) -> String:
+	var k := str(row.get("kind", ""))
+	if k == "县治" and str(row.get("id", "")).begins_with("pw_"):
+		return "邑"
+	return k
+
+## 显示等级 → 图标半径（像素）。借鉴原来"按真实尺寸算"的思路：随缩放变大，
+## 但用幂函数压一下，免得放大到 100× 时图标糊满屏。
+func _settle_size(t: String) -> float:
+	var base := 9.0
+	if t == "capital":
+		base = 17.0
+	elif t == "city":
+		base = 13.0
+	elif t == "fort" or t == "town":
+		base = 10.5
+	var k := clampf(pow(maxf(map_zoom, 1.0) / 30.0, 0.35), 0.6, 1.55)
+	return base * k
+
+
+## 缩放分级（三档）：远景全是小点 → 中景城用图标、其余小点 → 30× 起全部图标
+## 层级显示（0=不画 1=小点 2=图标）。缩小时只留骨架，别把所有点都摊出来：
+##   都   ：任何缩放都显示
+##   城   ：3× 起小点、8× 起图标
+##   关/港/渡/圣所/陵/遗迹/游牧营地：8× 起小点、30× 起图标
+##   县治 ：20× 起小点、30× 起图标
+##   邑   ：40× 起小点（Pleiades 5000 个，最后才出）
+
+## ---- 小点批处理：每个 draw_circle 都是一次绘制调用，1500 个点就是 1500 次；
+## 攒成 draw_multiline（每色一次）能压到个位数调用 ----
+var _dot_batch := {}
+
+func _add_dot(col: Color, p: Vector2, r: float) -> void:
+	var arr: PackedVector2Array = _dot_batch.get(col, PackedVector2Array())
+	arr.append(p + Vector2(-r, 0.0)); arr.append(p + Vector2(r, 0.0))
+	arr.append(p + Vector2(0.0, -r)); arr.append(p + Vector2(0.0, r))
+	_dot_batch[col] = arr
+
+func _flush_dots(width: float = 2.8) -> void:
+	for col in _dot_batch:
+		map_root.draw_multiline(_dot_batch[col], col, width)
+	_dot_batch.clear()
+
+func _settle_mode(r: Dictionary) -> int:
+	var t := str(r.get("type", "village"))
+	var k := str(r.get("kind", ""))
+	if t == "capital":
+		return 2    # 都城任何缩放都画图标：世界视角只有 18 个，不会卡
+	if t == "city":
+		if map_zoom >= 8.0:
+			return 2
+		return 1 if map_zoom >= 3.0 else 0
+	if k == "县治":
+		# 出现倍数按"离最近都/城多远"连续摊开（20~40×）：
+		# 核心区先出、边地后出，中间不会出现"整片一起冒出来"
+		var need := float(_county_need.get(str(r.get("id", "")), 32.0))
+		return 2 if map_zoom >= need else 0
+	# 关/港/渡/圣所/陵/遗迹/游牧营地：特殊点位，早点出现
+	if map_zoom >= 30.0:
+		return 2
+	return 1 if map_zoom >= 8.0 else 0
+
+
+func _settle_visible(r: Dictionary) -> bool:
+	return _settle_mode(r) > 0
+
+
+## 西半边的密度层（Pleiades 5317 点，只画小点、不参与点选）
+var _west_pts: Array = []
+var _west_loaded := false
+
+func _load_west() -> void:
+	if _west_loaded:
+		return
+	_west_loaded = true
+	var f := FileAccess.open("res://data/raw/places_west.json", FileAccess.READ)
+	if f == null:
+		return
+	var js: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(js) != TYPE_DICTIONARY:
+		return
+	for q in (js.get("places", []) as Array):
+		var lon := float(q.get("lon", 0.0))
+		var lat := float(q.get("lat", 0.0))
+		if lon != 0.0 or lat != 0.0:
+			_west_pts.append(Vector2(lon, lat))
+
+
+func _draw_west_density(cr: Rect2) -> void:
+	if map_zoom < 6.0:
+		return          # 远景由「都/城」骨架承担，密度层只在别人看不见时才用
+	_load_west()
+	var n := 0
+	for ll in _west_pts:
+		var p := _map_point_pub(ll.x, ll.y)
+		if cr.has_point(p):
+			_add_dot(Color(0.48, 0.42, 0.30, 0.5), p, 1.2)
+			n += 1
+		if n > 1500:
+			break
+	_flush_dots()
+
+
+## 屏幕布局：大的先占位，小的撞上了就按角度挪开 —— 保证每个都点得到
+var _settle_pos := {}
+var _settle_vis: Array = []      # 当前缩放下要画的（按尺寸降序），绘制/拾取都遍历它
+var _settle_order: Array = []    # 加载时按尺寸排一次序，避免每次重建都 sort 6535 行
+var _layout_key := ""
+var _hover_id := ""
+var _last_cr := Rect2()
+var _settle_crowded := {}      # id → 是否太挤（挤就不画剪影，改画点）
+var _s_lon := PackedFloat32Array()
+var _s_lat := PackedFloat32Array()
+var _s_type := PackedStringArray()
+var _s_kind := PackedStringArray()
+var _s_id := PackedStringArray()
+var _s_pos := PackedVector2Array()     # 与 _settle_rows 同序的屏幕坐标
+var _west_dense := {}                  # 邑 id → 是否在密集区
+var _west_major := {}                  # 邑 id → 是否"大邑"（设防聚落/卫城/港口）
+var _county_need := {}                 # 县治 id → 出现倍数（按离城距离摊开 20~40×）
+var _s_vis := PackedInt32Array()       # 当前可见的下标
+var _last_org := Vector2(1e9, 1e9)
+var _key_zoom := -1.0
+var _key_proj := ""
+var _sv_n := 0      # 上一帧的地图画布范围，用来把布局裁到视野内
+
+func _settle_layout() -> void:
+	# key 必须包含**投影参数**：位置是 _vec_org + 经纬度*_vec_ppd 算出来的，
+	# 只看 zoom/center 会在缩放那一帧沿用上一帧的投影，settle 点短暂偏移。
+	var cr := _last_cr
+	var key := "%.0f,%.0f,%.0f,%.0f|%.2f|%.2f|%.4f|%.4f|%.2f" % [
+			cr.position.x, cr.position.y, cr.size.x, cr.size.y,
+			_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
+	if key == _layout_key and not _settle_vis.is_empty():
+		return
+	_layout_key = key
+	_settle_pos.clear()
+	_settle_vis.clear()
+	if _settle_order.is_empty():
+		_settle_order = _settle_rows.duplicate()
+		_settle_order.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
+	var view := cr.grow(160.0) if cr.size.x > 1.0 else Rect2()
+	for r in _settle_order:
+		if not _settle_visible(r):
+			continue
+		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
+		if view.size.x > 1.0 and not view.has_point(p):
+			continue    # 视野外：不画也不参与拾取
+		# 位置一律用真实经纬度（不再做运行时避让：太近的点已在数据里挪开）
+		_settle_pos[str(r.get("id", ""))] = p
+		_settle_vis.append(r)
+	# 让位：小点若压到大城（都/城）的剪影上，沿轴向推开一点（城不动，城是地标）
+	var bigs: Array = []
+	for r in _settle_vis:
+		var ty := str(r.get("type", ""))
+		if ty == "capital" or ty == "city":
+			bigs.append(r)
+	for r in _settle_vis:
+		var ty := str(r.get("type", ""))
+		if ty == "capital" or ty == "city":
+			continue
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos[id]
+		for b in bigs:
+			var bid := str(b.get("id", ""))
+			var bp: Vector2 = _settle_pos[bid]
+			var need := _settle_size(str(b.get("type", ""))) * 1.45 + 8.0
+			var d := p.distance_to(bp)
+			if d < need:
+				var dir := (p - bp)
+				if dir.length() < 0.5:
+					dir = Vector2(1, 0.35).normalized()
+				p = bp + dir.normalized() * need
+		_settle_pos[id] = p
+	# 密度：只有"要画剪影"的点需要算（邑/小点本来画点，不参与）——
+	# 拖动时每帧都要重算，把几千个邑算进来会明显卡
+	_settle_crowded.clear()
+	var grid := {}
+	for r in _settle_vis:
+		if _settle_mode(r) != 2:
+			continue
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos[id]
+		var cell := Vector2i(floori(p.x / 36.0), floori(p.y / 36.0))
+		if not grid.has(cell):
+			grid[cell] = []
+		(grid[cell] as Array).append(id)
+	for r in _settle_vis:
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos[id]
+		var cell := Vector2i(floori(p.x / 36.0), floori(p.y / 36.0))
+		# 阈值 = 自己的图标宽度 + 6 px（宽度 ≈ size × 0.58 × 2 × 1.25）
+		var ty2 := str(r.get("type", ""))
+		if ty2 == "capital" or ty2 == "city":
+			_settle_crowded[id] = false
+			continue
+		var thr := _settle_size(ty2) * 1.45 + 6.0
+		var crowded := false
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				for oid in grid.get(cell + Vector2i(dx, dy), []):
+					if oid != id and (_settle_pos[oid] as Vector2).distance_to(p) < thr:
+						crowded = true
+						break
+				if crowded: break
+			if crowded: break
+		_settle_crowded[id] = crowded
+
+
+## 点开某个聚落（配置表行）
+func _open_settle_panel(r: Dictionary) -> void:
+	var nm := str(r.get("name", ""))
+	var ll := Vector2(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
+	_open_place_panel(nm, "", ll)
+	_settle_fill_panel_row(r)
+
 func _draw_settle_layer(cr: Rect2) -> void:
+	if map_zoom < 1.0:
+		return
 	_load_settlements()
 	if _settle_rows.is_empty():
 		return
-	var sc := _proj()
-	var sx: float = float(sc[0])
-	var ll0 := _screen_to_lonlat(cr.position)
-	var ll1 := _screen_to_lonlat(cr.position + cr.size)
-	for r in _settle_rows:
-		var t: String = String(r.get("type", "village"))
-		# 分级显示：都城常显 → 城 8 倍 → 镇/关 30 倍 → 邑 120 倍
-		var need := 1.0
-		if t == "city": need = 8.0
-		elif t == "town" or t == "fort": need = 30.0
-		elif t == "village": need = 120.0
-		if map_zoom < need:
+	# cr 是整张地图画布（几万像素见方），不是屏幕视野。用 map_root 的变换
+	# 把屏幕矩形反算回画布坐标，否则"视野裁切"等于没裁
+	var vp_size := get_viewport().get_visible_rect().size
+	var inv := map_root.get_global_transform().affine_inverse()
+	_last_cr = inv * Rect2(Vector2.ZERO, vp_size)
+	_settle_layout()
+	for r in _settle_vis:
+		var t := str(r.get("type", "village"))
+		var mode := _settle_mode(r)
+		if mode <= 0:
 			continue
-		# 中国 16 座城由 _draw_settlements 画（带 3D 建筑），这里跳过
-		if t == "capital" or t == "city":
-			var is_cn := false
-			for ct in TG.cities():
-				if String(ct["name"]) == String(r.get("name", "")):
-					is_cn = true
-					break
-			if is_cn:
-				continue
-		var lon := float(r.get("lon", 0.0))
-		var lat := float(r.get("lat", 0.0))
-		if lon < minf(ll0.x, ll1.x) or lon > maxf(ll0.x, ll1.x):
+		var id := str(r.get("id", ""))
+		var p: Vector2 = _settle_pos.get(id, Vector2(-9999, -9999))
+		if p.x < -9998.0 or not cr.has_point(p):
 			continue
-		if lat < minf(ll0.y, ll1.y) or lat > maxf(ll0.y, ll1.y):
+		var sz := _settle_size(t)
+		var col := _faction_color(str(r.get("faction", "")))
+		var hov: bool = _hover_id == id
+		if mode == 2 and not hov and _settle_crowded.get(id, false):
+			_add_dot(col, p, 2.6)
 			continue
-		var p := _map_point_pub(lon, lat)
-		if not cr.has_point(p):
+		if mode == 1 and not hov:
+			var rr := 1.6 if map_zoom < 6.0 else 2.0
+			if str(r.get("kind", "")) == "县治":
+				rr = 2.2 if map_zoom < 45.0 else 3.0
+			_add_dot(col, p, rr)
 			continue
-		# 尺寸按等级（屏幕像素，不随缩放变粗）
-		var sz: float = 5.0
-		if t == "capital": sz = 16.0
-		elif t == "city": sz = 12.0
-		elif t == "town" or t == "fort": sz = 7.5
-		# 图标：优先用配置表的 icon 字段，留空则按 type
-		var icon_name := String(r.get("icon", "")).strip_edges()
-		if icon_name == "":
-			icon_name = t
-		if icon_name.ends_with(".png"):
-			icon_name = icon_name.substr(0, icon_name.length() - 4)
-		var ico := _settle_icon(icon_name)
+		if hov:
+			# 高亮 = 图标描边（同形状放大一点的金边），不是套个圆圈
+			_settle_mark(str(r.get("kind", "")), p, sz + 2.6, Color(0.98, 0.84, 0.44, 0.95), true)
+		# 形状按 kind、颜色按势力。只有配置里显式指定 icon 才走 PNG 贴图
+		# （新加的 map_icons/k_*.png 在运行时 Image.load 取不到，会画成空白，所以不当默认）
+		# 注意：这里暂不启用 PNG 图标。45× 时 draw_texture_rect 会让整层聚落不显示（原因未查明），
+		# 矢量标记稳定。等图标加载问题查清再切回。
+		var kind_ico := ""
+		var ico: Texture2D = null
+		if kind_ico != "":
+			ico = _settle_icon(kind_ico)
+		var icon_name := str(r.get("icon", "")).strip_edges()
+		if ico == null and icon_name != "" and icon_name != "<null>":
+			if icon_name.ends_with(".png"):
+				icon_name = icon_name.substr(0, icon_name.length() - 4)
+			ico = _settle_icon(icon_name)
 		if ico != null:
-			map_root.draw_texture_rect(ico, Rect2(p - Vector2(sz, sz), Vector2(sz, sz) * 2.0), false)
+			map_root.draw_texture_rect(ico, Rect2(p - Vector2(sz, sz), Vector2(sz, sz) * 2.0), false, col)
 		else:
-			var col := Color(0.42, 0.30, 0.16) if t != "village" else Color(0.55, 0.42, 0.24)
-			if t == "fort":
-				map_root.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), col, false, 1.3)
+			_settle_mark(str(r.get("kind", "")), p, sz, col, false)
+	_flush_dots()
+	
+
+
+## 聚落标记：没有图标贴图时按 kind 画不同形状（尺寸随 sz）
+func _settle_mark(kind: String, p: Vector2, sz: float, col: Color, hollow: bool) -> void:
+	var r := maxf(sz * 0.58, 3.0)     # 放大 15%：小尺寸下也看得出是个城
+	match kind:
+		"县治":
+			var w2 := r * 1.25
+			var ht2 := p.y - r * 0.15
+			var hb2 := p.y + r * 0.72
+			if hollow:
+				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col, false, 1.3)
+			elif r >= 4.0:
+				# 放得很大：城墙 + 三个垛口 + 门洞（此时屏上只有几十个，画细一点不亏）
+				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col)
+				for i in 3:
+					var cx2 := p.x - w2 + (float(i) * 2.0 + 0.5) * (w2 * 2.0 / 6.0)
+					map_root.draw_rect(Rect2(cx2 - w2 * 0.22, ht2 - r * 0.26, w2 * 0.44, r * 0.26), col)
+				map_root.draw_rect(Rect2(p.x - w2 * 0.2, hb2 - r * 0.34, w2 * 0.4, r * 0.34), Color(0.20, 0.16, 0.12, 0.85))
 			else:
-				map_root.draw_circle(p, sz * 0.5, col)
+				# 小尺寸：两次绘制（墙 + 女墙），1200 个也不拖慢
+				map_root.draw_rect(Rect2(p.x - w2, ht2, w2 * 2.0, hb2 - ht2), col)
+				map_root.draw_rect(Rect2(p.x - w2 * 1.12, ht2 - r * 0.26, w2 * 2.24, r * 0.26), col)
+		"都", "城":
+			# 城池剪影：夯土城墙 + 垛口 + 城楼（都=三门楼，城=一门楼，县治=无楼）+ 门洞
+			var k := 1.0
+			var w := r * 2.1 * k
+			var ht := p.y - r * 0.25 * k      # 墙顶
+			var hb := p.y + r * 1.05 * k      # 墙底
+			var wall := Rect2(p.x - w, ht, w * 2.0, hb - ht)
+			if hollow:
+				map_root.draw_rect(wall, col, false, 1.5)
+			else:
+				map_root.draw_rect(wall, col)
+			# 垛口
+			var n := 5 if kind == "都" else (4 if kind == "城" else 2)
+			var step := (w * 2.0) / float(n * 2 - 1)
+			for i in n:
+				var cx := wall.position.x + float(i) * step * 2.0
+				var cr := Rect2(cx, ht - r * 0.34 * k, step, r * 0.34 * k)
+				if hollow:
+					map_root.draw_rect(cr, col, false, 1.2)
+				else:
+					map_root.draw_rect(cr, col)
+			# 城楼
+			if kind != "县治":
+				_tower_glyph(p.x, ht, r * 0.95, r * 0.95, col, hollow)
+				if kind == "都":
+					_tower_glyph(p.x - w * 0.72, ht, r * 0.7, r * 0.7, col, hollow)
+					_tower_glyph(p.x + w * 0.72, ht, r * 0.7, r * 0.7, col, hollow)
+			# 门洞（挖空效果：用底图色的近似 —— 这里改用透明缺口不好做，改成描边小门）
+			if not hollow:
+				map_root.draw_rect(Rect2(p.x - r * 0.24, hb - r * 0.55, r * 0.48, r * 0.55), Color(0.20, 0.16, 0.12, 0.85))
+		"关":
+			# 城门：两柱 + 横楣
+			map_root.draw_rect(Rect2(p.x - r * 1.2, p.y - r * 0.9, r * 0.5, r * 2.0), col)
+			map_root.draw_rect(Rect2(p.x + r * 0.7, p.y - r * 0.9, r * 0.5, r * 2.0), col)
+			map_root.draw_rect(Rect2(p.x - r * 1.35, p.y - r * 1.15, r * 2.7, r * 0.45), col)
+		"港":
+			# 锚
+			map_root.draw_line(p + Vector2(0, -r * 1.1), p + Vector2(0, r * 1.0), col, maxf(r * 0.28, 1.3))
+			map_root.draw_line(p + Vector2(-r * 0.8, -r * 0.7), p + Vector2(r * 0.8, -r * 0.7), col, maxf(r * 0.24, 1.2))
+			map_root.draw_arc(p + Vector2(0, r * 0.15), r * 0.9, 0.35, PI - 0.35, 14, col, maxf(r * 0.26, 1.3))
+		"渡":
+			for dy in [-r * 0.5, r * 0.15]:
+				map_root.draw_line(p + Vector2(-r * 1.1, dy), p + Vector2(r * 1.1, dy), col, maxf(r * 0.26, 1.2))
+		"圣所":
+			# 神庙：山墙 + 柱
+			var ped := PackedVector2Array([p + Vector2(0, -r * 1.2), p + Vector2(r * 1.1, -r * 0.2), p + Vector2(-r * 1.1, -r * 0.2)])
+			if hollow:
+				map_root.draw_polyline(PackedVector2Array([ped[0], ped[1], ped[2], ped[0]]), col, 1.4)
+			else:
+				map_root.draw_colored_polygon(ped, col)
+			for i in 3:
+				var cx := p.x + (float(i) - 1.0) * r * 0.62
+				map_root.draw_line(Vector2(cx, p.y - r * 0.2), Vector2(cx, p.y + r * 1.0), col, maxf(r * 0.22, 1.1))
+		"陵":
+			var mt := PackedVector2Array([p + Vector2(0, -r * 1.1), p + Vector2(r * 1.35, r * 0.9), p + Vector2(-r * 1.35, r * 0.9)])
+			if hollow:
+				map_root.draw_polyline(PackedVector2Array([mt[0], mt[1], mt[2], mt[0]]), col, 1.5)
+			else:
+				map_root.draw_colored_polygon(mt, col)
+		"遗迹":
+			for i in 2:
+				var cx := p.x + (float(i) - 0.5) * r * 1.2
+				var top := p.y - r * (0.8 if i == 0 else 0.45)
+				map_root.draw_rect(Rect2(cx - r * 0.22, top, r * 0.44, p.y + r * 0.9 - top), col)
+		"游牧营地":
+			map_root.draw_polyline(PackedVector2Array([
+					p + Vector2(-r * 1.2, r * 0.95), p + Vector2(0, -r * 1.05), p + Vector2(r * 1.2, r * 0.95)]),
+					col, maxf(r * 0.24, 1.2))
+			map_root.draw_line(p + Vector2(0, -r * 1.05), p + Vector2(0, r * 0.95), col, maxf(r * 0.2, 1.0))
+		_:
+			if hollow:
+				map_root.draw_arc(p, r * 0.95, 0.0, TAU, 16, col, 1.6)
+			else:
+				map_root.draw_circle(p, r * 0.62, col)
+
+
+## 城楼：夯土台 + 翘檐屋顶
+func _tower_glyph(cx: float, ybase: float, w: float, h: float, col: Color, hollow: bool) -> void:
+	var body := Rect2(cx - w * 0.5, ybase - h, w, h)
+	if hollow:
+		map_root.draw_rect(body, col, false, 1.3)
+	else:
+		map_root.draw_rect(body, col)
+	var roof := PackedVector2Array([
+			Vector2(cx - w * 0.72, ybase - h),
+			Vector2(cx + w * 0.72, ybase - h),
+			Vector2(cx + w * 0.5, ybase - h * 1.42),
+			Vector2(cx - w * 0.5, ybase - h * 1.42)])
+	if hollow:
+		map_root.draw_polyline(PackedVector2Array([roof[0], roof[1], roof[2], roof[3], roof[0]]), col, 1.3)
+	else:
+		map_root.draw_colored_polygon(roof, col)
 
 
 func _draw_settle_name(p: Vector2, nm: String, sz: float) -> void:
@@ -4084,4 +4687,6 @@ func _draw_settle_name(p: Vector2, nm: String, sz: float) -> void:
 
 
 func _map_point_pub(lon: float, lat: float) -> Vector2:
+	# 和地图底图同一个变换（_vec_org/_vec_ppd 是画布投影）。
+	# 别再换成 _lonlat_to_screen_off：那是屏幕坐标，两者不在一个空间。
 	return _vec_org + Vector2((lon + 180.0) * _vec_ppd, (LAT_LIMIT - lat) * _vec_ppy)

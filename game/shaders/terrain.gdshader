@@ -8,13 +8,17 @@ uniform sampler2D ground_normal : hint_normal, filter_linear, repeat_enable;
 // 地貌 → 4 张贴图索引的查表（128x1，索引 = lf + mat*32）
 uniform sampler2D kind_tex : filter_nearest, repeat_disable;
 uniform float normal_strength = 1.55;
-uniform float atlas_n = 4.0;
+uniform float atlas_n = 6.0;
 uniform float tex_scale = 0.075;     // 1/米：贴图重复尺度（约 13m 一次）
 uniform float tex_strength = 0.80;   // 纹理占最终颜色的比例
 uniform float snow_line = 2800.0;
 uniform float detail_scale = 0.04;
 uniform float mid_scale = 0.11;
 uniform float macro_scale = 0.0035;
+// 远景宏观色：世界配色图 + 当前地形中心的经纬度（用来把世界坐标换算成经纬度）
+uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform float world_lon = 113.72;
+uniform float world_lat = 36.0;
 uniform vec3 tint_a : source_color = vec3(0.96, 0.98, 0.90);
 uniform vec3 tint_b : source_color = vec3(0.98, 0.95, 0.86);
 
@@ -23,11 +27,21 @@ varying vec3 wnrm;
 
 vec3 tile_at(vec2 uv, int idx) {
 	float t = 1.0 / atlas_n;
-	float ix = float(idx % 4);
-	float iy = floor(float(idx) / 4.0);
+	float ix = float(idx % 6);
+	float iy = float(idx / 6);      // GLSL 整数除法：36 格也够用
 	vec2 cell = vec2(ix, iy) * t;
 	// 收缩半个像素级别，避免采样到图集相邻格（会在每 13m 出现一条亮线）
 	return texture(ground_atlas, cell + (fract(uv) * 0.985 + 0.0075) * t).rgb;
+}
+
+// 三平面采样：陡壁沿 Y 投影会把纹理拉成面条，这里按法线权重组三次采样
+vec3 tile_at_tri(vec3 p, vec3 nrm, int idx) {
+	vec3 tw = pow(abs(nrm), vec3(4.0));
+	tw /= max(tw.x + tw.y + tw.z, 0.0001);
+	vec3 cx = tile_at(p.zy * 0.075, idx);
+	vec3 cy = tile_at(p.xz * 0.075, idx);
+	vec3 cz = tile_at(p.xy * 0.075, idx);
+	return cx * tw.x + cy * tw.y + cz * tw.z;
 }
 
 // 查表：(t0,t1,t2,t3) 存成 index*17，读回时还原成 0..15
@@ -60,8 +74,13 @@ void fragment() {
 
 	// 地貌 id 从顶点色 alpha 传进来（lf + mat*32），第二个 id 与权重走 UV2：
 	// 相邻两顶点用同一对 id（min/max），插值不会串类别，权重负责把硬边过渡开
-	float pa = floor(COLOR.a * 128.0 + 0.5);
-	float pb = floor(UV2.x * 128.0 + 0.5);
+	// 抖动量化：地貌 id 是逐顶点的整数，插值后四舍五入会在极坐标环上留下整齐的环带。
+	// 用世界坐标噪声把"取整边界"打散成斑点，环带就看不出来了。
+	float dith = texture(noise_tex, wpos.xz * 0.085 + vec2(0.37, 0.71)).r;
+	float dith2 = texture(noise_tex, wpos.xz * 0.031 + vec2(0.83, 0.19)).r;
+	float jit = (dith - 0.5) * 1.7 + (dith2 - 0.5) * 0.9;
+	float pa = floor(COLOR.a * 128.0 + 0.5 + jit);
+	float pb = floor(UV2.x * 128.0 + 0.5 + jit);
 	float wb = clamp(UV2.y, 0.0, 1.0);
 	vec4 ta = lf_tiles(pa);
 	vec4 tb = lf_tiles(pb);
@@ -76,9 +95,9 @@ void fragment() {
 
 	// 法线：取主纹理的法线贴图，按世界 XZ 近似扰动
 	vec2 tuv = fract(uv) * 0.985 + 0.0075;
-	vec2 cellN = vec2(float(t0 % 4), floor(float(t0) / 4.0)) * (1.0 / atlas_n);
-	vec3 tn = texture(ground_normal, cellN + tuv * (1.0 / atlas_n)).rgb * 2.0 - 1.0;
-	float nstr = normal_strength * (1.0 - smoothstep(140.0, 460.0, distance(wpos, CAMERA_POSITION_WORLD)));
+	vec2 cellN = vec2(float(t0 % 4), floor(float(t0) / 4.0)) * 0.25;   // 法线图固定 4 列 512px
+	vec3 tn = texture(ground_normal, cellN + tuv * 0.25).rgb * 2.0 - 1.0;
+	float nstr = normal_strength * (1.0 - smoothstep(200.0, 1100.0, distance(wpos, CAMERA_POSITION_WORLD)));
 
 	// 两套尺度混合：近尺度 13m、远尺度 78m，压掉重复感
 	vec2 uv_big = uv * 0.17 + vec2(13.7, 5.3);
@@ -110,10 +129,6 @@ void fragment() {
 	ground = mix(ground, soil, smoothstep(0.52, 0.74, p_fine) * 0.75);
 	// 干湿仍然大范围地影响枯/绿比例
 	ground = mix(ground, dry, smoothstep(0.60, 0.82, dryness) * 0.6);
-	// 陡坡露岩、碎石
-	ground = mix(ground, mix(gravel, rock, smoothstep(0.38, 0.72, slope)),
-			smoothstep(0.24, 0.50, slope));
-	ground = mix(ground, snowt, snow);
 
 	vec3 c = COLOR.rgb;
 	c *= 0.86 + 0.24 * fine;
@@ -126,11 +141,22 @@ void fragment() {
 	vec3 mid_a = tile_at(uv_mid, t0);
 	vec3 mid_b = tile_at(uv_mid * 1.37 + vec2(19.3, 8.7), t1);
 	vec3 ground_mid = mix(mid_a, mid_b, p_big);
-	float near_w = 1.0 - smoothstep(60.0, 300.0, distance(wpos, CAMERA_POSITION_WORLD));
+	float near_w = 1.0 - smoothstep(60.0, 900.0, distance(wpos, CAMERA_POSITION_WORLD));
 	ground = mix(ground_mid, ground, near_w);
+	// 陡坡露岩、碎石：坡度 8° 起先出碎石、15° 起露岩、40° 以上几乎全岩
+	// 岩石用三平面投影，陡壁不会被拉长
+	vec3 rock_tri = tile_at_tri(wpos, wnrm, 6);
+	float w_scree = smoothstep(0.05, 0.20, slope) * (1.0 - smoothstep(0.22, 0.42, slope));
+	float w_rock = smoothstep(0.16, 0.42, slope);
+	ground = mix(ground, gravel, w_scree * 0.55);
+	ground = mix(ground, mix(rock, rock_tri, 0.65), w_rock);
+	// 高处（1500~2600 m）整体偏灰岩色；极陡处再压暗
+	float w_high = smoothstep(1500.0, 2600.0, wpos.y);
+	ground = mix(ground, tile_at_tri(wpos, wnrm, 6) * 0.92, w_high * 0.45);
+	ground = mix(ground, snowt, snow);
 
 	// 远处淡出纹理（否则重复贴图在掠射角会产生同心摩尔纹）
-	float dfade = 1.0 - smoothstep(250.0, 900.0, distance(wpos, CAMERA_POSITION_WORLD));
+	float dfade = 1.0 - smoothstep(500.0, 2400.0, distance(wpos, CAMERA_POSITION_WORLD));
 	float ts = tex_strength * dfade;
 	// 3m 级微颗粒，近看才有的细节
 	float micro = texture(noise_tex, wpos.xz * 0.32).r;
@@ -138,12 +164,17 @@ void fragment() {
 	// 远处不能"没纹理"：520 m 外贴图淡完了，改喂一层约 900 m 的大尺度色差，
 	// 否则远山就是一整片均匀的顶点色，看着像云、也看不出形状
 	float far_n = texture(noise_tex, wpos.xz * 0.0011 + vec2(0.21, 0.63)).r;
-	vec3 ground_far = c * (0.88 + 0.26 * far_n);
+	// 远景倍频：约 250 m 一层，800 m 之后权重升高，远处不会只剩"一大块纯色"
+	float far_n2 = texture(noise_tex, wpos.xz * 0.0040 + vec2(0.57, 0.19)).r;
+	float far_mix = smoothstep(700.0, 2200.0, distance(wpos, CAMERA_POSITION_WORLD));
+	far_n = mix(far_n, far_n * 0.6 + far_n2 * 0.4, far_mix);
+	vec3 ground_far = c * (0.86 + 0.30 * far_n);
 	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);
+
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
-	ALBEDO *= 1.0 - 0.32 * smoothstep(0.30, 0.72, slope);
+	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
-	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(80.0, 300.0, distance(wpos, CAMERA_POSITION_WORLD)));
+	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);
 	ROUGHNESS = mix(0.97, 0.88, smoothstep(0.45, 0.8, slope));
 	SPECULAR = 0.06;

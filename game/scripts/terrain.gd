@@ -21,6 +21,8 @@ var _mesh: MeshInstance3D
 var _body: StaticBody3D
 var _veg: Node3D
 var _city_root: Node3D
+const RiverSurface := preload("res://scripts/river_surface.gd")
+
 var _water: MeshInstance3D
 
 var center_lon := 113.72
@@ -73,10 +75,13 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 
 	var t0 := Time.get_ticks_msec()
 	var radii: Array[float] = []
+	# 近处环更密：第三人称视角最容易看到 10~300 m 的地形边缘，环距 6.2% 在那里太粗
+	# （50 m 处 3.1 m 一格 → 凸地边缘出现多边形硬边）。近处用 1.045，500 m 外保持原比例。
 	var r := R_MIN
+	var q_near := 1.045
 	while r < R_MAX:
 		radii.append(r)
-		r *= q_ratio
+		r *= (q_near if r < 500.0 else q_ratio)
 	radii.append(R_MAX)
 
 	var verts := PackedVector3Array()
@@ -317,10 +322,38 @@ func _clip_below(a: Vector3, b: Vector3, c: Vector3) -> PackedVector2Array:
 	return out
 
 
+## 水面半宽交给断面公式解析求根（见 RiverSurface.water_half），不再二分采样世界地形：
+## 采样点在最近河段之外时量到的是别的河段的岸，水面宽度会忽 1 m 忽 250 m。
+
+
+## 铺一块水面四边形（两个三角），保证**从上方看是正面**。
+## 河段走向不同，顶点顺序会反转 —— 不统一的话，一半的河只能从水底下看见
+## （用户报的"上面看不见、下面才看得到"）。
+func _water_quad(st: SurfaceTool, pos: Array, depth: Array) -> void:
+	var tris := [[0, 2, 1], [1, 2, 3]]
+	for tri in tris:
+		var a: Vector3 = pos[tri[0]]
+		var b: Vector3 = pos[tri[1]]
+		var c: Vector3 = pos[tri[2]]
+		# Godot 的正面是**顺时针**（从上方看），所以法线朝上时要把后两个顶点换过来
+		if (b - a).cross(c - a).y > 0.0:
+			var tmp: int = tri[1]
+			tri[1] = tri[2]
+			tri[2] = tmp
+		for k in tri:
+			var p: Vector3 = pos[k]
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(clampf(float(depth[k]) / 5.0, 0.0, 1.0), 0, 0, 1))
+			st.add_vertex(p)
+
+
 func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var t0 := Time.get_ticks_msec()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 顶点色格式必须在**第一次 add_vertex 之前**定下来：海面那段不设色，
+	# 之后河面 _water_quad 再 set_color 会报 "ARRAY_FORMAT_COLOR"（几千行刷屏）
+	st.set_color(Color(0.0, 0.0, 0.0, 1.0))
 	var tri := 0
 	# —— 海面：三角面按 y=0 精确裁剪（只留水下部分），海岸线才不会被裁成锯齿 ——
 	for i in range(0, idx.size(), 3):
@@ -333,8 +366,9 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 		if poly.size() < 3:
 			continue
 		# 用三角形重心判海陆：裁剪后的第一个点常常正好落在岸线上，掩膜会判成陆地
-		var la := lonlat_of((a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0)
-		if not TG.is_water(la.x, la.y):
+		# 只对原始地形就低于海平面的地方铺海面（河槽是挖出来的，不能当海）
+		var cen := lonlat_of((a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0)
+		if TG.dem_at(cen.x, cen.y) >= -0.5:
 			continue
 		for k in range(1, poly.size() - 1):
 			st.set_normal(Vector3.UP)
@@ -348,12 +382,34 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	_load_hydro()
 	var edge := R_MAX * 1.05
 	var riv := 0
-	for r in _hydro_rivers:
-		var pts: Array = r["p"]
-		var w := clampf(110.0 * pow(1.7, 6.0 - float(r.get("r", 5))), 60.0, 1200.0)
+	# 水面改用 rivers.bin 的河段（跟挖槽同一份数据）。以前用 hydro.json 的折线 + _nearest 查水位，
+	# 两者会对不上：小河的折线被画上大河的水位，水就积在河外的坑里（用户截图那个"水洼"）。
+	var step_m := 250.0
+	for s in RiverSurface.segments():
+		if float(s[5]) < -900.0 or float(s[6]) < -900.0:
+			continue
+		var pts: Array = [[float(s[0]), float(s[1])], [float(s[2]), float(s[3])]]
+		var w := maxf(float(s[4]) * 2.0, 60.0)
+		# 折线重采样：河网顶点间距能到几十公里，直接两两连成四边形的话，
+		# 一个四边形就跨几十公里、两端水位差好几米 —— 插值成一块斜插到天上的水板，
+		# 边缘直接露在天空里。按 ≤250 m 重采样后，每块水面只跨几百米、水位差可以忽略。
+		var fine: Array = []
+		for i in range(pts.size() - 1):
+			var a := Vector2(float(pts[i][0]), float(pts[i][1]))
+			var b := Vector2(float(pts[i + 1][0]), float(pts[i + 1][1]))
+			var axz := _xz_of(a.x, a.y)
+			var bxz := _xz_of(b.x, b.y)
+			if axz.length() > edge and bxz.length() > edge:
+				continue       # 整段都在视野外，不必细分
+			var n: int = clampi(int(ceil(axz.distance_to(bxz) / step_m)), 1, 400)
+			for k in n:
+				fine.append(a.lerp(b, float(k) / float(n)))
+		if pts.size() > 0:
+			var last := Vector2(float(pts[pts.size() - 1][0]), float(pts[pts.size() - 1][1]))
+			fine.append(last)
 		var prev := Vector2(INF, INF)
 		var prev_h := 0.0
-		for q in pts:
+		for q in fine:
 			var xz := _xz_of(float(q[0]), float(q[1]))
 			if xz.length() > edge:
 				prev = Vector2(INF, INF)
@@ -372,24 +428,45 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			if prev.x != INF:
 				var d := (xz - prev)
 				if d.length() > 0.5:
-					var nrm := Vector2(-d.y, d.x).normalized() * (w * 0.5)
-					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(prev.x + nrm.x, prev_h, prev.y + nrm.y))
-					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(xz.x + nrm.x, h, xz.y + nrm.y))
-					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(prev.x - nrm.x, prev_h, prev.y - nrm.y))
-					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(prev.x - nrm.x, prev_h, prev.y - nrm.y))
-					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(xz.x + nrm.x, h, xz.y + nrm.y))
-					st.set_normal(Vector3.UP)
-					st.add_vertex(Vector3(xz.x - nrm.x, h, xz.y - nrm.y))
+					# 半宽逐点取（river_surface 已做相邻河段平滑），接头处不再突变
+					var lp := lonlat_of(prev.x, prev.y)
+					var lc := lonlat_of(xz.x, xz.y)
+					var base_hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
+					var dir := Vector2(-d.y, d.x).normalized()
+					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
+					# 水面宽度按本段断面解析求根；同时按该处的网格间距放宽（与地形挖槽同一条规则），
+					# 免得远处的窄河只有水面、底下网格却表达不出河槽
+					var sp: float = spacing_at(maxf(xz.length(), 1.0))
+					var hw_r: float = RiverSurface.water_half(base_hw, lvl, sp)
+					var hw_l: float = hw_r
+					var nrm_r := dir * hw_r
+					var nrm_l := dir * hw_l
+					# 每条边各自采样地形，水面就不会悬空
+					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
+					var h_pl: float = RiverSurface.level(lp.x, lp.y)
+					if h_pl < -900.0:
+						h_pl = minf(height_xyz(prev.x + nrm_r.x, prev.y + nrm_r.y),
+								height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) + 0.05
+					var h_pr := h_pl
+					var h_cl: float = RiverSurface.level(lc.x, lc.y)
+					if h_cl < -900.0:
+						h_cl = minf(height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y),
+								height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) + 0.05
+					var h_cr := h_cl
+					# 四个角 + 各自的水深（0=岸边 1=河心），交给 _water_quad 统一绕序
+					var pr := Vector3(prev.x + nrm_r.x, h_pl, prev.y + nrm_r.y)
+					var pl := Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y)
+					var cr := Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y)
+					var cl := Vector3(xz.x - nrm_r.x, h_cr, xz.y - nrm_r.y)
+					_water_quad(st,
+							[pr, pl, cr, cl],
+							[h_pl - height_xyz(pr.x, pr.z), h_pr - height_xyz(pl.x, pl.z),
+							h_cl - height_xyz(cr.x, cr.z), h_cr - height_xyz(cl.x, cl.z)])
 					riv += 1
 			prev = xz
 			prev_h = h
 	var lak := 0
-	for l in _hydro_lakes:
+	for l in []:   # 湖泊改由高程水面表现，不再单独铺多边形
 		var poly: Array = l["p"]
 		var pts2: Array = []
 		var sum := Vector2.ZERO
@@ -446,6 +523,27 @@ const ATLAS_COLS := [
 	Color(0.28, 0.24, 0.17), Color(0.28, 0.40, 0.20), Color(0.48, 0.40, 0.28),
 	Color(0.54, 0.40, 0.28), Color(0.56, 0.52, 0.28), Color(0.24, 0.28, 0.14),
 	Color(0.70, 0.66, 0.52),
+	# ---- 16~35：只给"坡度/高程"规则用的补充材质 ----
+	Color(0.46, 0.43, 0.38),   # 16 碎石坡（砾石+砂）
+	Color(0.36, 0.35, 0.34),   # 17 裸岩（深灰）
+	Color(0.30, 0.33, 0.26),   # 18 苔岩（岩石带苔）
+	Color(0.55, 0.52, 0.44),   # 19 河滩砾（浅灰砾）
+	Color(0.42, 0.34, 0.22),   # 20 耕地（翻耕土）
+	Color(0.74, 0.72, 0.62),   # 21 盐壳
+	Color(0.26, 0.22, 0.20),   # 22 火山渣
+	Color(0.60, 0.50, 0.34),   # 23 砂岩（暖褐）
+	Color(0.52, 0.52, 0.50),   # 24 石灰岩（浅灰）
+	Color(0.44, 0.38, 0.30),   # 25 黄土陡壁
+	Color(0.22, 0.26, 0.19),   # 26 密林地被
+	Color(0.64, 0.60, 0.42),   # 27 干草原
+	Color(0.48, 0.46, 0.40),   # 28 戈壁砾幕
+	Color(0.78, 0.74, 0.58),   # 29 风成沙脊
+	Color(0.32, 0.30, 0.26),   # 30 阴坡岩
+	Color(0.50, 0.44, 0.36),   # 31 冲积土
+	Color(0.38, 0.36, 0.30),   # 32 碎石堆（talus）
+	Color(0.66, 0.64, 0.58),   # 33 雪原（带石）
+	Color(0.40, 0.44, 0.34),   # 34 高山草甸
+	Color(0.28, 0.26, 0.22),   # 35 玄武岩
 ]
 
 
@@ -470,12 +568,12 @@ func _make_atlas() -> ImageTexture:
 	streak.frequency = 0.05
 	streak.fractal_octaves = 2
 
-	var size := ATLAS_TILE * 4
+	var size := ATLAS_TILE * 6
 	var buf := PackedByteArray()
 	buf.resize(size * size * 3)
 	for k in 16:
-		var ox := (k % 4) * ATLAS_TILE
-		var oy := (k / 4) * ATLAS_TILE
+		var ox := (k % 6) * ATLAS_TILE
+		var oy := (k / 6) * ATLAS_TILE
 		var base: Color = ATLAS_COLS[k]
 		var amp := 0.11
 		if k == 4 or k == 5 or k == 6:
@@ -521,10 +619,18 @@ func _make_atlas() -> ImageTexture:
 				buf[i] = int(clampf(base.r * fold, 0.0, 1.0) * 255.0)
 				buf[i + 1] = int(clampf(base.g * fold, 0.0, 1.0) * 255.0)
 				buf[i + 2] = int(clampf(base.b * fold, 0.0, 1.0) * 255.0)
-	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGB8, buf)
+	# 显卡不支持 RGB8 采样，补 alpha 用 RGBA8（顺带消掉 "RGB8 not supported" 警告）
+	var rgba := PackedByteArray()
+	rgba.resize(size * size * 4)
+	for i in size * size:
+		rgba[i * 4] = buf[i * 3]
+		rgba[i * 4 + 1] = buf[i * 3 + 1]
+		rgba[i * 4 + 2] = buf[i * 3 + 2]
+		rgba[i * 4 + 3] = 255
+	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, rgba)
 	img.generate_mipmaps()
 	_atlas_tex = ImageTexture.create_from_image(img)
-	print("[地形] 地表纹理图集 %dx%d（16 张 256px）" % [size, size])
+	print("[地形] 地表纹理图集 %dx%d（%d 张 256px）" % [size, size, ATLAS_COLS.size()])
 	return _atlas_tex
 
 
@@ -569,6 +675,7 @@ func _mat() -> ShaderMaterial:
 	if nrm != null and not nrm.is_empty():
 		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
 	m.set_shader_parameter("tex_scale", 0.075)
+	m.set_shader_parameter("atlas_n", 6.0)
 	var n := FastNoiseLite.new()
 	n.frequency = 0.32
 	n.fractal_octaves = 4
@@ -829,6 +936,9 @@ func _make_grass_card(w: float = 0.55, h: float = 0.58, tilt: float = 0.0) -> Ar
 
 ## 撒点分帧预算（毫秒）：每撒这么多就交还一帧，加载条才不卡
 const VEG_FRAME_MS := 16
+## 植被总开关：现在关掉（等甘的写实资产接入后再打开）。
+## 关掉同时省掉 11500 棵树 + 38000 丛草的撒点时间。
+const VEG_ENABLED := false
 
 
 ## 粗网格双线性取高度（配合 _scatter_multi 里的 hgrid）
@@ -1119,6 +1229,9 @@ func _scatter_special(mesh: Mesh, target: int, radius: float, seed_i: int,
 
 
 func _build_props(progress: Callable = Callable()) -> void:
+	if not VEG_ENABLED:
+		print("[植被] 已关闭（VEG_ENABLED=false），跳过草/灌木/岩石")
+		return
 	if _veg == null:
 		return
 	# 草：6 种形态，按地貌选；芦苇只长在河谷/湿地/三角洲
@@ -1518,6 +1631,8 @@ func _mm_fill(mesh: Mesh, trs: Array, cols: Array) -> MultiMesh:
 
 
 func _build_vegetation(progress: Callable = Callable()) -> void:
+	if not VEG_ENABLED:
+		return
 	if _veg != null:
 		_veg.queue_free()
 		_veg = null
@@ -1550,8 +1665,12 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if TG.city_blend(ll.x, ll.y).x > 0.3:
 			continue
 		var h_rough := TG.dem_at(ll.x, ll.y)
-		# 水下不长东西（海/湖）；以前海床上会冒出草和树
+		# 水下不长东西（海/湖）
 		if h_rough < 0.5 and TG.is_water(ll.x, ll.y):
+			continue
+		# 河面及河岸湿带也不长树：水面高度 + 岸边 8 m 内一律跳过
+		var rv := RiverSurface.profile(ll.x, ll.y)
+		if rv.y > 0.0 and rv.z > -900.0 and rv.x < rv.y + 8.0:
 			continue
 		var biome := TG.biome_at(ll.x, ll.y, h_rough)
 		var density := TG.tree_density(biome)
