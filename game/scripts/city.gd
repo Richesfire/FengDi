@@ -89,14 +89,17 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var z := -(lat - clat) * 110540.0
 	# 城台取 footprint 内最高点：地形目前只给 16 座手工商城压平，
 	# 定居点里的都/城还没参与，先按最高点放，避免扎进山坡
+	# 城台高度取 footprint 最高点，四周用挡土墙补到地形 —— 不动地形，避免挖出悬崖
 	var h := TG.height_ll(lon, lat, 0.0)
+	var h_min := h
+	var mdeg_lon := 111320.0 * cos(deg_to_rad(lat))
 	for i in 5:
 		for j in 5:
-			var ox := (float(i) - 2.0) * 0.25
-			var oz := (float(j) - 2.0) * 0.25
-			var qlon := lon + ox
-			var qlat := lat + oz
-			h = maxf(h, TG.height_ll(qlon, qlat, 0.0))
+			var qx := (float(i) - 2.0) * 0.25 * 1500.0
+			var qz := (float(j) - 2.0) * 0.25 * 1500.0
+			var qh := TG.height_ll(lon + qx / mdeg_lon, lat - qz / 110540.0, 0.0)
+			h = maxf(h, qh)
+			h_min = minf(h_min, qh)
 	var kit := Kit.kit_of(str(s["faction"]))
 	var tier := Kit.tier_scale(str(s["kind"]))
 	var half := float(tier["half"])
@@ -115,6 +118,17 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# —— 地基：整块土台（顺带盖住坡地，避免城内地面穿出）——
 	_add_box(Vector3(x, h - 2.0, z), Vector3(half * 2.35, 4.2, half * 2.35), ground_mat, false)
 	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.3, 0.12, half * 2.3), ground_mat, false)
+
+	# —— 挡土墙：城台边缘补到最低地形 ——
+	if h - h_min > 1.0:
+		var skirt_h := h - h_min + 1.5
+		var sk := Vector3(half * 2.1, skirt_h, 6.0)
+		_add_box(Vector3(x, h - skirt_h * 0.5, z - half * 1.05), sk, wall_mat, false)
+		_add_box(Vector3(x, h - skirt_h * 0.5, z + half * 1.05), sk, wall_mat, false)
+		_add_box(Vector3(x - half * 1.05, h - skirt_h * 0.5, z),
+				Vector3(6.0, skirt_h, half * 2.1), wall_mat, false)
+		_add_box(Vector3(x + half * 1.05, h - skirt_h * 0.5, z),
+				Vector3(6.0, skirt_h, half * 2.1), wall_mat, false)
 
 	# —— 城墙：四面，南/北（或仅南）留门洞 ——
 	var gates := int(kit["gates"])
