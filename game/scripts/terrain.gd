@@ -741,28 +741,66 @@ func _find_mesh_node(n: Node) -> MeshInstance3D:
 	return null
 
 
+## 物种前缀 → tree_mix 里的下标（0 松 1 栎 2 桦 3 榆 4 柳 5 杨 6 槐 7 核桃；8 缺，用松顶替）
+const TREE_SPECIES := {
+	"pine": 0, "oak": 1, "birch": 2, "elm": 3,
+	"willow": 4, "poplar": 5, "locust": 6, "walnut": 7,
+}
+
+## 读 assets/trees 下的 glb：按 `<物种>_<变体>` 分组，收集 <base>.glb / _lod1 / _lod2
 func _load_tree_assets() -> Array:
 	var out: Array = []
 	var dir := DirAccess.open("res://assets/trees")
 	if dir == null:
 		return out
+	var groups := {}
 	for f in dir.get_files():
 		if not (f.ends_with(".glb") or f.ends_with(".gltf")):
+			continue
+		var base := f.get_basename()
+		var lod := 0
+		if base.ends_with("_lod2"):
+			lod = 2
+			base = base.substr(0, base.length() - 5)
+		elif base.ends_with("_lod1"):
+			lod = 1
+			base = base.substr(0, base.length() - 5)
+		# 只收树木（rock_/shrub_ 走植被目录）
+		if base.begins_with("shrub_") or base.begins_with("rock_"):
 			continue
 		var ps: PackedScene = load("res://assets/trees/" + f)
 		if ps == null:
 			continue
-		var inst: Node = ps.instantiate()
-		var mi := _find_mesh_node(inst)
-		if mi != null and mi.mesh != null:
-			out.append(mi.mesh)
-		inst.free()
+		var m := _find_mesh_node(ps.instantiate())
+		if m == null or m.mesh == null:
+			continue
+		if not groups.has(base):
+			groups[base] = {"base": base, "lods": [null, null, null]}
+		(groups[base]["lods"] as Array)[lod] = m.mesh
+	for k in groups:
+		var g: Dictionary = groups[k]
+		var lods: Array = g["lods"]
+		# 缺哪级就用上面一级顶上
+		if lods[0] == null:
+			lods[0] = lods[1] if lods[1] != null else lods[2]
+		if lods[1] == null:
+			lods[1] = lods[0]
+		if lods[2] == null:
+			lods[2] = lods[1]
+		if lods[0] == null:
+			continue
+		var nm: String = str(g["base"])
+		out.append({
+			"base": nm,
+			"species": int(TREE_SPECIES.get(nm.substr(0, nm.find("_")), 0)),
+			"lods": lods,
+		})
+	out.sort_custom(func(a, b): return str(a["base"]) < str(b["base"]))
 	if not out.is_empty():
-		print("[植被] 使用写实树模型 %d 个（assets/trees）" % out.size())
+		print("[植被] 树木资产 %d 组（含 LOD）" % out.size())
 	return out
 
 
-## 草丛贴图（程序生成，RGBA，带 alpha）
 static var _grass_tex: ImageTexture
 
 
@@ -890,7 +928,11 @@ func _scatter_multi(specs: Array, lf_map: Dictionary, target: int, radius: float
 			continue
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = _mm_fill(specs[i]["mesh"], trs, b["cols"])
-		if mat == null:
+		# 每种形态可以带自己的材质（草要按图集格子设 uv_scale/uv_offset）
+		var spec_mat: Variant = specs[i].get("mat", null)
+		if spec_mat != null:
+			node.material_override = spec_mat
+		elif mat == null:
 			var m := StandardMaterial3D.new()
 			m.vertex_color_use_as_albedo = true
 			m.roughness = 0.95
@@ -938,7 +980,7 @@ func _make_grass_card(w: float = 0.55, h: float = 0.58, tilt: float = 0.0) -> Ar
 const VEG_FRAME_MS := 16
 ## 植被总开关：现在关掉（等甘的写实资产接入后再打开）。
 ## 关掉同时省掉 11500 棵树 + 38000 丛草的撒点时间。
-const VEG_ENABLED := false
+const VEG_ENABLED := true
 
 
 ## 粗网格双线性取高度（配合 _scatter_multi 里的 hgrid）
@@ -1027,10 +1069,10 @@ func _scatter_props(mesh: Mesh, target: int, radius: float, seed_i: int,
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = mm
 	if mat == null:
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		m.roughness = 0.95
-		node.material_override = m
+		var m2 := StandardMaterial3D.new()
+		m2.vertex_color_use_as_albedo = true
+		m2.roughness = 0.95
+		node.material_override = m2
 	else:
 		node.material_override = mat
 	return node
@@ -1242,12 +1284,24 @@ func _build_props(progress: Callable = Callable()) -> void:
 		gmat.set_shader_parameter("albedo_tex", _make_grass_tex())
 		gmat.set_shader_parameter("tint", Color(1.0, 1.0, 1.0))
 		gmat.set_shader_parameter("wind_strength", 1.0)
+	# 草卡片图集是 4×4：每种形态取其中一格（按顺序排）
 	var grass_specs: Array = []
+	var gi := 0
 	for g in GRASS_KINDS:
+		var gm := ShaderMaterial.new()
+		if gsh != null:
+			gm.shader = gsh
+			gm.set_shader_parameter("albedo_tex", _make_grass_tex())
+			gm.set_shader_parameter("tint", Color(1.0, 1.0, 1.0))
+			gm.set_shader_parameter("wind_strength", 1.0)
+			gm.set_shader_parameter("uv_scale", Vector2(0.25, 0.25))
+			gm.set_shader_parameter("uv_offset", Vector2(float(gi % 4) * 0.25, float(gi / 4) * 0.25))
 		grass_specs.append({
 			"mesh": _make_grass_card(float(g[1]), float(g[2]), float(g[3])),
 			"tint": Color(g[4], g[5], g[6]),
+			"mat": gm,
 		})
+		gi += 1
 	_veg.add_child(await _scatter_multi(grass_specs, GRASS_BY_LF, 38000, 160.0, 7001,
 			0.85, 1.35, "grass", gmat))
 	if progress.is_valid():
@@ -1297,6 +1351,16 @@ func _build_props(progress: Callable = Callable()) -> void:
 
 ## 树用图集：左半树皮、右半叶片（RGBA）
 static var _tree_tex: ImageTexture
+
+
+## 树的反照率贴图：甘的共享图集优先，没有就退回程序生成的
+func _tree_albedo() -> Texture2D:
+	var path := "res://data/textures/bark_leaf_atlas.png"
+	if FileAccess.file_exists(path):
+		var img: Image = Image.load_from_file(path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return _make_tree_tex()
 
 
 func _make_tree_tex() -> ImageTexture:
@@ -1642,6 +1706,13 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		return
 
 	var assets := _load_tree_assets()
+	# 物种下标 → 该物种的变体列表（每个变体带 3 级 LOD）
+	var by_species := {}
+	for a in assets:
+		var sp: int = int(a["species"])
+		if not by_species.has(sp):
+			by_species[sp] = []
+		(by_species[sp] as Array).append(a)
 	var buckets := {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20290
@@ -1685,19 +1756,26 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var band := TG._bands(biome)
 		var lf := TG.kind_baked(ll.x, ll.y)
 		var ki := _pick_weighted(tree_mix(band, h_rough, lf), rng)
-		var v := rng.randi() % 2
-		var key := "%d_%d" % [ki, v]
+		# 物种可能没有资产（比如 8 号），退回 0
+		var pool: Array = by_species.get(ki, by_species.get(0, []))
+		if pool.is_empty():
+			continue
+		var asset: Dictionary = pool[rng.randi() % pool.size()]
+		# LOD：近处 LOD0，中距 LOD1，远处 LOD2
+		var lod_lvl := 0 if rad < 120.0 else (1 if rad < 700.0 else 2)
+		var key := "%s_lod%d" % [str(asset["base"]), lod_lvl]
 		var b: Dictionary = buckets.get(key, {})
 		if b.is_empty():
-			b = {"ki": ki, "v": v, "trs": [], "cols": []}
+			b = {"asset": asset, "lod": lod_lvl, "trs": [], "cols": []}
 			buckets[key] = b
 		if (b["trs"] as Array).size() >= BUCKET_CAP:
 			continue
 		var h := TG.height_xyz(x, z, center_lon, center_lat, spacing_at(rad))
 		var sc := (0.80 + rng.randf() * 0.55) * (0.72 + 0.55 * density)
-		if not assets.is_empty():
-			var am: Mesh = assets[ki % assets.size()]
-			sc *= 11.0 / maxf(am.get_aabb().size.y, 0.5)
+		var lods_ref: Array = asset["lods"]
+		var base_mesh: Mesh = lods_ref[0]
+		if base_mesh != null:
+			sc *= 11.0 / maxf(base_mesh.get_aabb().size.y, 0.5)
 		var tr := Transform3D()
 		tr = tr.scaled(Vector3(sc, sc * (0.9 + rng.randf() * 0.45), sc))
 		tr = tr.rotated(Vector3.UP, rng.randf() * TAU)
@@ -1715,17 +1793,17 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		mat_leaf.shader = tsh
 		mat_leaf.set_shader_parameter("wind_strength", 1.0)
 		mat_leaf.set_shader_parameter("use_tex", true)
-		mat_leaf.set_shader_parameter("albedo_tex", _make_tree_tex())
+		mat_leaf.set_shader_parameter("albedo_tex", _tree_albedo())
 		mat_leaf.set_shader_parameter("mode", 1)
 		mat_plain.shader = tsh
 		mat_plain.set_shader_parameter("wind_strength", 1.0)
 		mat_plain.set_shader_parameter("use_tex", true)
-		mat_plain.set_shader_parameter("albedo_tex", _make_tree_tex())
+		mat_plain.set_shader_parameter("albedo_tex", _tree_albedo())
 		mat_plain.set_shader_parameter("mode", 0)
 		mat_crown.shader = tsh
 		mat_crown.set_shader_parameter("wind_strength", 1.0)
 		mat_crown.set_shader_parameter("use_tex", true)
-		mat_crown.set_shader_parameter("albedo_tex", _make_tree_tex())
+		mat_crown.set_shader_parameter("albedo_tex", _tree_albedo())
 		mat_crown.set_shader_parameter("mode", 2)
 	var names := ""
 	for key in buckets:
@@ -1733,16 +1811,19 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var trs: Array = b["trs"]
 		if trs.is_empty():
 			continue
-		var ki: int = int(b["ki"])
-		var v: int = int(b["v"])
+		var asset_b: Dictionary = b["asset"]
+		var lod_b: int = int(b["lod"])
+		var mesh_b: Mesh = (asset_b["lods"] as Array)[lod_b]
+		# 后备分支（没有 glb 时用程序化树）需要这两个值
+		var ki: int = int(asset_b.get("species", 0))
+		var v: int = 0
 		var white: Array = []
 		for i in trs.size():
 			white.append(Color(1, 1, 1))
-		if not assets.is_empty():
-			var am: Mesh = assets[ki % assets.size()]
+		if mesh_b != null:
 			var an := MultiMeshInstance3D.new()
-			an.multimesh = _mm_fill(am, trs, b["cols"])
-			an.material_override = mat_plain
+			an.multimesh = _mm_fill(mesh_b, trs, b["cols"])
+			# 用 glb 自带材质（顶点色/贴图都对）；覆盖成 tree.gdshader 会偏暗
 			_veg.add_child(an)
 		else:
 			var parts := _make_tree_parts(ki, v)
