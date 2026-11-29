@@ -762,9 +762,11 @@ func _load_prop_meshes(prefix: String) -> Array:
 		var ps: PackedScene = load("res://assets/trees/" + f)
 		if ps == null:
 			continue
-		var mi := _find_mesh_node(ps.instantiate())
+		var inst := ps.instantiate()
+		var mi := _find_mesh_node(inst)
 		if mi != null and mi.mesh != null:
 			out.append(mi.mesh)
+		inst.free()
 	if not out.is_empty():
 		print("[植被] %s 资产 %d 个" % [prefix, out.size()])
 	return out
@@ -781,11 +783,12 @@ func _load_tree_assets() -> Array:
 		if not (f.ends_with(".glb") or f.ends_with(".gltf")):
 			continue
 		var base := f.get_basename()
-		var lod := 0
+		# 只加载 LOD0/LOD1：LOD2 只有 120 面、几乎没叶子，远看是枯枝；
+		# 跳过它省下 16 个 glb（约 16 MB）的加载时间
 		if base.ends_with("_lod2"):
-			lod = 2
-			base = base.substr(0, base.length() - 5)
-		elif base.ends_with("_lod1"):
+			continue
+		var lod := 0
+		if base.ends_with("_lod1"):
 			lod = 1
 			base = base.substr(0, base.length() - 5)
 		# 只收树木（rock_/shrub_ 走植被目录）
@@ -794,12 +797,16 @@ func _load_tree_assets() -> Array:
 		var ps: PackedScene = load("res://assets/trees/" + f)
 		if ps == null:
 			continue
-		var m := _find_mesh_node(ps.instantiate())
+		var inst := ps.instantiate()
+		var m := _find_mesh_node(inst)
 		if m == null or m.mesh == null:
+			inst.free()
 			continue
+		var mesh_ref: Mesh = m.mesh
+		inst.free()
 		if not groups.has(base):
 			groups[base] = {"base": base, "lods": [null, null, null]}
-		(groups[base]["lods"] as Array)[lod] = m.mesh
+		(groups[base]["lods"] as Array)[lod] = mesh_ref
 	for k in groups:
 		var g: Dictionary = groups[k]
 		var lods: Array = g["lods"]
@@ -1325,7 +1332,7 @@ func _build_props(progress: Callable = Callable()) -> void:
 			"mat": gm,
 		})
 		gi += 1
-	_veg.add_child(await _scatter_multi(grass_specs, GRASS_BY_LF, 38000, 160.0, 7001,
+	_veg.add_child(await _scatter_multi(grass_specs, GRASS_BY_LF, 22000, 160.0, 7001,
 			0.85, 1.35, "grass", gmat))
 	if progress.is_valid():
 		progress.call(0.95)
@@ -1772,7 +1779,7 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20290
 	var radius := 3400.0
-	var count := 11500
+	var count := 9000
 	var placed := 0
 	var guard := 0
 	var ft := Time.get_ticks_msec()
@@ -1799,6 +1806,8 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if rv.y > 0.0 and rv.z > -900.0 and rv.x < rv.y + 8.0:
 			continue
 		var biome := TG.biome_at(ll.x, ll.y, h_rough)
+		var lf := TG.kind_baked(ll.x, ll.y)
+		var band := TG._bands(biome)
 		var density := TG.tree_density(biome)
 		if density <= 0.0 or rng.randf() > density:
 			continue
@@ -1808,8 +1817,6 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if rng.randf() > lod:
 			continue
 		# 群落：温度带 × 湿度带 × 海拔 × 地貌 → 带优势度的树种组成
-		var band := TG._bands(biome)
-		var lf := TG.kind_baked(ll.x, ll.y)
 		var ki := _pick_weighted(tree_mix(band, h_rough, lf), rng)
 		# 物种可能没有资产（比如 8 号），退回 0
 		var pool: Array = by_species.get(ki, by_species.get(0, []))
