@@ -58,6 +58,8 @@ var clock_min := CLOCK_START            # 游戏内分钟（连续）
 var _clock_acc := 0.0
 var _sun: DirectionalLight3D
 var _sky_mat: ProceduralSkyMaterial = null
+var _star_dome: MeshInstance3D = null
+var _star_mat: ShaderMaterial = null
 var _env: Environment = null
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
@@ -3067,6 +3069,22 @@ func _setup_world() -> void:
 	we.environment = env
 	add_child(we)
 
+	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
+	_star_dome = MeshInstance3D.new()
+	var dome := SphereMesh.new()
+	dome.radius = 9000.0
+	dome.height = 18000.0
+	dome.radial_segments = 32
+	dome.rings = 16
+	_star_dome.mesh = dome
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/star_sky.gdshader")
+	_star_mat = sm
+	_star_dome.material_override = sm
+	_star_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_star_dome.extra_cull_margin = 16384.0
+	add_child(_star_dome)
+
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42.0, -128.0, 0.0)
 	sun.light_energy = 1.35
@@ -3376,6 +3394,9 @@ func _clock_text() -> String:
 
 
 func _process(delta: float) -> void:
+	# 星空/月亮穹顶跟着相机，保证永远在"天上"
+	if _star_dome != null and player != null and player.cam != null:
+		_star_dome.global_position = player.cam.global_position
 	if _bb_d != null:
 		_bb_d.poll()
 		if _bb_d.done() or Time.get_ticks_msec() - _bb_t0 > 120000:
@@ -3469,6 +3490,9 @@ func _update_sun() -> void:
 		_sky_mat.sky_horizon_color = hor
 		_sky_mat.ground_horizon_color = hor.lerp(Color(0.10, 0.09, 0.08), 0.35)
 		_sky_mat.ground_bottom_color = Color(0.24, 0.22, 0.18).lerp(Color(0.02, 0.02, 0.03), 1.0 - lt)
+	if _star_mat != null:
+		_star_mat.set_shader_parameter("night", 1.0 - lt)
+		_star_mat.set_shader_parameter("moon_glow", clampf((1.0 - lt) * 1.2, 0.0, 1.0))
 	if _env != null:
 		_env.ambient_light_energy = lerpf(0.22, 1.25, lt)
 		_env.fog_light_color = Color(0.76, 0.80, 0.86).lerp(Color(0.05, 0.07, 0.12), 1.0 - lt)
