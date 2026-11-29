@@ -1045,7 +1045,7 @@ func _make_grass_card(w: float = 0.55, h: float = 0.58, tilt: float = 0.0) -> Ar
 const VEG_FRAME_MS := 16
 ## 植被总开关：现在关掉（等甘的写实资产接入后再打开）。
 ## 关掉同时省掉 11500 棵树 + 38000 丛草的撒点时间。
-const VEG_ENABLED := true
+const VEG_ENABLED := false
 
 
 ## 粗网格双线性取高度（配合 _scatter_multi 里的 hgrid）
