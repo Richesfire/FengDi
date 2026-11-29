@@ -772,10 +772,12 @@ func _find_mesh_node(n: Node) -> MeshInstance3D:
 
 
 ## 物种前缀 → tree_mix 里的下标（0 松 1 栎 2 桦 3 榆 4 柳 5 杨 6 槐 7 核桃；8 缺，用松顶替）
+## 资产前缀 → tree_kinds() 的下标（tree_mix 用的就是这套编号）
+## 0 云杉 2 松 4 白桦 5 橡 6 榆 7 柳 8 杨 16 柽柳 18 胡杨（新加，旱区）
 const TREE_SPECIES := {
-	"pine": 0, "oak": 1, "birch": 2, "elm": 3,
-	"willow": 4, "poplar": 5, "locust": 6, "walnut": 7,
-	"spruce": 8, "euphratica": 5, "haloxylon": 6,
+	"spruce": 0, "pine": 2, "birch": 4, "oak": 5, "elm": 6,
+	"willow": 7, "poplar": 8, "locust": 6, "walnut": 5,
+	"haloxylon": 16, "euphratica": 18,
 }
 
 ## 读 assets/trees 下指定前缀（shrub_ / rock_）的 glb，返回网格数组
@@ -1592,6 +1594,13 @@ static func tree_kinds() -> Array:
 static func tree_mix(band: Vector2i, h: float, lf: int) -> Array:
 	var t: int = band.x
 	var m: int = band.y
+	# 旱区特例：暖到温带的荒漠/半荒漠不按"温湿带"那套配树，改成
+	# 近水（河谷/湿地/海岸/三角洲）→ 胡杨；否则 → 梭梭（暂时借用柽柳槽位 16）
+	if t >= 3 and m <= 1:
+		var wet_lf := (lf == 5 or lf == 9 or lf == 11 or lf == 17)
+		if wet_lf:
+			return [[18, 6], [7, 2], [8, 1]]
+		return [[16, 6], [18, 2], [7, 1]]
 	var out: Array = [[2, 1]]
 	if t <= 1:
 		out = [[0, 5], [3, 3], [4, 2]] if m >= 2 else [[0, 7], [3, 3]]
