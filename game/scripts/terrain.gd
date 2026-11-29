@@ -666,6 +666,33 @@ func _kind_table() -> ImageTexture:
 			Image.create_from_data(128, 1, false, Image.FORMAT_RGBA8, buf))
 
 
+static var _aridity_cache: ImageTexture
+
+## 湿度图：512×256 覆盖全球，采样 TG.moist_at（和判定群系用的是同一份数据）
+func _aridity_tex() -> ImageTexture:
+	if _aridity_cache != null:
+		return _aridity_cache
+	var w := 512
+	var h := 256
+	var buf := PackedByteArray()
+	buf.resize(w * h * 4)
+	for y in h:
+		var lat := 90.0 - (float(y) + 0.5) / float(h) * 180.0
+		for x in w:
+			var lon := (float(x) + 0.5) / float(w) * 360.0 - 180.0
+			var m := clampf(TG.moist_at(lon, lat), 0.0, 1.0)
+			var i := (y * w + x) * 4
+			var v := int(clampf(m * 255.0, 0.0, 255.0))
+			buf[i] = v
+			buf[i + 1] = v
+			buf[i + 2] = v
+			buf[i + 3] = 255
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, buf)
+	img.generate_mipmaps()
+	_aridity_cache = ImageTexture.create_from_image(img)
+	return _aridity_cache
+
+
 func _mat() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
@@ -676,6 +703,9 @@ func _mat() -> ShaderMaterial:
 		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
 	m.set_shader_parameter("tex_scale", 0.075)
 	m.set_shader_parameter("atlas_n", 6.0)
+	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
+	var mw := clampf(TG.moist_at(center_lon, center_lat) * 1.35 - 0.12, 0.0, 1.0)
+	m.set_shader_parameter("veg_center", mw)
 	var n := FastNoiseLite.new()
 	n.frequency = 0.32
 	n.fractal_octaves = 4
@@ -935,6 +965,8 @@ func _scatter_multi(specs: Array, lf_map: Dictionary, target: int, radius: float
 		dens *= clampf(1.0 - (rad / radius) * 0.75, 0.2, 1.0)
 		var mask := TG._vnoise(ll.x * 6.5 + 11.0, ll.y * 6.5 - 7.0, 5150)
 		dens *= 0.25 + 1.5 * mask * mask
+		# 草密度跟湿度走：半荒漠/荒漠不能按温带草原的密度长草
+		dens *= clampf((TG.moist_at(ll.x, ll.y) - 0.12) * 1.55, 0.06, 1.0)
 		if dens <= 0.001 or rng.randf() > dens:
 			continue
 		var si: int = clampi(int(lf_map.get(kind, 0)), 0, acc.size() - 1)
@@ -1080,6 +1112,8 @@ func _scatter_props(mesh: Mesh, target: int, radius: float, seed_i: int,
 		# 密度遮罩：低频噪声形成成片的疏密区
 		var mask := TG._vnoise(ll.x * 6.5 + 11.0, ll.y * 6.5 - 7.0, 5150)
 		dens *= 0.25 + 1.5 * mask * mask
+		# 草密度跟湿度走：半荒漠/荒漠不能按温带草原的密度长草
+		dens *= clampf((TG.moist_at(ll.x, ll.y) - 0.12) * 1.55, 0.06, 1.0)
 		if dens <= 0.001 or rng.randf() > dens:
 			continue
 		var h := 0.0
