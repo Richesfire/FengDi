@@ -936,6 +936,9 @@ func _make_grass_card(w: float = 0.55, h: float = 0.58, tilt: float = 0.0) -> Ar
 
 ## 撒点分帧预算（毫秒）：每撒这么多就交还一帧，加载条才不卡
 const VEG_FRAME_MS := 16
+## 植被总开关：现在关掉（等甘的写实资产接入后再打开）。
+## 关掉同时省掉 11500 棵树 + 38000 丛草的撒点时间。
+const VEG_ENABLED := false
 
 
 ## 粗网格双线性取高度（配合 _scatter_multi 里的 hgrid）
@@ -1226,6 +1229,9 @@ func _scatter_special(mesh: Mesh, target: int, radius: float, seed_i: int,
 
 
 func _build_props(progress: Callable = Callable()) -> void:
+	if not VEG_ENABLED:
+		print("[植被] 已关闭（VEG_ENABLED=false），跳过草/灌木/岩石")
+		return
 	if _veg == null:
 		return
 	# 草：6 种形态，按地貌选；芦苇只长在河谷/湿地/三角洲
@@ -1625,6 +1631,8 @@ func _mm_fill(mesh: Mesh, trs: Array, cols: Array) -> MultiMesh:
 
 
 func _build_vegetation(progress: Callable = Callable()) -> void:
+	if not VEG_ENABLED:
+		return
 	if _veg != null:
 		_veg.queue_free()
 		_veg = null
