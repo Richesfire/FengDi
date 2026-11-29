@@ -745,6 +745,7 @@ func _find_mesh_node(n: Node) -> MeshInstance3D:
 const TREE_SPECIES := {
 	"pine": 0, "oak": 1, "birch": 2, "elm": 3,
 	"willow": 4, "poplar": 5, "locust": 6, "walnut": 7,
+	"spruce": 8, "euphratica": 5, "haloxylon": 6,
 }
 
 ## 读 assets/trees 下指定前缀（shrub_ / rock_）的 glb，返回网格数组
@@ -1833,15 +1834,15 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if (b["trs"] as Array).size() >= BUCKET_CAP:
 			continue
 		var h := TG.height_xyz(x, z, center_lon, center_lat, spacing_at(rad))
-		var sc := (0.80 + rng.randf() * 0.55) * (0.72 + 0.55 * density)
-		var lods_ref: Array = asset["lods"]
-		var base_mesh: Mesh = lods_ref[0]
-		if base_mesh != null:
-			sc *= 11.0 / maxf(base_mesh.get_aabb().size.y, 0.5)
+		# 资产已经是"1 单位 = 1 米"的真实尺寸（松 12.7 m / 云杉 15.3 m / 梭梭 3.1 m），
+		# 以前统一归一化到 11 m 会把所有树都拉成一样高，这里只加 ±20% 自然变化
+		var sc := 0.85 + rng.randf() * 0.40
+		# 按密度在密林里略缩（避免树挤在一起），不要用 AABB 归一化
+		sc *= 0.88 + 0.24 * clampf(density, 0.0, 1.0)
 		var tr := Transform3D()
 		tr = tr.scaled(Vector3(sc, sc * (0.9 + rng.randf() * 0.45), sc))
 		tr = tr.rotated(Vector3.UP, rng.randf() * TAU)
-		tr.origin = Vector3(x, h - 0.2, z)
+		tr.origin = Vector3(x, h - 0.02, z)
 		(b["trs"] as Array).append(tr)
 		(b["cols"] as Array).append(_tree_color(ki, biome, rng))
 		placed += 1
