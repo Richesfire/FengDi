@@ -340,10 +340,10 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 		# 门洞两侧的碰撞（中间留 6 m 通道，上方有楼）
 		for sgn in [-1.0, 1.0]:
 			var side_c: Vector3 = base + tangent * (sgn * (gate_w * 0.5 - 4.0 * scale))
-			_add_box(Vector3(side_c.x, h + wall_h * 0.5, side_c.z),
-					Vector3(8.0 * scale, wall_h, 12.0 * scale), wall_mat, true)
-		_add_box(Vector3(base.x, h + wall_h + 1.5, base.z),
-				Vector3(gate_w, 7.0, 14.0 * scale), palace_mat, true)
+			_add_collider(Vector3(side_c.x, h + wall_h * 0.5, side_c.z),
+					Vector3(8.0 * scale, wall_h, 12.0 * scale))
+		_add_collider(Vector3(base.x, h + wall_h + 1.5, base.z),
+				Vector3(gate_w, 7.0, 14.0 * scale))
 	var free := half - (gate_w * 0.5 if has_gate else 0.0)
 	var n := int(free / seg_len)
 	for i in n:
@@ -353,8 +353,8 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 			if c.distance_to(base) > half - seg_len * 0.5:
 				continue
 			_place_module(wall_mesh, Vector3(c.x, h, c.z), yaw, scale)
-			_add_box(Vector3(c.x, h + wall_h * 0.5, c.z),
-					Vector3(seg_len, wall_h, 12.0 * scale), wall_mat, true)
+			_add_collider(Vector3(c.x, h + wall_h * 0.5, c.z),
+					Vector3(seg_len, wall_h, 12.0 * scale))
 
 
 func _place_module(mesh: Mesh, pos: Vector3, yaw: float, scale: float) -> void:
@@ -434,6 +434,18 @@ func _add_merlons(x: float, z: float, half: float, top_y: float, wall_t: float,
 	node.multimesh = mm
 	node.material_override = mat
 	add_child(node)
+
+
+## 只加碰撞、不画网格（给已用模型表示的部件用，例如墙段/门墩）
+func _add_collider(pos: Vector3, size: Vector3) -> void:
+	if _body == null:
+		return
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	cs.position = pos
+	_body.add_child(cs)
 
 
 func _add_box(pos: Vector3, size: Vector3, mat: Material, collide: bool) -> void:
