@@ -176,15 +176,11 @@ func _walk(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 		move_and_slide()
 		return
-	var dir := Vector3.ZERO
-	if Input.is_key_pressed(KEY_W):
-		dir.z -= 1
-	if Input.is_key_pressed(KEY_S):
-		dir.z += 1
-	if Input.is_key_pressed(KEY_A):
-		dir.x -= 1
-	if Input.is_key_pressed(KEY_D):
-		dir.x += 1
+	# 输入统一：全部走 InputMap（move_* 在 project.godot 里定义一次）
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := Vector3(iv.x, 0.0, iv.y)
+	if Input.is_action_pressed("sprint"):
+		dir *= 1.6
 	var b := Basis(Vector3.UP, yaw)
 	var spd := RIDE_SPEED if _riding else SPEED
 	var v := b * dir.normalized() * spd
@@ -229,18 +225,11 @@ func exit_soul() -> void:
 func _soul(delta: float) -> void:
 	if map_open:
 		return
-	var dir := Vector3.ZERO
-	if Input.is_key_pressed(KEY_W):
-		dir.z -= 1
-	if Input.is_key_pressed(KEY_S):
-		dir.z += 1
-	if Input.is_key_pressed(KEY_A):
-		dir.x -= 1
-	if Input.is_key_pressed(KEY_D):
-		dir.x += 1
-	if Input.is_key_pressed(KEY_SPACE):
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := Vector3(iv.x, 0.0, iv.y)
+	if Input.is_action_pressed("soul_up"):
 		dir.y += 1
-	if Input.is_key_pressed(KEY_Z):
+	if Input.is_action_pressed("soul_down"):
 		dir.y -= 1
 	var b := Basis.from_euler(Vector3(soul_pitch, soul_yaw, 0))
 	soul_pos += b * dir.normalized() * SOUL_SPEED * delta
@@ -294,14 +283,12 @@ func respawn() -> void:
 func _input(e: InputEvent) -> void:
 	if map_open:
 		return
-	if e is InputEventKey and e.pressed and not e.echo:
-		var k := (e as InputEventKey).keycode
-		if k == KEY_H:
-			summon_horse()
-			return
-		if k == KEY_F:
-			toggle_mount()
-			return
+	if e.is_action_pressed("ride") and not e.is_echo():
+		summon_horse()
+		return
+	if e.is_action_pressed("interact") and not e.is_echo():
+		toggle_mount()
+		return
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:

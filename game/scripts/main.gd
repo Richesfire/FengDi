@@ -973,7 +973,7 @@ func _input(e: InputEvent) -> void:
 				elif tab_sel == 3:
 					_open_sheet("bag")
 			tab_cross.queue_redraw()
-		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
+		elif Input.is_action_just_pressed("observe"):
 			# 灵魂观察模式改到退格键（以前挂在 TAB 轮盘的上箭头）
 			if player != null and not player.soul:
 				player.enter_soul()
