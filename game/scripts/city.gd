@@ -116,8 +116,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var palace_mat := _mat("palace", kit["palace_color"], 0.9)
 
 	# —— 地基：整块土台（顺带盖住坡地，避免城内地面穿出）——
-	_add_box(Vector3(x, h - 2.0, z), Vector3(half * 2.35, 4.2, half * 2.35), ground_mat, false)
-	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.3, 0.12, half * 2.3), ground_mat, false)
+	_add_box(Vector3(x, h - 2.0, z), Vector3(half * 2.06, 4.2, half * 2.06), ground_mat, false)
+	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.02, 0.12, half * 2.02), ground_mat, false)
 
 	# —— 挡土墙：城台边缘补到最低地形 ——
 	if h - h_min > 1.0:
@@ -190,10 +190,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 				_mat("merlon", kit["merlon_color"], 1.0))
 
 	# —— 街道：十字主街 + 环路 ——
-	var road_w := 22.0 if str(s["kind"]) == "都" else 16.0
+	var road_w := 20.0 if str(s["kind"]) == "都" else 14.0
 	_add_box(Vector3(x, h + 0.14, z), Vector3(road_w, 0.1, half * 1.98), road_mat, false)
 	_add_box(Vector3(x, h + 0.14, z), Vector3(half * 1.98, 0.1, road_w), road_mat, false)
-	var ring := half * 0.72
+	var ring := half * 0.80
 	for d in [Vector3(0, 0, -1), Vector3(0, 0, 1)]:
 		_add_box(Vector3(x + d.x * ring, h + 0.14, z + d.z * ring),
 				Vector3(road_w * 0.7, 0.1, ring * 2.0), road_mat, false)
@@ -203,7 +203,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 
 	# —— 街区：院落 + 房屋 ——
 	var blocks := int(tier["blocks"])
-	var cell := (half * 1.72) / float(blocks)
+	var cell := (half * 1.94) / float(blocks)
 	var house_budget := int(tier["houses"])
 	var placed := 0
 	for ix in blocks:
@@ -218,7 +218,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			# 北侧正中留给宫署/官署
 			if bool(tier["palace"]) and iz == 0 and absf(bx - x) < cell:
 				continue
-			if _rng.randf() < 0.18:
+			if _rng.randf() < 0.08:
 				continue      # 空地/园圃
 			_build_compound(Vector3(bx, h, bz), cell, bld_mat, roof_mat,
 					str(kit["roof_style"]), wall_mat)
@@ -257,8 +257,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 ## 一组院落：四面矮墙 + 正屋 + 屋顶（院落尺寸随格子）
 func _build_compound(p: Vector3, cell: float, bld_mat: Material, roof_mat: Material,
 		roof_style: String, wall_mat: Material) -> void:
-	var w := cell * (0.52 + _rng.randf() * 0.22)
-	var d := cell * (0.52 + _rng.randf() * 0.22)
+	var w := cell * (0.72 + _rng.randf() * 0.18)
+	var d := cell * (0.72 + _rng.randf() * 0.18)
 	var yard_h := 2.0
 	var t := 1.2
 	# 院墙
@@ -267,8 +267,8 @@ func _build_compound(p: Vector3, cell: float, bld_mat: Material, roof_mat: Mater
 	_add_box(Vector3(p.x - w * 0.5, p.y + yard_h * 0.5, p.z), Vector3(t, yard_h, d), wall_mat, true)
 	_add_box(Vector3(p.x + w * 0.5, p.y + yard_h * 0.5, p.z), Vector3(t, yard_h, d), wall_mat, true)
 	# 正屋（偏北）
-	var bw := w * 0.62
-	var bd := d * 0.42
+	var bw := w * 0.72
+	var bd := d * 0.46
 	var bh := 4.2 + _rng.randf() * 2.2
 	var bz := p.z - d * 0.22
 	_add_box(Vector3(p.x, p.y + bh * 0.5, bz), Vector3(bw, bh, bd), bld_mat, true)

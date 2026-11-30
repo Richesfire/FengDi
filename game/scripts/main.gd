@@ -292,6 +292,8 @@ func _parse_args() -> void:
 			_debug_fresh = true
 		elif a == "--soul":
 			_debug_soul = true
+		elif a.begins_with("--pitch="):
+			_debug_pitch = float(a.substr(8))
 		elif a.begins_with("--shot="):
 			_debug_shot = a.substr(7)
 		elif a.begins_with("--shotdelay="):
@@ -874,8 +876,9 @@ func _start_game() -> void:
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	if _debug_soul and player != null:
 		player.soul = true
-		if _debug_up > 0.0:
-			player.global_position.y = _debug_up
+		var up_h := _debug_up if _debug_up > 0.0 else 120.0
+		player.soul_pos = Vector3(player.global_position.x, up_h, player.global_position.z)
+		player.soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
