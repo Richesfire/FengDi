@@ -1,6 +1,6 @@
 extends CharacterBody3D
-## 角色：胶囊 + 第三人称相机 + 灵魂观察模式。
-## 战斗（攻击/格挡/受伤）已剥离，等战斗系统合入后再接。
+## 角色：真实人物模型（来自动作原型）+ 第三人称相机 + 灵魂观察模式 + 骑马。
+## 战斗（攻击/格挡/受伤）暂未接；动作原型的完整战斗在 game/action/scripts/player.gd。
 
 var cam: Camera3D
 var terrain: Node3D
@@ -15,7 +15,17 @@ var soul_pos := Vector3.ZERO
 var soul_yaw := 0.0
 var soul_pitch := 0.0
 
+## 人物/马（动作原型的资产）
+var model: Node3D
+var _anim: AnimationPlayer
+var _anim_state := ""
+var _riding := false
+var _horse: Node3D
+var _horse_anim: AnimationPlayer
+var _model_yaw := 0.0
+
 const SPEED := 9.0
+const RIDE_SPEED := 22.0
 const SOUL_SPEED := 150.0
 const GRAVITY := 25.0
 
@@ -30,16 +40,26 @@ func setup(t: Node3D) -> void:
 	col.position.y = 0.9
 	add_child(col)
 
-	var body := MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.4
-	cm.height = 1.8
-	body.mesh = cm
-	var bm := StandardMaterial3D.new()
-	bm.albedo_color = Color(0.88, 0.88, 0.90)
-	body.material_override = bm
-	body.position.y = 0.9
-	add_child(body)
+	# 真人物模型（动作原型里的角色，带骨骼动画）
+	var ms: PackedScene = load("res://action/scenes/character_model.tscn")
+	if ms != null:
+		model = ms.instantiate()
+		add_child(model)
+		_anim = _find_anim(model)
+		_tint_model(model, Color(0.66, 0.56, 0.46), 0.86)
+		_play_anim("idle_empty")
+	else:
+		# 兜底：没有动作资产时退回胶囊
+		var body := MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = 0.4
+		cm.height = 1.8
+		body.mesh = cm
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = Color(0.88, 0.88, 0.90)
+		body.material_override = bm
+		body.position.y = 0.9
+		add_child(body)
 
 	cam = Camera3D.new()
 	cam.far = 200000.0
@@ -48,6 +68,94 @@ func setup(t: Node3D) -> void:
 
 	global_position = Vector3(0, terrain.height_xyz(0, 0) + 3.0, 0)
 	soul_pos = global_position + Vector3(0, 30, 30)
+
+
+## glb 里没有材质（全白），给一个中性色，避免像石膏像
+func _tint_model(n: Node, col: Color, rough: float) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = rough
+	_apply_mat(n, mat)
+
+
+func _apply_mat(n: Node, mat: Material) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(s, mat)
+	for c in n.get_children():
+		_apply_mat(c, mat)
+
+
+## 去掉子节点上的碰撞体（马的 CollisionShape 会把玩家顶起来）
+func _strip_physics(n: Node) -> void:
+	if n is CollisionShape3D or n is CollisionPolygon3D or n is Area3D:
+		n.queue_free()
+		return
+	if n is CharacterBody3D or n is RigidBody3D or n is StaticBody3D:
+		n.collision_layer = 0
+		n.collision_mask = 0
+	for c in n.get_children():
+		_strip_physics(c)
+
+
+func _find_anim(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n as AnimationPlayer
+	for c in n.get_children():
+		var r := _find_anim(c)
+		if r != null:
+			return r
+	return null
+
+
+func _play_anim(name: String, speed: float = 1.0) -> void:
+	if _anim == null or _anim_state == name:
+		return
+	if not _anim.has_animation(name):
+		return
+	_anim_state = name
+	_anim.play(name, 0.18, speed)
+
+
+## 召唤马（H）：在身边生成一匹
+func summon_horse() -> void:
+	if _horse != null:
+		return
+	var ps: PackedScene = load("res://action/scenes/horse.tscn")
+	if ps == null:
+		return
+	_horse = ps.instantiate()
+	# 去掉马自己的脚本（它期待动作原型的 player 接口），这里只当模型用
+	_horse.set_script(null)
+	_strip_physics(_horse)
+	add_child(_horse)
+	_horse.position = Vector3(2.2, 0, 0)
+	_tint_model(_horse, Color(0.34, 0.24, 0.16), 0.9)
+	_horse_anim = _find_anim(_horse)
+	if _horse_anim != null:
+		_horse_anim.play("idle")
+	print("[角色] 召唤马")
+
+
+## 上/下马（F）
+func toggle_mount() -> void:
+	if _horse == null:
+		summon_horse()
+		return
+	_riding = not _riding
+	if model != null:
+		model.visible = _riding != true
+	if _horse != null:
+		if _riding:
+			_horse.position = Vector3(0, 0, 0)     # 骑上：马在脚下
+		else:
+			_horse.position = Vector3(2.2, 0, 0)   # 下马：马在身侧
+			_horse.rotation = Vector3.ZERO
+	if _horse_anim != null:
+		_horse_anim.play("idle", 0.2)
+	print("[角色] " + ("上马" if _riding else "下马"))
 
 
 func _physics_process(delta: float) -> void:
@@ -78,11 +186,29 @@ func _walk(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D):
 		dir.x += 1
 	var b := Basis(Vector3.UP, yaw)
-	var v := b * dir.normalized() * SPEED
+	var spd := RIDE_SPEED if _riding else SPEED
+	var v := b * dir.normalized() * spd
 	velocity.x = v.x
 	velocity.z = v.z
 	velocity.y -= GRAVITY * delta
 	move_and_slide()
+
+	# 模型朝移动方向
+	if dir.length() > 0.01 and model != null:
+		var want := atan2(v.x, v.z)
+		_model_yaw = lerp_angle(_model_yaw, want, clampf(delta * 10.0, 0.0, 1.0))
+		model.rotation.y = _model_yaw
+
+	# 动画状态
+	var moving := dir.length() > 0.01
+	if _riding:
+		_play_anim("ride_gallop" if moving else "ride_trot")
+		if _horse_anim != null:
+			_horse_anim.play("gallop" if moving else "idle", 0.2)
+		if _horse != null:
+			_horse.rotation.y = _model_yaw
+	else:
+		_play_anim("run_forward_empty" if moving else "idle_empty")
 
 
 ## 从当前摄像机位置与朝向脱离身体（策划案 7.5：进入瞬间画面连续）
@@ -125,9 +251,10 @@ func _update_cam(delta: float) -> void:
 		cam.global_position = soul_pos
 		cam.rotation = Vector3(soul_pitch, soul_yaw, 0)
 	else:
-		var target := global_position + Vector3(0, 1.7, 0)
+		var eye := 1.9 if _riding else 1.7
+		var target := global_position + Vector3(0, eye, 0)
 		var b := Basis.from_euler(Vector3(pitch, yaw, 0.0))
-		var dist := 6.0
+		var dist := 7.0 if _riding else 6.0
 		var want := target + b * Vector3(0.0, 0.0, dist)
 		var free := dist
 		# 弹簧臂：被地形挡住时只把相机拉近，不限制俯仰（否则上坡看平原抬不起头）
@@ -167,6 +294,14 @@ func respawn() -> void:
 func _input(e: InputEvent) -> void:
 	if map_open:
 		return
+	if e is InputEventKey and e.pressed and not e.echo:
+		var k := (e as InputEventKey).keycode
+		if k == KEY_H:
+			summon_horse()
+			return
+		if k == KEY_F:
+			toggle_mount()
+			return
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:

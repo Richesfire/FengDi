@@ -91,6 +91,7 @@ var _debug_yaw := INF
 var _debug_air := 0.0
 var _debug_air_y := 0.0
 var _debug_pitch := 0.0
+var _debug_ride := false
 var _debug_hour := -1.0
 var _debug_demtest := PackedStringArray()
 var city_labels: Array = []
@@ -301,6 +302,8 @@ func _parse_args() -> void:
 			_debug_soul = true
 		elif a.begins_with("--pitch="):
 			_debug_pitch = float(a.substr(8))
+		elif a == "--ride":
+			_debug_ride = true
 		elif a.begins_with("--shot="):
 			_debug_shot = a.substr(7)
 		elif a.begins_with("--shotdelay="):
@@ -340,6 +343,8 @@ func _parse_args() -> void:
 			_debug_air = float(a.substr(6))
 		elif a.begins_with("--pitch="):
 			_debug_pitch = float(a.substr(8))
+		elif a == "--ride":
+			_debug_ride = true
 		elif a.begins_with("--hour="):
 			_debug_hour = float(a.substr(7))
 		elif a.begins_with("--demtest="):
@@ -898,6 +903,9 @@ func _start_game() -> void:
 		var ground := player.global_position.y
 		player.soul_pos = Vector3(player.global_position.x, ground + up_h, player.global_position.z)
 		player.soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
+	if _debug_ride and player != null:
+		player.call_deferred("summon_horse")
+		player.call_deferred("toggle_mount")
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
