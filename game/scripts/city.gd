@@ -304,6 +304,24 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 					str(kit["roof_style"]), wall_mat)
 			placed += 1
 
+	# —— 市集与仓廪 ——
+	var market: Mesh = _mod("cn_market")
+	if market != null:
+		# 沿十字主街各摆两处市集（避开正门与官署）
+		var mkt := [
+			Vector3(x + road_w * 1.6, h, z + half * 0.30),
+			Vector3(x - road_w * 1.6, h, z + half * 0.30),
+			Vector3(x + half * 0.30, h, z - road_w * 1.6),
+		]
+		for mp in mkt:
+			_place_module(market, Vector3(mp.x, h, mp.z), 0.0 if absf(mp.x - x) > absf(mp.z - z) else PI * 0.5, 1.0)
+			_add_collider(Vector3(mp.x, h + 1.5, mp.z), Vector3(12.0, 3.0, 6.0))
+	var granary: Mesh = _mod("cn_granary")
+	if granary != null:
+		var gpos := Vector3(x + half * 0.46, h, z - half * 0.34)
+		_place_module(granary, gpos, PI * 0.5, 1.0)
+		_add_collider(Vector3(gpos.x, h + 2.0, gpos.z), Vector3(10.0, 4.0, 10.0))
+
 	# —— 宫城 / 官署 ——
 	var yamen: Mesh = _mod("cn_yamen")
 	if bool(tier["palace"]) and yamen != null:
@@ -317,8 +335,14 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_box(Vector3(x, h + 9.0, pz), Vector3(half * 0.30, 6.5, half * 0.21), palace_mat, true)
 		_add_roof(Vector3(x, h + 14.2, pz), Vector3(half * 0.37, 6.0, half * 0.29),
 				roof_mat, str(kit["roof_style"]))
+	elif _mod("cn_yamen_s") != null:
+		# 城：西北角放小号官署（20×10，420 m 的城里更贴）
+		var oy := _mod("cn_yamen_s")
+		var oz2 := z - half * 0.5
+		_add_box(Vector3(x - half * 0.28, h + 0.4, oz2), Vector3(24.0, 0.8, 14.0), ground_mat, true)
+		_place_module(oy, Vector3(x - half * 0.28, h + 0.8, oz2), 0.0, 1.0)
 	elif yamen != null:
-		# 城：西北角放官署
+		# 城：西北角放官署（大号，没有小号时）
 		var oz2 := z - half * 0.5
 		_add_box(Vector3(x - half * 0.28, h + 0.45, oz2), Vector3(28.0, 0.9, 16.0), ground_mat, true)
 		_place_module(yamen, Vector3(x - half * 0.28, h + 0.9, oz2), 0.0, 1.0)
