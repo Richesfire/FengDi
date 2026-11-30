@@ -162,11 +162,16 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var road_w_pre := 18.0 if str(s["kind"]) == "都" else 13.0
 	_rng.seed = hash(str(s["id"])) + 729
 
-	var wall_mat := _mat("wall", kit["wall_color"], float(kit["wall_rough"]))
-	var bld_mat := _mat("bld", kit["bld_color"], 0.9)
-	var roof_mat := _mat("roof", kit["roof_color"], 0.85)
+	# 对比度：地面暗、房屋亮、屋顶深（不然远看全是同一片土色）
+	var gc: Color = kit["ground_color"]
+	var bc: Color = kit["bld_color"]
+	var rc: Color = kit["roof_color"]
+	var wc: Color = kit["wall_color"]
+	var wall_mat := _mat("wall", wc.darkened(0.10), float(kit["wall_rough"]))
+	var bld_mat := _mat("bld", bc.lightened(0.10), 0.9)
+	var roof_mat := _mat("roof", rc.darkened(0.22), 0.85)
 	var road_mat := _mat("road", kit["road_color"], 1.0)
-	var ground_mat := _mat("ground", kit["ground_color"], 1.0)
+	var ground_mat := _mat("ground", gc.darkened(0.16), 1.0)
 	var palace_mat := _mat("palace", kit["palace_color"], 0.9)
 
 	# —— 地基：整块土台（顺带盖住坡地，避免城内地面穿出）——
@@ -199,7 +204,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		var dir: Vector3 = sd["dir"]
 		var has_gate := (si == 1) or (gates >= 2 and si == 0)
 		if wall_mesh != null:
-			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat)
+			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h)
 			si += 1
 			continue
 		var cx := x + dir.x * half
@@ -327,14 +332,13 @@ func yaw_of(dir: Vector3) -> float:
 ## 用构件拼一面墙：从门洞（若有）到两侧墙角，按 16 m 排墙段
 func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 		has_gate: bool, wall_mesh: Mesh, gate_mesh: Mesh, s: Dictionary,
-		wall_mat: Material, palace_mat: Material) -> void:
+		wall_mat: Material, palace_mat: Material, h: float) -> void:
 	var scale := wall_h / 11.0
 	var seg_len := 16.0 * scale
 	var gate_w := 24.0 * scale
 	var dir := Vector3(sin(yaw), 0.0, cos(yaw))
 	var tangent := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var base := Vector3(x, 0.0, z) + dir * half
-	var h := TG.height_ll(float(s["lon"]), float(s["lat"]), 0.0)
 	if has_gate and gate_mesh != null:
 		_place_module(gate_mesh, base + Vector3(0, h, 0), yaw, scale)
 		# 门洞两侧的碰撞（中间留 6 m 通道，上方有楼）
@@ -489,7 +493,7 @@ func _add_roof(pos: Vector3, size: Vector3, mat: Material, style: String) -> voi
 	var mi := MeshInstance3D.new()
 	if style == "flat":
 		var bm := BoxMesh.new()
-		bm.size = Vector3(size.x, maxf(size.y * 0.18, 0.6), size.z)
+		bm.size = Vector3(size.x, maxf(size.y * 0.42, 1.2), size.z)
 		mi.mesh = bm
 	elif style == "tent":
 		var cm := CylinderMesh.new()
