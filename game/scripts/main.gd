@@ -92,6 +92,8 @@ var _debug_air := 0.0
 var _debug_air_y := 0.0
 var _debug_pitch := 0.0
 var _debug_ride := false
+var _debug_enemy := false
+var _debug_attack := false
 var _debug_hour := -1.0
 var _debug_demtest := PackedStringArray()
 var city_labels: Array = []
@@ -304,6 +306,10 @@ func _parse_args() -> void:
 			_debug_pitch = float(a.substr(8))
 		elif a == "--ride":
 			_debug_ride = true
+		elif a == "--enemy":
+			_debug_enemy = true
+		elif a == "--attack":
+			_debug_attack = true
 		elif a.begins_with("--shot="):
 			_debug_shot = a.substr(7)
 		elif a.begins_with("--shotdelay="):
@@ -345,6 +351,10 @@ func _parse_args() -> void:
 			_debug_pitch = float(a.substr(8))
 		elif a == "--ride":
 			_debug_ride = true
+		elif a == "--enemy":
+			_debug_enemy = true
+		elif a == "--attack":
+			_debug_attack = true
 		elif a.begins_with("--hour="):
 			_debug_hour = float(a.substr(7))
 		elif a.begins_with("--demtest="):
@@ -906,6 +916,10 @@ func _start_game() -> void:
 	if _debug_ride and player != null:
 		player.call_deferred("summon_horse")
 		player.call_deferred("toggle_mount")
+	if _debug_enemy and player != null:
+		player.call_deferred("spawn_enemy")
+	if _debug_attack and player != null:
+		player.call_deferred("attack")
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()

@@ -19,6 +19,20 @@ var soul_pitch := 0.0
 var model: Node3D
 var _anim: AnimationPlayer
 var _anim_state := ""
+var _tree: AnimationTree
+var _playback: AnimationNodeStateMachinePlayback
+var _attack_t := 0.0
+var _attack_i := 0
+var _blocking := false
+var _enemy: Node3D
+
+## —— 动作原型敌人 AI 期待的角色接口 ——
+var is_charging := false
+var is_attacking := false
+var is_walking := false
+var hp := 100.0
+var max_hp := 100.0
+var block_window := 0.0
 var _riding := false
 var _horse: Node3D
 var _horse_anim: AnimationPlayer
@@ -40,14 +54,20 @@ func setup(t: Node3D) -> void:
 	col.position.y = 0.9
 	add_child(col)
 
-	# 真人物模型（动作原型里的角色，带骨骼动画）
-	var ms: PackedScene = load("res://action/scenes/character_model.tscn")
+	# 整棵动作原型的 player.tscn 当骨架（模型 + AnimationTree 在同一子场景，路径天然有效）
+	var ms: PackedScene = load("res://action/scenes/player.tscn")
 	if ms != null:
 		model = ms.instantiate()
+		model.set_script(null)
+		_strip_physics(model)
+		_strip_groups(model)
 		add_child(model)
-		_anim = _find_anim(model)
+		_anim = _find_anim_with_clips(model)
+		_tree = _find_tree(model)
+		if _tree != null:
+			_tree.active = true
+			_playback = _tree.get("parameters/move_state/playback")
 		_tint_model(model, Color(0.66, 0.56, 0.46), 0.86)
-		_play_anim("idle_empty")
 	else:
 		# 兜底：没有动作资产时退回胶囊
 		var body := MeshInstance3D.new()
@@ -88,6 +108,14 @@ func _apply_mat(n: Node, mat: Material) -> void:
 		_apply_mat(c, mat)
 
 
+## 清掉子树里的 group（"player" 会让敌人 AI 认错目标）
+func _strip_groups(n: Node) -> void:
+	for g in n.get_groups():
+		n.remove_from_group(g)
+	for c in n.get_children():
+		_strip_groups(c)
+
+
 ## 去掉子节点上的碰撞体（马的 CollisionShape 会把玩家顶起来）
 func _strip_physics(n: Node) -> void:
 	if n is CollisionShape3D or n is CollisionPolygon3D or n is Area3D:
@@ -98,6 +126,99 @@ func _strip_physics(n: Node) -> void:
 		n.collision_mask = 0
 	for c in n.get_children():
 		_strip_physics(c)
+
+
+## 找到真正带动画的 AnimationPlayer（动作骨架里有空的同名节点）
+func _find_anim_with_clips(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		var ap := n as AnimationPlayer
+		if ap.get_animation_list().size() > 0:
+			return ap
+	for c in n.get_children():
+		var r := _find_anim_with_clips(c)
+		if r != null:
+			return r
+	return null
+
+
+func _find_tree(n: Node) -> AnimationTree:
+	if n is AnimationTree:
+		return n as AnimationTree
+	for c in n.get_children():
+		var r := _find_tree(c)
+		if r != null:
+			return r
+	return null
+
+
+## 走状态机（移动）
+func _travel(state: String) -> void:
+	if _playback != null and _anim_state != state:
+		_anim_state = state
+		_playback.travel(state)
+
+
+## 直接播一格动作（攻击/格挡），靠 body_blend 混上下半身
+func _play_once(clip: String, upper: bool) -> void:
+	if _anim == null or not _anim.has_animation(clip):
+		return
+	if _tree != null:
+		_tree.set("parameters/body_blend/blend_amount", 1.0 if upper else 0.0)
+	_anim.stop()
+	_anim.play(clip, 0.08)
+
+
+## 敌人 AI 会查"现在能不能被格挡"
+func is_in_block_window() -> bool:
+	return _blocking and block_window > 0.0
+
+
+func take_hit(dmg: float) -> void:
+	if _blocking:
+		dmg *= 0.15
+	hp = maxf(hp - dmg, 0.0)
+	_play_once("hit_empty", true)
+
+
+func attack() -> void:
+	if _attack_t > 0.0:
+		return
+	var clips := ["s_attack_left_swing", "s_attack_right_swing", "s_attack_thrust_swing", "s_attack_up_swing"]
+	var clip: String = clips[_attack_i % clips.size()]
+	_attack_i += 1
+	is_attacking = true
+	_play_once(clip, true)
+	if _anim != null:
+		_attack_t = _anim.get_animation(clip).length
+	print("[战斗] ", clip)
+
+
+func set_block(on: bool) -> void:
+	if on == _blocking:
+		return
+	_blocking = on
+	block_window = 0.25 if on else 0.0
+	if on:
+		_play_once("s_block_up", true)
+	else:
+		if _tree != null:
+			_tree.set("parameters/body_blend/blend_amount", 0.0)
+		_anim_state = ""
+		_travel("idle_empty")
+
+
+## 测试用：身边召一个敌人（动作原型的 enemy.tscn，自带 AI）
+func spawn_enemy() -> void:
+	if _enemy != null:
+		return
+	var ps: PackedScene = load("res://action/scenes/enemy.tscn")
+	if ps == null:
+		print("[战斗] 敌人场景加载失败")
+		return
+	_enemy = ps.instantiate()
+	get_parent().add_child(_enemy)
+	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(6, 0, 0)
+	print("[战斗] 召唤敌人")
 
 
 func _find_anim(n: Node) -> AnimationPlayer:
@@ -195,16 +316,28 @@ func _walk(delta: float) -> void:
 		_model_yaw = lerp_angle(_model_yaw, want, clampf(delta * 10.0, 0.0, 1.0))
 		model.rotation.y = _model_yaw
 
-	# 动画状态
+	# 动画状态：骑马走旧的直接播放，步行走 AnimationTree 状态机
 	var moving := dir.length() > 0.01
+	if _attack_t > 0.0:
+		_attack_t = maxf(_attack_t - delta, 0.0)
+		if _attack_t == 0.0:
+			is_attacking = false
+			if _tree != null:
+				_tree.set("parameters/body_blend/blend_amount", 0.0)
+				_anim_state = ""
 	if _riding:
 		_play_anim("ride_gallop" if moving else "ride_trot")
 		if _horse_anim != null:
 			_horse_anim.play("gallop" if moving else "idle", 0.2)
 		if _horse != null:
 			_horse.rotation.y = _model_yaw
-	else:
-		_play_anim("run_forward_empty" if moving else "idle_empty")
+	elif _playback != null:
+		if _blocking:
+			pass
+		elif moving:
+			_travel("run_forward_empty")
+		else:
+			_travel("idle_empty")
 
 
 ## 从当前摄像机位置与朝向脱离身体（策划案 7.5：进入瞬间画面连续）
@@ -288,6 +421,18 @@ func _input(e: InputEvent) -> void:
 		return
 	if e.is_action_pressed("interact") and not e.is_echo():
 		toggle_mount()
+		return
+	if e.is_action_pressed("attack"):
+		attack()
+		return
+	if e.is_action_pressed("block"):
+		set_block(true)
+		return
+	if e.is_action_released("block"):
+		set_block(false)
+		return
+	if e is InputEventKey and e.pressed and not e.echo and (e as InputEventKey).keycode == KEY_G:
+		spawn_enemy()
 		return
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
