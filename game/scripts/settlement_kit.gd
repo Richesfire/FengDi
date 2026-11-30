@@ -109,8 +109,8 @@ static func kit_of(faction: String) -> Dictionary:
 static func tier_scale(kind: String) -> Dictionary:
 	match kind:
 		"都":
-			return {"half": 720.0, "blocks": 6, "wall_scale": 1.0, "palace": true, "houses": 150}
+			return {"half": 760.0, "blocks": 9, "wall_scale": 1.0, "palace": true, "houses": 320}
 		"城":
-			return {"half": 380.0, "blocks": 4, "wall_scale": 0.85, "palace": false, "houses": 80}
+			return {"half": 420.0, "blocks": 7, "wall_scale": 0.85, "palace": false, "houses": 170}
 		_:
-			return {"half": 170.0, "blocks": 3, "wall_scale": 0.55, "palace": false, "houses": 26}
+			return {"half": 190.0, "blocks": 5, "wall_scale": 0.55, "palace": false, "houses": 55}
