@@ -74,10 +74,7 @@ func setup(t: Node3D) -> void:
 		_weapon_hitbox = model.find_child("WeaponHitbox", true, false) as CollisionShape3D
 		if _weapon_hitbox != null:
 			_weapon_hitbox.disabled = true
-		var wa: Node = model.find_child("WeaponArea", true, false)
-		print("[战斗] 武器节点: hitbox=", _weapon_hitbox, " area=", wa,
-			" shape=", (_weapon_hitbox.shape if _weapon_hitbox != null else null),
-			" mask=", (wa.collision_mask if wa is Area3D else -1))
+
 	else:
 		# 兜底：没有动作资产时退回胶囊
 		var body := MeshInstance3D.new()
@@ -201,12 +198,49 @@ func attack() -> void:
 	var clip: String = clips[_attack_i % clips.size()]
 	_attack_i += 1
 	attack_gen += 1
+	_hit_done = false
 	is_attacking = true
 	_play_once(clip, true)
 	if _anim != null:
 		_swing_len = _anim.get_animation(clip).length
 		_attack_t = _swing_len
 	print("[战斗] ", clip)
+
+
+## 挥击窗口内主动查命中（比依赖 body_entered 可靠：Area 从 disabled→enabled 时不保证重发信号）
+var _hit_queries := 0
+var _hit_done := false
+
+func _try_hit() -> void:
+	if _enemy == null:
+		return
+	if _hit_done:
+		return
+	_hit_queries += 1
+	# 不依赖骨骼上的武器碰撞：直接在玩家正前方 1.1 m 处做一个球查询
+	var fwd := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
+	var center := global_position + Vector3(0, 1.0, 0) + fwd * 1.1
+	var params := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.9
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), center)
+	params.collide_with_areas = false
+	params.collide_with_bodies = true
+	params.collision_mask = 1
+	params.exclude = [get_rid()]
+	var space := get_world_3d().direct_space_state
+	var hits: Array[Dictionary] = space.intersect_shape(params, 8)
+	for hit in hits:
+		var b: Node = hit.get("collider") as Node
+		if b == null or b == self or b.is_in_group("player"):
+			continue
+		if b.has_method("take_damage"):
+			b.call("take_damage", 25.0, "left")
+			_hit_done = true
+			print("[战斗] 命中 ", b.name, " 剩余=", b.get("health"))
+			break
+
 
 
 func set_block(on: bool) -> void:
@@ -233,7 +267,8 @@ func spawn_enemy() -> void:
 		return
 	_enemy = ps.instantiate()
 	get_parent().add_child(_enemy)
-	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(2.1, 0, 0)
+	# 正前方 1.2 m（前 = -Z；刀刃有效触及约 1.4 m，敌人胶囊表面约 0.95 m）
+	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(0, 0, -1.2)
 	print("[战斗] 召唤敌人，血量=", _enemy.get("health"))
 
 
@@ -298,8 +333,7 @@ func toggle_mount() -> void:
 func _physics_process(delta: float) -> void:
 	if cam == null:
 		return
-	if _enemy != null and Engine.get_physics_frames() % 180 == 0:
-		print("[战斗] 敌血=", _enemy.get("health"), " 距离=", "%.1f" % global_position.distance_to(_enemy.global_position))
+
 	if soul:
 		_soul(delta)
 	else:
@@ -341,7 +375,11 @@ func _walk(delta: float) -> void:
 		if _weapon_hitbox != null and _swing_len > 0.01:
 			var elapsed := _swing_len - _attack_t
 			# 命中窗口：起手 12% 之后、收招前 45% 之间
-			_weapon_hitbox.disabled = not (elapsed > _swing_len * 0.12 and elapsed < _swing_len * 0.55)
+			var want_on := elapsed > _swing_len * 0.12 and elapsed < _swing_len * 0.55
+			var was_off := _weapon_hitbox.disabled
+			_weapon_hitbox.disabled = not want_on
+			if want_on:
+				_try_hit()
 		if _attack_t == 0.0:
 			is_attacking = false
 			if _weapon_hitbox != null:
