@@ -127,3 +127,17 @@ blender/           人物/马/剑盾的 .blend 源文件
   godot --path game res://action/scenes/main.tscn
   ```
 - 世界观主场景仍是 `res://scenes/main.tscn`（不受影响）
+
+
+---
+
+## 新克隆之后第一件事
+
+```
+初始化.bat
+```
+
+自动完成：数据包就位（或从已有目录建联接）→ Godot 资源导入 → 清孤儿 `.import` → 跑自检（必须 6/6）。
+细节与常见坑见 `docs/交接/新仓库初始化.md`。
+
+> 已有数据目录时可省一次 280 MB 下载：`初始化.bat "D:\旧仓库\game\data"`
