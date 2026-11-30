@@ -25,6 +25,8 @@ var _attack_t := 0.0
 var _attack_i := 0
 var _blocking := false
 var _enemy: Node3D
+var _weapon_hitbox: CollisionShape3D
+var _swing_len := 0.0
 
 ## —— 动作原型敌人 AI 期待的角色接口 ——
 var is_charging := false
@@ -33,6 +35,7 @@ var is_walking := false
 var hp := 100.0
 var max_hp := 100.0
 var block_window := 0.0
+var attack_gen := 0
 var _riding := false
 var _horse: Node3D
 var _horse_anim: AnimationPlayer
@@ -68,6 +71,13 @@ func setup(t: Node3D) -> void:
 			_tree.active = true
 			_playback = _tree.get("parameters/move_state/playback")
 		_tint_model(model, Color(0.66, 0.56, 0.46), 0.86)
+		_weapon_hitbox = model.find_child("WeaponHitbox", true, false) as CollisionShape3D
+		if _weapon_hitbox != null:
+			_weapon_hitbox.disabled = true
+		var wa: Node = model.find_child("WeaponArea", true, false)
+		print("[战斗] 武器节点: hitbox=", _weapon_hitbox, " area=", wa,
+			" shape=", (_weapon_hitbox.shape if _weapon_hitbox != null else null),
+			" mask=", (wa.collision_mask if wa is Area3D else -1))
 	else:
 		# 兜底：没有动作资产时退回胶囊
 		var body := MeshInstance3D.new()
@@ -116,8 +126,12 @@ func _strip_groups(n: Node) -> void:
 		_strip_groups(c)
 
 
-## 去掉子节点上的碰撞体（马的 CollisionShape 会把玩家顶起来）
+## 去掉子节点上的碰撞体（马的 CollisionShape 会把玩家顶起来）；
+## 但**武器子树要放行** —— WeaponArea/WeaponHitbox 是挥击判定用的
 func _strip_physics(n: Node) -> void:
+	var path := str(n.get_path()) if n.is_inside_tree() else str(n.name)
+	if "Weapon" in path or String(n.name).begins_with("Weapon"):
+		return
 	if n is CollisionShape3D or n is CollisionPolygon3D or n is Area3D:
 		n.queue_free()
 		return
@@ -186,10 +200,12 @@ func attack() -> void:
 	var clips := ["s_attack_left_swing", "s_attack_right_swing", "s_attack_thrust_swing", "s_attack_up_swing"]
 	var clip: String = clips[_attack_i % clips.size()]
 	_attack_i += 1
+	attack_gen += 1
 	is_attacking = true
 	_play_once(clip, true)
 	if _anim != null:
-		_attack_t = _anim.get_animation(clip).length
+		_swing_len = _anim.get_animation(clip).length
+		_attack_t = _swing_len
 	print("[战斗] ", clip)
 
 
@@ -217,8 +233,8 @@ func spawn_enemy() -> void:
 		return
 	_enemy = ps.instantiate()
 	get_parent().add_child(_enemy)
-	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(6, 0, 0)
-	print("[战斗] 召唤敌人")
+	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(2.1, 0, 0)
+	print("[战斗] 召唤敌人，血量=", _enemy.get("health"))
 
 
 func _find_anim(n: Node) -> AnimationPlayer:
@@ -282,6 +298,8 @@ func toggle_mount() -> void:
 func _physics_process(delta: float) -> void:
 	if cam == null:
 		return
+	if _enemy != null and Engine.get_physics_frames() % 180 == 0:
+		print("[战斗] 敌血=", _enemy.get("health"), " 距离=", "%.1f" % global_position.distance_to(_enemy.global_position))
 	if soul:
 		_soul(delta)
 	else:
@@ -320,8 +338,14 @@ func _walk(delta: float) -> void:
 	var moving := dir.length() > 0.01
 	if _attack_t > 0.0:
 		_attack_t = maxf(_attack_t - delta, 0.0)
+		if _weapon_hitbox != null and _swing_len > 0.01:
+			var elapsed := _swing_len - _attack_t
+			# 命中窗口：起手 12% 之后、收招前 45% 之间
+			_weapon_hitbox.disabled = not (elapsed > _swing_len * 0.12 and elapsed < _swing_len * 0.55)
 		if _attack_t == 0.0:
 			is_attacking = false
+			if _weapon_hitbox != null:
+				_weapon_hitbox.disabled = true
 			if _tree != null:
 				_tree.set("parameters/body_blend/blend_amount", 0.0)
 				_anim_state = ""

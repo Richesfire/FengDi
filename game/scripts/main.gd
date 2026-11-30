@@ -919,7 +919,12 @@ func _start_game() -> void:
 	if _debug_enemy and player != null:
 		player.call_deferred("spawn_enemy")
 	if _debug_attack and player != null:
-		player.call_deferred("attack")
+		await get_tree().create_timer(1.2).timeout
+		player.call("attack")
+		await get_tree().create_timer(1.0).timeout
+		var e = player.get("_enemy")
+		if e != null:
+			print("[调试] 挥刀后敌血=", e.get("health"))
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
