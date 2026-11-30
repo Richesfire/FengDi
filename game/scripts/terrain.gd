@@ -1883,9 +1883,15 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var pool: Array = by_species.get(ki, by_species.get(0, []))
 		if pool.is_empty():
 			continue
-		var asset: Dictionary = pool[rng.randi() % pool.size()]
 		# LOD：近处 LOD0，中距 LOD1，远处 LOD2
 		var lod_lvl := 0 if rad < 400.0 else (1 if rad < 1400.0 else 2)
+		# 合批策略：近处保留"变体"（看得清差异），中远处**只按物种分桶**，
+		# 同一物种的所有变体并进一个 MultiMesh（取第一个变体），draw call 从 78 降到 ~20
+		var asset: Dictionary
+		if lod_lvl == 0:
+			asset = pool[rng.randi() % pool.size()]
+		else:
+			asset = pool[0]
 		var key := "%s_lod%d" % [str(asset["base"]), lod_lvl]
 		var b: Dictionary = buckets.get(key, {})
 		if b.is_empty():
