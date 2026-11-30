@@ -877,7 +877,8 @@ func _start_game() -> void:
 	if _debug_soul and player != null:
 		player.soul = true
 		var up_h := _debug_up if _debug_up > 0.0 else 120.0
-		player.soul_pos = Vector3(player.global_position.x, up_h, player.global_position.z)
+		var ground := player.global_position.y
+		player.soul_pos = Vector3(player.global_position.x, ground + up_h, player.global_position.z)
 		player.soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
 
 	# 每 30 秒自动存
