@@ -775,9 +775,14 @@ func _find_mesh_node(n: Node) -> MeshInstance3D:
 ## 资产前缀 → tree_kinds() 的下标（tree_mix 用的就是这套编号）
 ## 0 云杉 2 松 4 白桦 5 橡 6 榆 7 柳 8 杨 16 柽柳 18 胡杨（新加，旱区）
 const TREE_SPECIES := {
-	"spruce": 0, "pine": 2, "birch": 4, "oak": 5, "elm": 6,
-	"willow": 7, "poplar": 8, "locust": 6, "walnut": 5,
-	"haloxylon": 16, "euphratica": 18,
+	# 0 云杉 1 冷杉 2 松 3 落叶松 4 白桦 5 橡 6 榆 7 柳 8 杨 9 樟 10 榕 11 竹
+	# 12 棕榈 13 金合欢 14 橄榄 15 柏 16 柽柳 17 猴面包 18 胡杨
+	"spruce": 0, "abies": 1, "fir": 1, "pine": 2, "masson": 2, "larch": 3,
+	"birch": 4, "birch_alt": 4, "oak": 5, "cork_oak": 5, "walnut": 5,
+	"elm": 6, "locust": 6, "willow": 7,
+	"poplar": 8, "shazao": 8, "camphor": 9,
+	"banyan": 10, "bodhi": 10, "bamboo": 11, "palm": 12,
+	"olive": 14, "cypress": 15, "haloxylon": 16, "euphratica": 18,
 }
 
 ## 读 assets/trees 下指定前缀（shrub_ / rock_）的 glb，返回网格数组
@@ -867,10 +872,22 @@ func _load_tree_assets() -> Array:
 static var _grass_tex: ImageTexture
 
 
-func _make_grass_tex() -> ImageTexture:
+## 按地形中心的气候挑草卡片图集：温带 / 旱区 / 南方
+func _grass_sheet_for_climate() -> String:
+	var m := TG.moist_at(center_lon, center_lat)
+	var lat := center_lat
+	if m < 0.45:
+		return "res://data/textures/grass_sheet_arid.png"
+	if lat < 32.0 and m > 0.55:
+		return "res://data/textures/grass_sheet_south.png"
+	return "res://data/textures/grass_sheet.png"
+
+
+func _make_grass_tex(path: String = "") -> ImageTexture:
 	if _grass_tex != null:
 		return _grass_tex
-	var real: Image = Image.load_from_file("res://data/textures/grass_sheet.png")
+	var real_path := path if path != "" else "res://data/textures/grass_sheet.png"
+	var real: Image = Image.load_from_file(real_path)
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
 		_grass_tex = ImageTexture.create_from_image(real)
@@ -1045,7 +1062,7 @@ func _make_grass_card(w: float = 0.55, h: float = 0.58, tilt: float = 0.0) -> Ar
 const VEG_FRAME_MS := 16
 ## 植被总开关：现在关掉（等甘的写实资产接入后再打开）。
 ## 关掉同时省掉 11500 棵树 + 38000 丛草的撒点时间。
-const VEG_ENABLED := false
+const VEG_ENABLED := true
 
 
 ## 粗网格双线性取高度（配合 _scatter_multi 里的 hgrid）
@@ -1358,7 +1375,7 @@ func _build_props(progress: Callable = Callable()) -> void:
 		var gm := ShaderMaterial.new()
 		if gsh != null:
 			gm.shader = gsh
-			gm.set_shader_parameter("albedo_tex", _make_grass_tex())
+			gm.set_shader_parameter("albedo_tex", _make_grass_tex(_grass_sheet_for_climate()))
 			gm.set_shader_parameter("tint", Color(1.0, 1.0, 1.0))
 			gm.set_shader_parameter("wind_strength", 1.0)
 			gm.set_shader_parameter("uv_scale", Vector2(0.25, 0.25))
@@ -1369,7 +1386,7 @@ func _build_props(progress: Callable = Callable()) -> void:
 			"mat": gm,
 		})
 		gi += 1
-	_veg.add_child(await _scatter_multi(grass_specs, GRASS_BY_LF, 22000, 160.0, 7001,
+	_veg.add_child(await _scatter_multi(grass_specs, GRASS_BY_LF, 14000, 160.0, 7001,
 			0.85, 1.35, "grass", gmat))
 	if progress.is_valid():
 		progress.call(0.95)
