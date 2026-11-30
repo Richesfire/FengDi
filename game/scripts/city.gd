@@ -240,7 +240,20 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var tp := Vector3(x + sx * half, h + wall_h * 0.75, z + sz * half)
-			if str(kit["tower"]) == "round":
+			var corner_mesh: Mesh = _mod("cn_corner")
+			if corner_mesh != null:
+				# cn_corner 的 L 形占 -X/-Z 象限；四个角按需旋转让它朝城内
+				var cyaw := 0.0
+				if sx > 0.0 and sz < 0.0:
+					cyaw = PI * 0.5
+				elif sx > 0.0 and sz > 0.0:
+					cyaw = PI
+				elif sx < 0.0 and sz > 0.0:
+					cyaw = PI * 1.5
+				_place_module(corner_mesh, Vector3(x + sx * half, h, z + sz * half), cyaw,
+						wall_h / 11.5)
+				_add_collider(tp, Vector3(16.0, wall_h * 1.4, 16.0))
+			elif str(kit["tower"]) == "round":
 				_add_cyl(tp, tower_r, wall_h * 1.6, palace_mat, true)
 			elif str(kit["tower"]) == "none":
 				pass
@@ -266,42 +279,45 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_box(Vector3(x + d.x * ring, h + 0.14, z + d.z * ring),
 				Vector3(ring * 2.0, 0.1, road_w * 0.7), road_mat, false)
 
-	# —— 街区：院落 + 房屋 ——
-	var blocks := int(tier["blocks"])
-	var cell := (half * 1.94) / float(blocks)
+	# —— 街区：按 40 m 均匀网格铺院落 ——
+	var pitch := 40.0
+	var span := half * 0.88
+	var per_side := int(span * 2.0 / pitch)
 	var house_budget := int(tier["houses"])
 	var placed := 0
-	for ix in blocks:
-		for iz in blocks:
+	for ix in per_side:
+		if placed >= house_budget:
+			break
+		for iz in per_side:
 			if placed >= house_budget:
 				break
-			var bx := x + (float(ix) - float(blocks - 1) * 0.5) * cell
-			var bz := z + (float(iz) - float(blocks - 1) * 0.5) * cell
-			# 避开主街
-			if absf(bx - x) < road_w * 1.2 or absf(bz - z) < road_w * 1.2:
+			var bx := x - span + pitch * (float(ix) + 0.5)
+			var bz := z - span + pitch * (float(iz) + 0.5)
+			# 避开十字主街
+			if absf(bx - x) < road_w * 0.85 or absf(bz - z) < road_w * 0.85:
 				continue
 			# 北侧正中留给宫署/官署
-			if bool(tier["palace"]) and iz == 0 and absf(bx - x) < cell:
+			if iz < 2 and absf(bx - x) < pitch * 2.2:
 				continue
-			if _rng.randf() < 0.08:
-				continue      # 空地/园圃
-			_build_compound(Vector3(bx, h, bz), cell, bld_mat, roof_mat,
+			if _rng.randf() < 0.10:
+				continue
+			_build_compound(Vector3(bx, h, bz), pitch, bld_mat, roof_mat,
 					str(kit["roof_style"]), wall_mat)
 			placed += 1
 
 	# —— 宫城 / 官署 ——
 	if bool(tier["palace"]):
 		var pz := z - half * 0.52
-		_add_box(Vector3(x, h + 3.0, pz), Vector3(cell * 1.9, 6.0, cell * 1.4), ground_mat, true)
-		_add_box(Vector3(x, h + 9.0, pz), Vector3(cell * 1.35, 6.5, cell * 0.95), palace_mat, true)
-		_add_roof(Vector3(x, h + 14.2, pz), Vector3(cell * 1.7, 6.0, cell * 1.3),
+		_add_box(Vector3(x, h + 3.0, pz), Vector3(half * 0.42, 6.0, half * 0.31), ground_mat, true)
+		_add_box(Vector3(x, h + 9.0, pz), Vector3(half * 0.30, 6.5, half * 0.21), palace_mat, true)
+		_add_roof(Vector3(x, h + 14.2, pz), Vector3(half * 0.37, 6.0, half * 0.29),
 				roof_mat, str(kit["roof_style"]))
 	else:
 		# 城的官署：西北角一座大屋
 		var oz := z - half * 0.5
-		_add_box(Vector3(x - half * 0.28, h + 3.5, oz), Vector3(cell * 0.9, 7.0, cell * 0.7),
+		_add_box(Vector3(x - half * 0.28, h + 3.5, oz), Vector3(half * 0.16, 7.0, half * 0.13),
 				palace_mat, true)
-		_add_roof(Vector3(x - half * 0.28, h + 8.5, oz), Vector3(cell * 1.15, 5.0, cell * 0.9),
+		_add_roof(Vector3(x - half * 0.28, h + 8.5, oz), Vector3(half * 0.21, 5.0, half * 0.16),
 				roof_mat, str(kit["roof_style"]))
 
 	# —— 城外：田畴（几块色带）+ 通向城门的路 ——
@@ -382,35 +398,49 @@ func _place_module(mesh: Mesh, pos: Vector3, yaw: float, scale: float) -> void:
 	add_child(mi)
 
 
-## 一组院落：四面矮墙 + 正屋 + 屋顶（院落尺寸随格子）
+## 一组院落：院墙 + 甘的民居模型（没有模型时退回方块）
 func _build_compound(p: Vector3, cell: float, bld_mat: Material, roof_mat: Material,
 		roof_style: String, wall_mat: Material) -> void:
-	var w := cell * (0.72 + _rng.randf() * 0.18)
-	var d := cell * (0.72 + _rng.randf() * 0.18)
+	var house_a: Mesh = _mod("cn_house_a")
+	var house_b: Mesh = _mod("cn_house_b")
+	# 院落尺寸收小：格子太大时房子会显得像空地上的一粒米
+	var plot := minf(cell * 0.86, 40.0)
+	var w := plot
+	var d := plot * 0.92
 	var yard_h := 2.0
 	var t := 1.2
-	# 院墙
 	_add_box(Vector3(p.x, p.y + yard_h * 0.5, p.z - d * 0.5), Vector3(w, yard_h, t), wall_mat, true)
 	_add_box(Vector3(p.x, p.y + yard_h * 0.5, p.z + d * 0.5), Vector3(w, yard_h, t), wall_mat, true)
 	_add_box(Vector3(p.x - w * 0.5, p.y + yard_h * 0.5, p.z), Vector3(t, yard_h, d), wall_mat, true)
 	_add_box(Vector3(p.x + w * 0.5, p.y + yard_h * 0.5, p.z), Vector3(t, yard_h, d), wall_mat, true)
-	# 正屋（偏北）
-	var bw := w * 0.72
-	var bd := d * 0.46
+	if house_a != null:
+		# 正屋朝 +Z（院门方向），随机带厢房的变体
+		var mesh: Mesh = house_a
+		if house_b != null and _rng.randf() < 0.45:
+			mesh = house_b
+		var yaw := 0.0 if _rng.randf() < 0.72 else PI
+		var hpos := Vector3(p.x, p.y, p.z - d * 0.18)
+		_place_module_at(mesh, hpos, yaw, 1.0)
+		_add_collider(hpos + Vector3(0, 2.8, 0), Vector3(9.6, 5.6, 7.4))
+		# 另一侧偶尔再放一间小屋
+		if _rng.randf() < 0.35 and house_a != null:
+			var h2 := Vector3(p.x + w * 0.22, p.y, p.z + d * 0.22)
+			_place_module_at(house_a, h2, PI, 0.85)
+			_add_collider(h2 + Vector3(0, 2.2, 0), Vector3(8.0, 4.6, 6.2))
+		return
+	# 后备：原来的方块房
+	var bw := w * 0.62
+	var bd := d * 0.42
 	var bh := 4.2 + _rng.randf() * 2.2
 	var bz := p.z - d * 0.22
 	_add_box(Vector3(p.x, p.y + bh * 0.5, bz), Vector3(bw, bh, bd), bld_mat, true)
 	_add_roof(Vector3(p.x, p.y + bh + 0.1, bz), Vector3(bw * 1.18, bh * 0.42, bd * 1.25),
 			roof_mat, roof_style)
-	# 侧屋（有些院落有）
-	if _rng.randf() < 0.55:
-		var sw := w * 0.28
-		var sd := d * 0.4
-		var sh := bh * 0.8
-		_add_box(Vector3(p.x + w * 0.28, p.y + sh * 0.5, p.z + d * 0.12),
-				Vector3(sw, sh, sd), bld_mat, true)
-		_add_roof(Vector3(p.x + w * 0.28, p.y + sh + 0.1, p.z + d * 0.12),
-				Vector3(sw * 1.2, sh * 0.4, sd * 1.2), roof_mat, roof_style)
+
+
+## 把构件放到指定点（和 _place_module 相同，但保留独立名字便于以后区分对齐策略）
+func _place_module_at(mesh: Mesh, pos: Vector3, yaw: float, scale: float) -> void:
+	_place_module(mesh, pos, yaw, scale)
 
 
 func _add_merlons(x: float, z: float, half: float, top_y: float, wall_t: float,
