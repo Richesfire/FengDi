@@ -15,7 +15,54 @@ const SETTLE_KINDS := ["都", "城"]     # 县治暂时不建（数量太多，�
 static var _setts: Array = []
 static var _setts_loaded := false
 
+## 城池构件（甘的第 1 批）：名字 → [lod0, lod1] 网格
+static var _mods: Dictionary = {}
+static var _mods_loaded := false
+
 var _rng := RandomNumberGenerator.new()
+
+
+static func _load_modules() -> void:
+	if _mods_loaded:
+		return
+	_mods_loaded = true
+	var dir := DirAccess.open("res://assets/city")
+	if dir == null:
+		return
+	for f in dir.get_files():
+		if not f.ends_with(".glb"):
+			continue
+		var base := f.get_basename()
+		var lod := 0
+		if base.ends_with("_lod1"):
+			lod = 1
+			base = base.substr(0, base.length() - 5)
+		var ps: PackedScene = load("res://assets/city/" + f)
+		if ps == null:
+			continue
+		var inst := ps.instantiate()
+		var mi: MeshInstance3D = null
+		if inst is MeshInstance3D:
+			mi = inst
+		else:
+			for c in inst.get_children():
+				if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+					mi = c
+					break
+		if mi == null or mi.mesh == null:
+			continue
+		if not _mods.has(base):
+			_mods[base] = [null, null]
+		(_mods[base] as Array)[lod] = mi.mesh
+	if not _mods.is_empty():
+		print("[城池] 构件 %d 种：%s" % [_mods.size(), ", ".join(_mods.keys())])
+
+
+func _mod(name: String) -> Mesh:
+	if not _mods.has(name):
+		return null
+	var arr: Array = _mods[name]
+	return arr[0] if arr[0] != null else arr[1]
 var _body: StaticBody3D
 var _mats := {}
 
@@ -70,6 +117,7 @@ func rebuild(clon: float, clat: float) -> void:
 	_mats.clear()
 	_body = StaticBody3D.new()
 	add_child(_body)
+	_load_modules()
 
 	var built := 0
 	for s in _load_settlements():
@@ -108,6 +156,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 
 	_rng.seed = hash(str(s["id"])) + 729
 
+	var road_w_pre := 18.0 if str(s["kind"]) == "都" else 13.0
 	var wall_mat := _mat("wall", kit["wall_color"], float(kit["wall_rough"]))
 	var bld_mat := _mat("bld", kit["bld_color"], 0.9)
 	var roof_mat := _mat("roof", kit["roof_color"], 0.85)
@@ -132,6 +181,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 
 	# —— 城墙：四面，南/北（或仅南）留门洞 ——
 	var gates := int(kit["gates"])
+	var wall_mesh: Mesh = _mod("cn_wall_a")
+	var gate_mesh: Mesh = _mod("cn_gate")
 	var gate_w := 26.0
 	var sides := [
 		{"dir": Vector3(0, 0, -1), "axis": "x"},   # 北
@@ -143,6 +194,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	for sd in sides:
 		var dir: Vector3 = sd["dir"]
 		var has_gate := (si == 1) or (gates >= 2 and si == 0)
+		if wall_mesh != null:
+			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat)
+			si += 1
+			continue
 		var cx := x + dir.x * half
 		var cz := z + dir.z * half
 		if sd["axis"] == "x":
@@ -252,6 +307,63 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_box(Vector3(fx, fh + 0.05, fz), Vector3(fw, 0.12, fd), field, false)
 	# 南门外的路
 	_add_box(Vector3(x, h + 0.1, z + half * 1.35), Vector3(18.0, 0.1, half * 0.9), road_mat, false)
+
+
+## 外向方向 → 绕 Y 的朝向角（+Z 为 0）
+func yaw_of(dir: Vector3) -> float:
+	if dir.z > 0.5:
+		return 0.0
+	if dir.z < -0.5:
+		return PI
+	if dir.x > 0.5:
+		return PI * 0.5
+	return -PI * 0.5
+
+
+## 用构件拼一面墙：从门洞（若有）到两侧墙角，按 16 m 排墙段
+func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
+		has_gate: bool, wall_mesh: Mesh, gate_mesh: Mesh, s: Dictionary,
+		wall_mat: Material, palace_mat: Material) -> void:
+	var scale := wall_h / 11.0
+	var seg_len := 16.0 * scale
+	var gate_w := 24.0 * scale
+	var dir := Vector3(sin(yaw), 0.0, cos(yaw))
+	var tangent := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var base := Vector3(x, 0.0, z) + dir * half
+	var h := TG.height_ll(float(s["lon"]), float(s["lat"]), 0.0)
+	if has_gate and gate_mesh != null:
+		_place_module(gate_mesh, base + Vector3(0, h, 0), yaw, scale)
+		# 门洞两侧的碰撞（中间留 6 m 通道，上方有楼）
+		for sgn in [-1.0, 1.0]:
+			var side_c: Vector3 = base + tangent * (sgn * (gate_w * 0.5 - 4.0 * scale))
+			_add_box(Vector3(side_c.x, h + wall_h * 0.5, side_c.z),
+					Vector3(8.0 * scale, wall_h, 12.0 * scale), wall_mat, true)
+		_add_box(Vector3(base.x, h + wall_h + 1.5, base.z),
+				Vector3(gate_w, 7.0, 14.0 * scale), palace_mat, true)
+	var free := half - (gate_w * 0.5 if has_gate else 0.0)
+	var n := int(free / seg_len)
+	for i in n:
+		var tpos := (gate_w * 0.5 if has_gate else 0.0) + seg_len * (float(i) + 0.5)
+		for sgn in [-1.0, 1.0]:
+			var c: Vector3 = base + tangent * (sgn * tpos)
+			if c.distance_to(base) > half - seg_len * 0.5:
+				continue
+			_place_module(wall_mesh, Vector3(c.x, h, c.z), yaw, scale)
+			_add_box(Vector3(c.x, h + wall_h * 0.5, c.z),
+					Vector3(seg_len, wall_h, 12.0 * scale), wall_mat, true)
+
+
+func _place_module(mesh: Mesh, pos: Vector3, yaw: float, scale: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var b := Basis(Vector3.UP, yaw).scaled(Vector3(scale, scale, scale))
+	# 甘的模块原点在 AABB 的角上（X: -16..0, Z: -12..0），这里把 AABB 的水平中心对到 pos，
+	# Y 保持底部不偏移
+	var a: AABB = mesh.get_aabb()
+	var c := a.position + a.size * 0.5
+	var local := Vector3(-c.x, 0.0, -c.z)
+	mi.transform = Transform3D(b, pos + b * (local * scale))
+	add_child(mi)
 
 
 ## 一组院落：四面矮墙 + 正屋 + 屋顶（院落尺寸随格子）
