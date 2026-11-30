@@ -52,6 +52,13 @@ var map_root: Control
 var clock_label: Label
 var info_label: Label
 var toast_label: Label
+var city_hint: Label
+## 走近提示用的定居点索引（都/城/县治）
+var _hint_setts: Array = []
+var _hint_cells: Dictionary = {}
+var _hint_ready := false
+var _hint_last_pos := Vector2(1e9, 1e9)
+var _hint_now := ""
 var toast_timer: Timer
 
 var clock_min := CLOCK_START            # 游戏内分钟（连续）
@@ -599,6 +606,17 @@ func _build_ui() -> void:
 	info_label.add_theme_constant_override("shadow_offset_y", 1)
 	info_label.position = Vector2(26, 52)
 	ui_layer.add_child(info_label)
+
+	# 走近定居点提示（名字 · 势力 · 上级），默认隐藏
+	city_hint = Label.new()
+	city_hint.add_theme_font_size_override("font_size", 22)
+	city_hint.add_theme_color_override("font_color", Color(0.93, 0.86, 0.66))
+	city_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	city_hint.add_theme_constant_override("shadow_offset_x", 2)
+	city_hint.add_theme_constant_override("shadow_offset_y", 2)
+	city_hint.position = Vector2(26, 74)
+	city_hint.visible = false
+	ui_layer.add_child(city_hint)
 
 	# 生命条（左下）
 
@@ -3401,6 +3419,7 @@ func _process(delta: float) -> void:
 	# 星空/月亮穹顶跟着相机，保证永远在"天上"
 	if _star_dome != null and player != null and player.cam != null:
 		_star_dome.global_position = player.cam.global_position
+	_update_city_hint()
 	if _bb_d != null:
 		_bb_d.poll()
 		if _bb_d.done() or Time.get_ticks_msec() - _bb_t0 > 120000:
@@ -3451,6 +3470,90 @@ func _process(delta: float) -> void:
 	_flash = maxf(_flash - delta * 1.8, 0.0)
 	_maybe_recenter()
 	_rescue()
+
+
+## 建"走近提示"索引：0.1° 网格 → 定居点下标
+func _ensure_hint_index() -> void:
+	if _hint_ready:
+		return
+	_hint_ready = true
+	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	if f == null:
+		return
+	var js: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	var rows: Array = []
+	if typeof(js) == TYPE_DICTIONARY and js.has("settlements"):
+		rows = js["settlements"]
+	elif typeof(js) == TYPE_ARRAY:
+		rows = js
+	for r in rows:
+		if typeof(r) != TYPE_DICTIONARY:
+			continue
+		var kind := str(r.get("kind", ""))
+		var half := 0.0
+		if kind == "都":
+			half = 760.0
+		elif kind == "城":
+			half = 420.0
+		elif kind == "县治":
+			half = 190.0
+		else:
+			continue
+		var idx := _hint_setts.size()
+		_hint_setts.append({
+			"name": str(r.get("name", "")),
+			"faction": str(r.get("faction", "")),
+			"parent": str(r.get("parent", "")),
+			"kind": kind,
+			"lon": float(r.get("lon", 0.0)),
+			"lat": float(r.get("lat", 0.0)),
+			"r": half * 2.2,
+		})
+		var key := Vector2i(int(floor(float(r.get("lat", 0.0)) / 0.1)),
+				int(floor(float(r.get("lon", 0.0)) / 0.1)))
+		if not _hint_cells.has(key):
+			_hint_cells[key] = PackedInt32Array()
+		var arr: PackedInt32Array = _hint_cells[key]
+		arr.append(idx)
+		_hint_cells[key] = arr
+
+
+## 玩家走动 20 m 才重算一次，避免每帧遍历
+func _update_city_hint() -> void:
+	_ensure_hint_index()
+	if player == null or terrain == null or city_hint == null:
+		return
+	var pl := Vector2(player.global_position.x, player.global_position.z)
+	if pl.distance_to(_hint_last_pos) < 20.0:
+		return
+	_hint_last_pos = pl
+	var ll := TG.lonlat_of(pl.x, pl.y, terrain.center_lon, terrain.center_lat)
+	var key := Vector2i(int(floor(ll.y / 0.1)), int(floor(ll.x / 0.1)))
+	var best := ""
+	var best_d := 1e12
+	for di in [-1, 0, 1]:
+		for dj in [-1, 0, 1]:
+			var k := key + Vector2i(di, dj)
+			if not _hint_cells.has(k):
+				continue
+			for idx in (_hint_cells[k] as PackedInt32Array):
+				var s: Dictionary = _hint_setts[idx]
+				var d := TG.distance_m(float(s["lon"]), float(s["lat"]), ll.x, ll.y)
+				if d < float(s["r"]) and d < best_d:
+					best_d = d
+					var faction := str(s["faction"])
+					var parent := str(s["parent"])
+					var tail := ""
+					if faction != "":
+						tail = " · " + faction
+					if parent != "" and parent != faction:
+						tail += " · " + parent
+					best = "%s%s" % [str(s["name"]), tail]
+	if best != _hint_now:
+		_hint_now = best
+		city_hint.text = best
+		city_hint.visible = best != ""
 
 
 func _update_hud() -> void:

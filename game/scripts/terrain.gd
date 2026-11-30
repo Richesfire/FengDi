@@ -976,7 +976,7 @@ func _scatter_multi(specs: Array, lf_map: Dictionary, target: int, radius: float
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3:
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
 			continue
 		var kind := TG.kind_baked(ll.x, ll.y)
 		var prof: Dictionary = TG.BiomeLib.profile_for(kind)
@@ -1120,7 +1120,7 @@ func _scatter_props(mesh: Mesh, target: int, radius: float, seed_i: int,
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3:
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
 			continue
 		# 查预烘焙编号图（0.5 µs/次）就够判密度组，不必再算一遍完整分类
 		var kind := TG.kind_baked(ll.x, ll.y)
@@ -1324,7 +1324,7 @@ func _scatter_special(mesh: Mesh, target: int, radius: float, seed_i: int,
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3:
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
 			continue
 		if TG.kind_baked(ll.x, ll.y) != match_lf:
 			continue
@@ -1856,7 +1856,7 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3:
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
 			continue
 		var h_rough := TG.dem_at(ll.x, ll.y)
 		# 水下不长东西（海/湖）
