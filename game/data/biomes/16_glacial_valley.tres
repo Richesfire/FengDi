@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BiomeProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/biome_profile.gd" id="1_f0vla"]
+
+[resource]
+script = ExtResource("1_f0vla")
+id = "glacial_valley"
+display_name = "冰川谷"
+category = "冰雪地貌"
+subtype = "U 形谷"
+disp_tiles = Array[int]([9, 8])
+disp_amp = 4.5
+disp_scale = 280.0
+tex_tiles = Array[int]([8, 5, 6, 11])
+special_kind = 4
+special_density = 0.22
+grass = 0.02
+rock = 0.22
+tree = 0.05

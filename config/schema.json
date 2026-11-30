@@ -1,0 +1,181 @@
+{
+  "_comment": "配置表 schema。改表结构先改这里，再跑 同步配置表.bat。",
+  "version": 1,
+  "tables": {
+    "settlements": {
+      "file": "settlements.xlsx",
+      "output": "settlements.json",
+      "json_key": "settlements",
+      "key": "id",
+      "fields": {
+        "id": {
+          "type": "string",
+          "required": true,
+          "desc": "唯一标识"
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "desc": "显示名"
+        },
+        "type": {
+          "type": "enum",
+          "values": [
+            "capital",
+            "city",
+            "town",
+            "fort",
+            "village"
+          ],
+          "desc": "等级"
+        },
+        "faction": {
+          "type": "string",
+          "desc": "所属势力"
+        },
+        "rank": {
+          "type": "int",
+          "desc": "同级排序"
+        },
+        "lon": {
+          "type": "float",
+          "min": -180.0,
+          "max": 180.0,
+          "desc": "经度"
+        },
+        "lat": {
+          "type": "float",
+          "min": -90.0,
+          "max": 90.0,
+          "desc": "纬度"
+        },
+        "level": {
+          "type": "enum",
+          "values": [
+            "都",
+            "县",
+            "点",
+            "邑"
+          ],
+          "desc": "层级"
+        },
+        "parent": {
+          "type": "string",
+          "desc": "上级（郡/行省）"
+        },
+        "language": {
+          "type": "enum",
+          "values": [
+            "中原",
+            "楚",
+            "草原",
+            "西域",
+            "地中海",
+            "印度"
+          ],
+          "desc": "语族"
+        },
+        "kind": {
+          "type": "enum",
+          "values": [
+            "都",
+            "城",
+            "县治",
+            "港",
+            "关",
+            "渡",
+            "圣所",
+            "陵",
+            "遗迹",
+            "游牧营地",
+            "邑"
+          ],
+          "desc": "类型（细分；工作表名可代替此列）"
+        },
+        "answer": {
+          "type": "enum",
+          "values": [
+            "王",
+            "钉",
+            "问",
+            "穿",
+            "苦",
+            "贩",
+            "守旧",
+            "逃",
+            "巫",
+            "藏",
+            "献",
+            "走",
+            "法",
+            "无",
+            "远",
+            "—"
+          ],
+          "desc": "答法"
+        },
+        "zone": {
+          "type": "enum",
+          "values": [
+            "核心",
+            "走廊",
+            "真空"
+          ],
+          "desc": "区域类型"
+        },
+        "region": {
+          "type": "string",
+          "desc": "区域（关中/中原/恒河…）"
+        },
+        "density": {
+          "type": "string",
+          "desc": "密度档（1:1 / 1:2 / 1:10）"
+        },
+        "role": {
+          "type": "string",
+          "desc": "玩法角色"
+        },
+        "name_orig": {
+          "type": "string",
+          "desc": "外文名（地图上画在中文名下面一行小字）"
+        },
+        "icon": {
+          "type": "string",
+          "desc": "图标 PNG 名"
+        },
+        "image": {
+          "type": "string",
+          "desc": "详情页展示图"
+        },
+        "note": {
+          "type": "string",
+          "desc": "一句话简介"
+        }
+      },
+      "checks": [
+        {
+          "kind": "unique",
+          "field": "id"
+        },
+        {
+          "kind": "unique_pair",
+          "field": "type",
+          "group_by": "faction",
+          "value": "capital",
+          "message": "每个势力只能有一个都城"
+        },
+        {
+          "kind": "requires",
+          "when": {
+            "field": "type",
+            "value": "capital"
+          },
+          "field": "faction",
+          "message": "都城必须属于某个势力"
+        }
+      ],
+      "sheets": "all",
+      "kind_column": "kind"
+    }
+  }
+}
