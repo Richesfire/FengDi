@@ -3550,8 +3550,8 @@ func _update_city_hint() -> void:
 				var d := TG.distance_m(float(s["lon"]), float(s["lat"]), ll.x, ll.y)
 				if d < float(s["r"]) and d < best_d:
 					best_d = d
-					var faction := str(s["faction"])
-					var parent := str(s["parent"])
+					var faction := "" if s["faction"] == null else str(s["faction"])
+					var parent := "" if s["parent"] == null else str(s["parent"])
 					var tail := ""
 					if faction != "":
 						tail = " · " + faction
