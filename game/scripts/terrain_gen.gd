@@ -483,6 +483,59 @@ static func world_settlements() -> Array:
 
 
 ## 城市权重与手工高程：x = 权重（1=完全手工地面），y = 手工高程
+## 城镇遮罩：都/城 的圆域（0.1° 网格索引），植被撒点要跳过
+static var _town_cells: Dictionary = {}
+static var _towns_ready := false
+
+static func _ensure_towns() -> void:
+	if _towns_ready:
+		return
+	_towns_ready = true
+	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	if f == null:
+		return
+	var js: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	var rows: Array = []
+	if typeof(js) == TYPE_DICTIONARY and js.has("settlements"):
+		rows = js["settlements"]
+	elif typeof(js) == TYPE_ARRAY:
+		rows = js
+	for r in rows:
+		if typeof(r) != TYPE_DICTIONARY:
+			continue
+		var kind := str(r.get("kind", ""))
+		var rad := 0.0
+		if kind == "都":
+			rad = 800.0
+		elif kind == "城":
+			rad = 450.0
+		else:
+			continue
+		var lon := float(r.get("lon", 0.0))
+		var lat := float(r.get("lat", 0.0))
+		var key := Vector2i(int(floor(lat / 0.1)), int(floor(lon / 0.1)))
+		if not _town_cells.has(key):
+			_town_cells[key] = []
+		(_town_cells[key] as Array).append(Vector3(lon, lat, rad))
+
+
+## 该经纬度是否落在某座都/城内（含 10% 余量）
+static func in_town(lon: float, lat: float) -> bool:
+	_ensure_towns()
+	var key := Vector2i(int(floor(lat / 0.1)), int(floor(lon / 0.1)))
+	for di in [-1, 0, 1]:
+		for dj in [-1, 0, 1]:
+			var k := key + Vector2i(di, dj)
+			if not _town_cells.has(k):
+				continue
+			for v in (_town_cells[k] as Array):
+				var d: float = distance_m(lon, lat, float(v.x), float(v.y))
+				if d < float(v.z) * 1.1:
+					return true
+	return false
+
+
 static func city_blend(lon: float, lat: float) -> Vector2:
 	var best_w := 0.0
 	var best_h := 0.0

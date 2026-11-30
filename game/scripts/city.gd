@@ -150,9 +150,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			var qh := TG.height_ll(lon + qx / mdeg_lon, lat - qz / 110540.0, 0.0)
 			h_max = maxf(h_max, qh)
 			h_min = minf(h_min, qh)
-	if h_max - h > 2.5:
-		h = h_max - 2.5
-	var skirt := clampf(h - h_min, 0.0, 2.5)
+	# 台面必须高过城内任何一点的原始地形，否则绿地形会从城里顶出来；
+	# 挡土墙仍封顶 3 m，不至于把墙身挡住
+	h = maxf(h, h_max + 0.3)
+	var skirt := clampf(h - h_min, 0.0, 3.0)
 
 	var kit := Kit.kit_of(str(s["faction"]))
 	var tier := Kit.tier_scale(str(s["kind"]))
@@ -359,6 +360,12 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 			_place_module(wall_mesh, Vector3(c.x, h, c.z), yaw, scale)
 			_add_collider(Vector3(c.x, h + wall_h * 0.5, c.z),
 					Vector3(seg_len, wall_h, 12.0 * scale))
+			# 马面：每 4 段向外凸出一个平台，城墙才有"节奏"
+			if i % 4 == 2:
+				var out := Vector3(sin(yaw), 0.0, cos(yaw))
+				var mp: Vector3 = c + out * (6.0 * scale + 6.0 * scale)
+				_add_box(Vector3(mp.x, h + wall_h * 0.5, mp.z),
+						Vector3(8.0 * scale, wall_h, 12.0 * scale), wall_mat, true)
 
 
 func _place_module(mesh: Mesh, pos: Vector3, yaw: float, scale: float) -> void:
