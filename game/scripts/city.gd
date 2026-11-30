@@ -252,6 +252,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 					cyaw = PI * 1.5
 				_place_module(corner_mesh, Vector3(x + sx * half, h, z + sz * half), cyaw,
 						wall_h / 11.5)
+				var tower_mesh: Mesh = _mod("cn_tower")
+				if tower_mesh != null:
+					_place_module(tower_mesh, Vector3(x + sx * half, h + 3.0, z + sz * half),
+							cyaw, 1.0)
 				_add_collider(tp, Vector3(16.0, wall_h * 1.4, 16.0))
 			elif str(kit["tower"]) == "round":
 				_add_cyl(tp, tower_r, wall_h * 1.6, palace_mat, true)
@@ -283,14 +287,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var pitch := 40.0
 	var span := half * 0.88
 	var per_side := int(span * 2.0 / pitch)
-	var house_budget := int(tier["houses"])
 	var placed := 0
 	for ix in per_side:
-		if placed >= house_budget:
-			break
 		for iz in per_side:
-			if placed >= house_budget:
-				break
 			var bx := x - span + pitch * (float(ix) + 0.5)
 			var bz := z - span + pitch * (float(iz) + 0.5)
 			# 避开十字主街
@@ -299,19 +298,30 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			# 北侧正中留给宫署/官署
 			if iz < 2 and absf(bx - x) < pitch * 2.2:
 				continue
-			if _rng.randf() < 0.10:
+			if _rng.randf() < 0.28:
 				continue
 			_build_compound(Vector3(bx, h, bz), pitch, bld_mat, roof_mat,
 					str(kit["roof_style"]), wall_mat)
 			placed += 1
 
 	# —— 宫城 / 官署 ——
-	if bool(tier["palace"]):
+	var yamen: Mesh = _mod("cn_yamen")
+	if bool(tier["palace"]) and yamen != null:
+		# 都：宫城 - 在高台上放官署作为正殿
+		var pz2 := z - half * 0.52
+		_add_box(Vector3(x, h + 1.6, pz2), Vector3(half * 0.42, 3.2, half * 0.31), ground_mat, true)
+		_place_module(yamen, Vector3(x, h + 3.2, pz2), 0.0, 1.0)
+	elif bool(tier["palace"]):
 		var pz := z - half * 0.52
 		_add_box(Vector3(x, h + 3.0, pz), Vector3(half * 0.42, 6.0, half * 0.31), ground_mat, true)
 		_add_box(Vector3(x, h + 9.0, pz), Vector3(half * 0.30, 6.5, half * 0.21), palace_mat, true)
 		_add_roof(Vector3(x, h + 14.2, pz), Vector3(half * 0.37, 6.0, half * 0.29),
 				roof_mat, str(kit["roof_style"]))
+	elif yamen != null:
+		# 城：西北角放官署
+		var oz2 := z - half * 0.5
+		_add_box(Vector3(x - half * 0.28, h + 0.45, oz2), Vector3(28.0, 0.9, 16.0), ground_mat, true)
+		_place_module(yamen, Vector3(x - half * 0.28, h + 0.9, oz2), 0.0, 1.0)
 	else:
 		# 城的官署：西北角一座大屋
 		var oz := z - half * 0.5
@@ -376,8 +386,11 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 			_place_module(wall_mesh, Vector3(c.x, h, c.z), yaw, scale)
 			_add_collider(Vector3(c.x, h + wall_h * 0.5, c.z),
 					Vector3(seg_len, wall_h, 12.0 * scale))
-			# 马面：每 4 段向外凸出一个平台，城墙才有"节奏"
-			if i % 4 == 2:
+			# 马面：每 4 段换成 cn_wall_b（自带马面）
+			if i % 4 == 2 and _mod("cn_wall_b") != null:
+				_place_module(_mod("cn_wall_b"), Vector3(c.x, h, c.z), yaw, scale)
+			# 后备：程序化凸台
+			if i % 4 == 2 and _mod("cn_wall_b") == null:
 				var out := Vector3(sin(yaw), 0.0, cos(yaw))
 				var mp: Vector3 = c + out * (6.0 * scale + 6.0 * scale)
 				_add_box(Vector3(mp.x, h + wall_h * 0.5, mp.z),
