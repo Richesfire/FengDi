@@ -123,10 +123,22 @@ func _spawn_horse_in_front() -> void:
 	add_child(horse)
 	horse.top_level = true
 	horse.add_to_group("horse")
+	# IAS 的 MountArea 资产里只有 4.01×2.5×5 且带 0.36 缩放 → 实际 1.44×0.9×1.8 m，
+	# 玩家站在 4 m 外永远进不去，can_mount 恒为 false（按 F 无反应的真因之一）。
+	# 运行时换成覆盖 ±6 m 的大盒，不改 IAS 资产文件。
+	var ma := horse.get_node_or_null("MountArea") as Area3D
+	if ma != null:
+		var cs := ma.get_node_or_null("CollisionShape3D") as CollisionShape3D
+		if cs != null:
+			var box := BoxShape3D.new()
+			box.size = Vector3(12.0, 4.0, 12.0)
+			cs.shape = box
+			cs.transform = Transform3D(Basis(), Vector3(0.0, 1.2, 0.0))   # 去掉 0.36 缩放，中心抬到胸口
 	var fwd := -rig.global_transform.basis.z
 	var side := rig.global_transform.basis.x
-	# 卫士在 45°/135°/225°/315° 的 6 m 处；马放正右侧 4.2 m，两边都不挤
-	horse.global_position = rig.global_position + side * 4.2 + fwd * 0.6
+	# IAS 的 _find_mount_target 有两道门：① can_mount（MountArea 重叠）② **镜头必须朝着马**（dot≥0.5，约 ±60°）。
+	# 所以马不能放正侧面——90° 时 dot≈0，按 F 永远没反应。放前方 18°：在锥内，也避开 45° 的卫士。
+	horse.global_position = rig.global_position + fwd * 4.5 + side * 1.5
 	if terrain != null:
 		horse.global_position.y = terrain.height_xyz(horse.global_position.x, horse.global_position.z, 6.0)
 
@@ -280,14 +292,46 @@ func spawn_guard_ring(count: int, radius: float) -> void:
 
 
 ## 调试：走到马旁边并触发 IAS 的上马（--ride 用）
+## 注意：`can_mount()` 走的是 `mount_area.overlaps_body()`，**传送后必须等物理帧**，
+## 否则同帧内 overlap 还是旧值，_try_mount 必然失败（之前 --ride 一直没反应就是这个）。
 func debug_mount() -> void:
 	if horse == null or rig == null:
 		return
-	rig.global_position = horse.global_position + Vector3(0, 0.2, 0)
+	# 必须移「外壳」而不是移 rig：rig 是 top_level，外壳的 _physics_process 会把它拉回来。
+	# 落点要在马的**后方 2 m**（沿镜头朝前方向），这样 to_horse 与 view_forward 同向、dot≈1，
+	# 才过得去 IAS 的「镜头必须朝向马」那关；直接站到马身上 dot=-1 反而会被拒。
+	var vf := -cam.global_transform.basis.z
+	vf.y = 0.0
+	vf = vf.normalized() if vf.length_squared() > 0.0001 else Vector3(0, 0, -1)
+	global_position = horse.global_position - vf * 2.0
+	rig.velocity = Vector3.ZERO
+	# 等物理帧：① 外壳在这一帧把 rig 拉过来 ② 物理服务器要再跑一两步才把新的 AABB 重叠登记进 Area
+	for i in 6:
+		await get_tree().physics_frame
+	# —— 诊断：把上马链路逐段打出来 ——
+	var ma = horse.get("mount_area")
+	print("[上马诊断] 马=", horse.global_position, " 玩家=", rig.global_position,
+		" 组内马数=", get_tree().get_nodes_in_group("horse").size())
+	print("[上马诊断] mount_area=", ma, " can_mount=",
+		horse.call("can_mount", rig) if horse.has_method("can_mount") else "无此方法")
+	if ma != null:
+		print("[上马诊断] area: monitoring=", ma.monitoring, " layer=", ma.collision_layer,
+			" mask=", ma.collision_mask, " 重叠body=", ma.get_overlapping_bodies().size(),
+			" 名字=", ma.get_overlapping_bodies().map(func(b): return b.name))
+		var csx = ma.get_node_or_null("CollisionShape3D")
+		print("[上马诊断] area 形状=", csx.shape if csx else "无", " 禁用=", csx.disabled if csx else "-")
+	print("[上马诊断] rig: 类型=", rig.get_class(), " layer=", rig.collision_layer,
+		" mask=", rig.collision_mask)
+	if rig.has_method("_find_mount_target"):
+		var t = rig.call("_find_mount_target")
+		print("[上马诊断] _find_mount_target=", t)
 	if rig.has_method("_try_mount"):
 		rig.call("_try_mount")
 	elif rig.has_method("try_mount"):
 		rig.call("try_mount")
+	await get_tree().physics_frame
+	print("[外壳] 上马后 riding=", rig.get("riding"), " is_mounting=", rig.get("is_mounting"),
+		" 马=", rig.get("mount_horse"))
 
 
 func spawn_enemy() -> void:
