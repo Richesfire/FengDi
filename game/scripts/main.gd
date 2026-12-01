@@ -93,6 +93,7 @@ var _debug_air_y := 0.0
 var _debug_pitch := 0.0
 var _debug_ride := false
 var _debug_enemy := false
+var _debug_enemy_n := 1
 var _debug_attack := false
 var _debug_hour := -1.0
 var _debug_demtest := PackedStringArray()
@@ -308,6 +309,9 @@ func _parse_args() -> void:
 			_debug_ride = true
 		elif a == "--enemy":
 			_debug_enemy = true
+		elif a.begins_with("--enemies="):
+			_debug_enemy = true
+			_debug_enemy_n = int(a.substr(10))
 		elif a == "--attack":
 			_debug_attack = true
 		elif a.begins_with("--shot="):
@@ -353,6 +357,9 @@ func _parse_args() -> void:
 			_debug_ride = true
 		elif a == "--enemy":
 			_debug_enemy = true
+		elif a.begins_with("--enemies="):
+			_debug_enemy = true
+			_debug_enemy_n = int(a.substr(10))
 		elif a == "--attack":
 			_debug_attack = true
 		elif a.begins_with("--hour="):
@@ -917,7 +924,8 @@ func _start_game() -> void:
 		player.call_deferred("summon_horse")
 		player.call_deferred("toggle_mount")
 	if _debug_enemy and player != null:
-		player.call_deferred("spawn_enemy")
+		for _i in _debug_enemy_n:
+			player.call_deferred("spawn_enemy")
 	if _debug_attack and player != null:
 		await get_tree().create_timer(1.2).timeout
 		player.call("attack")

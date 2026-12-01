@@ -25,6 +25,7 @@ var _attack_t := 0.0
 var _attack_i := 0
 var _blocking := false
 var _enemy: Node3D
+var _enemies: Array = []
 var _weapon_hitbox: CollisionShape3D
 var _swing_len := 0.0
 var _restore_tree := false
@@ -340,7 +341,7 @@ func set_block(on: bool) -> void:
 
 ## 测试用：身边召一个敌人（动作原型的 enemy.tscn，自带 AI）
 func spawn_enemy() -> void:
-	if _enemy != null:
+	if _enemies.size() >= 6:
 		return
 	var ps: PackedScene = load("res://action/scenes/enemy.tscn")
 	if ps == null:
@@ -349,7 +350,9 @@ func spawn_enemy() -> void:
 	_enemy = ps.instantiate()
 	get_parent().add_child(_enemy)
 	# 正前方 1.2 m（前 = -Z；刀刃有效触及约 1.4 m，敌人胶囊表面约 0.95 m）
-	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(0, 0, -1.4)
+	var ang := float(_enemies.size() - 1) * 0.6 - 0.3
+	var off := Basis(Vector3.UP, yaw) * Vector3(sin(ang) * 1.4, 0, -cos(ang) * 1.4)
+	_enemy.global_position = global_position + off
 	print("[战斗] 召唤敌人，血量=", _enemy.get("health"))
 
 
