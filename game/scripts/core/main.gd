@@ -1,13 +1,13 @@
 extends Node3D
 ## 主控：主菜单 → 游戏；小地图 + TAB 十字 + 大地图 + 世界时间
 
-const TG := preload("res://scripts/terrain_gen.gd")
-const LFDB := preload("res://scripts/landform_db.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
+const LFDB := preload("res://scripts/world/landform_db.gd")
 ## 聚落图标：直接用原始 PNG，换图不用重新导入
 const ICON_DIR := "res://assets/map_icons"
 static var _icon_cache := {}
-const MapDetail := preload("res://scripts/map_detail.gd")
-const TestHarness := preload("res://scripts/test_harness.gd")
+const MapDetail := preload("res://scripts/world/map_detail.gd")
+const TestHarness := preload("res://scripts/core/test_harness.gd")
 
 ## 世界地图逻辑尺寸（屏幕矩形按它算；纹理可以更高清地拉伸上去）
 const LAT_LIMIT := 85.0      # 裁掉极区（等距圆柱在极点会拉伸）
@@ -862,7 +862,7 @@ func _start_game() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	terrain = load("res://scripts/terrain.gd").new()
+	terrain = load("res://scripts/world/terrain.gd").new()
 	TG.preload_river_levels()   # 预加载河道水位（必须在地形构建前）
 	add_child(terrain)
 
@@ -893,7 +893,8 @@ func _start_game() -> void:
 	_boot_set(0.98)
 	await get_tree().process_frame
 
-	player = load("res://scripts/player_host.gd").new()
+	var ps: PackedScene = load("res://scenes/player/player_host.tscn")
+	player = ps.instantiate() if ps != null else load("res://scripts/player/player_host.gd").new()
 	add_child(player)
 	player.setup(terrain)
 	if sv.has("yaw"):

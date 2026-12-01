@@ -2,7 +2,7 @@ extends SceneTree
 ## 诊断地貌分类：打印若干点的 h / 坡度 / 起伏 / 分类
 
 func _init() -> void:
-	var tg = load("res://scripts/terrain_gen.gd")
+	var tg = load("res://scripts/world/terrain_gen.gd")
 	tg.ensure_loaded()
 	var pts := [[116.0, 32.0], [114.0, 35.0], [108.7, 34.3], [87.0, 43.0],
 			[-100.0, 40.0], [105.0, 30.0], [121.0, 31.0]]

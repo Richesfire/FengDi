@@ -21,7 +21,7 @@ const PTS := [
 
 
 func _init() -> void:
-	var tg = load("res://scripts/terrain_gen.gd")
+	var tg = load("res://scripts/world/terrain_gen.gd")
 	tg.ensure_loaded()
 	print("地点              经度    纬度   高程   分类")
 	for p in PTS:

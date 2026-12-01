@@ -2,7 +2,7 @@ extends SceneTree
 ## 打印若干点的湿度/温度/高程，用于校准荒漠判定
 
 func _init() -> void:
-	var tg = load("res://scripts/terrain_gen.gd")
+	var tg = load("res://scripts/world/terrain_gen.gd")
 	tg.ensure_loaded()
 	var pts := [[10.0, 23.0], [45.0, 22.0], [132.0, -25.0], [-112.0, 33.0],
 			[88.0, 40.0], [60.0, 30.0], [20.0, 15.0], [15.0, 28.0]]

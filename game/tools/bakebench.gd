@@ -3,7 +3,7 @@ extends SceneTree
 ## 用法：godot --headless --script res://tools/bakebench.gd
 
 func _init() -> void:
-	var MD = load("res://scripts/map_detail.gd")
+	var MD = load("res://scripts/world/map_detail.gd")
 	var d = MD.new()
 	d.setup(100.0, 27.0, 106.0, 23.0, 920, 570)
 	var t0 := Time.get_ticks_msec()

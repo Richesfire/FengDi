@@ -9,7 +9,7 @@ extends Node
 ## 命名注意：`m.` 前缀是故意的（main 的私有成员）；常量另起名字（Gen / Detail），
 ## 否则会和 main.gd 的同名 const 冲突。
 
-const Gen := preload("res://scripts/terrain_gen.gd")
+const Gen := preload("res://scripts/world/terrain_gen.gd")
 
 ## main 节点（Node3D）。故意不标类型：要用的是 main 的私有成员，标成 Node/Node3D
 ## 会让静态检查报"方法/成员不存在"。
@@ -514,7 +514,7 @@ func _city_test() -> void:
 
 
 func _spawn_enemy(offset: Vector3) -> Node3D:
-	var e: Node3D = load("res://scripts/enemy.gd").new()
+	var e: Node3D = load("res://scripts/world/enemy.gd").new()
 	m.add_child(e)
 	var x := offset.x
 	var z := offset.z

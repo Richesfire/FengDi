@@ -2,7 +2,7 @@ extends SceneTree
 ## 单点诊断：给一串 "经度,纬度"，打印高程 / 实时分类 / 烘焙编号 / 掩膜是否判水。
 ## 用法：godot --headless --path ias --script res://tools/probe_at.gd -- 120.5,34 121.0,33.5
 
-const TG := preload("res://scripts/terrain_gen.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
 
 
 func _init() -> void:

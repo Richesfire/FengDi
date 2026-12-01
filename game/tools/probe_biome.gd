@@ -3,8 +3,8 @@ extends SceneTree
 ## 用法：godot --headless --path ias --script res://tools/probe_biome.gd
 ## 判据：第 k 行右边应当是 k 号地貌自己的配置（花岗岩山地 → mtn_granite）。
 
-const TG := preload("res://scripts/terrain_gen.gd")
-const Lib := preload("res://scripts/biome_library.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
+const Lib := preload("res://scripts/world/biome_library.gd")
 
 
 func _init() -> void:

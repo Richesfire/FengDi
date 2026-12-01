@@ -2,7 +2,7 @@ extends SceneTree
 ## 诊断：在给定矩形里网格采样，比较「实时分类」和「烘焙编号图」，看两边是否一致。
 ## 用法：godot --headless --path ias --script res://tools/probe_grid.gd -- 113 117 35 38 0.25
 
-const TG := preload("res://scripts/terrain_gen.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
 
 
 func _init() -> void:

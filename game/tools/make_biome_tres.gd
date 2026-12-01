@@ -12,8 +12,8 @@ extends SceneTree
 ##  `probe_biome.gd` 会把这类差异打出来）。改参数请改 .tres 或 DEFAULTS 其中一处再同步另一处。
 
 func _init() -> void:
-	var Lib = load("res://scripts/biome_library.gd")
-	var PS = load("res://scripts/biome_profile.gd")
+	var Lib = load("res://scripts/world/biome_library.gd")
+	var PS = load("res://scripts/world/biome_profile.gd")
 	DirAccess.make_dir_recursive_absolute("res://data/biomes")
 	var by_id := {}
 	for d in Lib.DEFAULTS:
