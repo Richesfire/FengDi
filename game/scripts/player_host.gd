@@ -92,9 +92,12 @@ func setup(t: Node3D) -> void:
 		rig.add_to_group("player")
 	_spawn_horse_in_front()
 	if terrain != null:
-		rig.global_position = Vector3(0, terrain.height_xyz(0, 0, 6.0) + 3.0, 0)
+		# 直接站在地面上（IAS 不会自己落地，出生时不能给 +3 m）
+		var gh: float = terrain.height_xyz(0, 0, 6.0)
+		rig.global_position = Vector3(0, gh + 0.05, 0)
+		rig.velocity = Vector3.ZERO
 	else:
-		rig.global_position = Vector3(0, 3, 0)
+		rig.global_position = Vector3(0, 0.05, 0)
 
 	soul_pos = rig.global_position + Vector3(0, 30, 30)
 	_hide_ias_health_bar()
