@@ -266,10 +266,10 @@ func _ready() -> void:
 		if uargs.has("--mapbench"):
 			_th()._map_bench()
 	else:
-		_hide_boot()
 		if _debug_shot != "":
 			_take_shot(_debug_shot, _debug_shot_delay)
 		_run_shots()
+	_hide_boot()
 
 	_bug_unused()
 
@@ -278,12 +278,34 @@ func _ready() -> void:
 ## 部队/辎重系统还没做（docs\交接\交接_地图系统.md §7），先用调试开关驱动：
 ##   --party 带部队 30、--cart 带辎重车 22、都不给 = 单人快马 70。
 ## 等招兵/粮草做出来，把这里换成读队伍状态即可，别改速度表本身。
+func _is_riding() -> bool:
+	if player == null:
+		return false
+	var r = player.get("is_riding")
+	if r == null and player.has_method("is_riding"):
+		r = player.call("is_riding")
+	return bool(r) if r != null else false
+
+
+## 咸阳：到达点周围一圈敌人（像动作系统测试场景那样固定摆好）
+var _xianyang_guards_done := false
+
+func _spawn_xianyang_guards() -> void:
+	if _xianyang_guards_done or player == null:
+		return
+	_xianyang_guards_done = true
+	if not player.has_method("spawn_guard_ring"):
+		return
+	player.call("spawn_guard_ring", 4, 6.0)
+
+
 func _march_km_per_day() -> float:
 	if _flags.has("--cart"):
 		return MARCH_KM_CART
 	if _flags.has("--party"):
 		return MARCH_KM_PARTY
-	return MARCH_KM_SOLO
+	# 骑马才按单人 70 km/日；步行明显更慢（马只影响旅行耗时）
+	return MARCH_KM_SOLO if _is_riding() else 30.0
 
 
 ## 调试参数：--at lon,lat   --fresh   --shot 路径.png
@@ -973,6 +995,7 @@ func _start_game() -> void:
 
 	_update_hud()
 	_update_sun()
+	_spawn_xianyang_guards()
 	_hide_boot()
 	# 开局直接接管鼠标，不用再点一下
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1284,6 +1307,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	await terrain._build_vegetation(_on_build_progress)
 	player.soul = false
 	player.global_position = Vector3(0, terrain.height_xyz(0, 0) + 0.2 + _debug_up, 0)
+	if player.has_method("sync_horse_after_travel"):
+		player.call("sync_horse_after_travel")
+	_spawn_xianyang_guards()
 	_update_hud()
 	_update_sun()
 	toast("行 %d 公里，历时 %s 日" % [int(round(dist_km)), _cn(int(round(days)))])
@@ -1293,6 +1319,7 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_mini_pos = Vector2(1e9, 1e9)
 	_traveling = false
 
+	_spawn_xianyang_guards()
 	_hide_boot()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().process_frame
@@ -3430,6 +3457,7 @@ func _do_recenter(px: float, pz: float) -> void:
 	player.velocity = Vector3.ZERO
 	_mini_pos = Vector2(1e9, 1e9)
 	_update_hud()
+	_spawn_xianyang_guards()
 	_hide_boot()
 	_recentering = false
 	print("[地形] 跟随重建 -> %.3f, %.3f，用时 %d ms"
@@ -3634,6 +3662,11 @@ func _update_hud() -> void:
 	var h: float = TG.macro_height(clon, clat)
 	var b: int = TG.biome_at(clon, clat, h)
 	var lf: int = TG.landform_kind(clon, clat, h)
+	var in_game: bool = state == St.GAME
+	if hp_bg != null:
+		hp_bg.visible = in_game
+	if hp_fill != null:
+		hp_fill.visible = in_game
 	if hp_fill != null and player != null:
 		var hp_v := 100.0
 		var hp_max := 100.0

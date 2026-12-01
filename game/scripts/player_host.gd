@@ -82,12 +82,54 @@ func setup(t: Node3D) -> void:
 
 	if not rig.is_in_group("player"):
 		rig.add_to_group("player")
+	_spawn_horse_in_front()
 	if terrain != null:
 		rig.global_position = Vector3(0, terrain.height_xyz(0, 0, 6.0) + 3.0, 0)
 	else:
 		rig.global_position = Vector3(0, 3, 0)
 
 	soul_pos = rig.global_position + Vector3(0, 30, 30)
+	_hide_ias_health_bar()
+
+
+## IAS 自带血条（右下角 100%）与主工程 HUD 重复 → 隐藏
+func _hide_ias_health_bar() -> void:
+	for c in rig.find_children("*", "Control", true, false):
+		var n := String((c as Node).name)
+		if "Health" in n or "health" in n:
+			(c as Node).visible = false
+
+
+## 开局把马放在角色前方 5 m（IAS 的 horse.tscn，保留 horse.gd，且进 group "horse" 供玩家识别）
+var horse: Node3D
+
+func _spawn_horse_in_front() -> void:
+	var ps: PackedScene = load("res://action/scenes/horse.tscn")
+	if ps == null:
+		return
+	horse = ps.instantiate()
+	horse.name = "Horse"
+	add_child(horse)
+	horse.top_level = true
+	horse.add_to_group("horse")
+	var fwd := -rig.global_transform.basis.z
+	horse.global_position = rig.global_position + fwd * 5.0
+	if terrain != null:
+		horse.global_position.y = terrain.height_xyz(horse.global_position.x, horse.global_position.z, 6.0)
+
+
+## 骑马旅行时，把马一起带过去（步行旅行不带走）
+func sync_horse_after_travel() -> void:
+	if horse == null:
+		return
+	var riding: bool = bool(rig.get("is_riding")) if rig.get("is_riding") != null else false
+	if riding:
+		horse.global_position = rig.global_position
+	else:
+		# 步行旅行：马留在原地，若离得太远就放到新位置旁边（否则会永远丢在旧地点）
+		if horse.global_position.distance_to(rig.global_position) > 8000.0:
+			var fwd := -rig.global_transform.basis.z
+			horse.global_position = rig.global_position + fwd * 5.0
 
 
 func _marker(parent: Node3D, n: String, pos: Vector3) -> Marker3D:
@@ -109,8 +151,9 @@ func _physics_process(delta: float) -> void:
 		global_position = rig.global_position
 	if soul:
 		_soul_move(delta)
-		cam.global_position = soul_pos
-		cam.rotation = Vector3(soul_pitch, soul_yaw, 0)
+		# 相机在灵魂模式下脱离枢轴（否则会被角色的旋转/动画带歪）
+		cam.global_transform = Transform3D(
+			Basis.from_euler(Vector3(soul_pitch, soul_yaw, 0.0), EULER_ORDER_YXZ), soul_pos)
 		return
 	# 贴地兜底：地形碰撞只覆盖玩家附近一块
 	if terrain != null and rig.velocity.y <= 0.0:
@@ -132,10 +175,11 @@ func _physics_process(delta: float) -> void:
 		yaw = float(cy)
 	if cp != null:
 		pitch = float(cp)
-	# 调试：自动前进（验收朝向用）
+	# 调试：真正按住"前进"（这样 IAS 的移动动画才会播，能验循环）
 	if debug_walk:
-		var fwd := -rig.global_transform.basis.z
-		rig.global_position += fwd * 3.0 * delta
+		Input.action_press("move_forward")
+	elif Input.is_action_pressed("move_forward") == false and Input.is_action_pressed("move_back") == false:
+		pass
 
 
 func _soul_move(delta: float) -> void:
@@ -147,14 +191,16 @@ func _soul_move(delta: float) -> void:
 		dir.y += 1.0
 	if Input.is_action_pressed("soul_down"):
 		dir.y -= 1.0
-	var b := Basis.from_euler(Vector3(soul_pitch, soul_yaw, 0))
-	soul_pos += b * dir.normalized() * SOUL_SPEED * delta
+	var sp := SOUL_SPEED * (4.0 if Input.is_action_pressed("sprint") else 1.0)
+	var b := Basis.from_euler(Vector3(soul_pitch, soul_yaw, 0.0), EULER_ORDER_YXZ)
+	soul_pos += b * dir.normalized() * sp * delta
 
 
 func enter_soul() -> void:
 	if soul:
 		return
 	soul = true
+	cam.top_level = true
 	soul_pos = cam.global_position
 	soul_yaw = yaw
 	soul_pitch = pitch
@@ -164,11 +210,13 @@ func enter_soul() -> void:
 
 func exit_soul() -> void:
 	soul = false
+	cam.top_level = false
 	rig.set_physics_process(true)
 
 
 func respawn() -> void:
 	soul = false
+	cam.top_level = false
 	rig.set_physics_process(true)
 	if rig != null and terrain != null:
 		rig.global_position = Vector3(0, terrain.height_xyz(0, 0, 6.0) + 3.0, 0)
@@ -187,6 +235,24 @@ func get_max_hp() -> float:
 		return 100.0
 	var m = rig.get("max_health")
 	return 100.0 if m == null else float(m)
+
+
+## 在角色周围摆一圈敌人（N/E/S/W），像动作原型测试场景
+func spawn_guard_ring(count: int, radius: float) -> void:
+	if rig == null:
+		return
+	var ps: PackedScene = load("res://action/scenes/enemy.tscn")
+	if ps == null:
+		return
+	for i in count:
+		var e = ps.instantiate()
+		add_child(e)
+		e.top_level = true
+		var ang := TAU * float(i) / float(count)
+		var pos := rig.global_position + Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)
+		if terrain != null:
+			pos.y = terrain.height_xyz(pos.x, pos.z, 6.0)
+		e.global_position = pos
 
 
 func spawn_enemy() -> void:
