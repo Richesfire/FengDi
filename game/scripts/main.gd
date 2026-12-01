@@ -869,7 +869,7 @@ func _start_game() -> void:
 	_boot_set(0.98)
 	await get_tree().process_frame
 
-	player = load("res://scripts/player.gd").new()
+	player = load("res://scripts/player_host.gd").new()
 	add_child(player)
 	player.setup(terrain)
 	if sv.has("yaw"):
@@ -1283,7 +1283,7 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
 	player.soul = false
-	player.global_position = Vector3(0, terrain.height_xyz(0, 0) + 3.0 + _debug_up, 0)
+	player.global_position = Vector3(0, terrain.height_xyz(0, 0) + 0.2 + _debug_up, 0)
 	_update_hud()
 	_update_sun()
 	toast("行 %d 公里，历时 %s 日" % [int(round(dist_km)), _cn(int(round(days)))])
@@ -3635,7 +3635,17 @@ func _update_hud() -> void:
 	var b: int = TG.biome_at(clon, clat, h)
 	var lf: int = TG.landform_kind(clon, clat, h)
 	if hp_fill != null and player != null:
-		var ratio: float = clampf(float(player.get("hp")) / maxf(float(player.get("max_hp")), 1.0), 0.0, 1.0)
+		var hp_v := 100.0
+		var hp_max := 100.0
+		if player.has_method("get_hp"):
+			hp_v = float(player.call("get_hp"))
+			hp_max = float(player.call("get_max_hp"))
+		else:
+			var hv = player.get("hp")
+			var hm = player.get("max_hp")
+			hp_v = 100.0 if hv == null else float(hv)
+			hp_max = 100.0 if hm == null else float(hm)
+		var ratio: float = clampf(hp_v / maxf(hp_max, 1.0), 0.0, 1.0)
 		hp_fill.offset_right = 28.0 + 208.0 * ratio
 		hp_fill.color = Color(0.72, 0.22, 0.18) if ratio > 0.3 else Color(0.85, 0.55, 0.15)
 	info_label.text = "东经 %.2f°  北纬 %.2f°   海拔 %d 米   %s · %s" % [
