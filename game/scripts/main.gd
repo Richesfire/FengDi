@@ -53,6 +53,8 @@ var clock_label: Label
 var info_label: Label
 var toast_label: Label
 var city_hint: Label
+var hp_bg: ColorRect
+var hp_fill: ColorRect
 ## 走近提示用的定居点索引（都/城/县治）
 var _hint_setts: Array = []
 var _hint_cells: Dictionary = {}
@@ -639,6 +641,27 @@ func _build_ui() -> void:
 	city_hint.position = Vector2(26, 74)
 	city_hint.visible = false
 	ui_layer.add_child(city_hint)
+
+	# 玩家血条（左下）
+	# 锚在左下角（用 anchor 而不是固定坐标，任何分辨率都在画面内）
+	hp_bg = ColorRect.new()
+	hp_bg.color = Color(0.08, 0.07, 0.06, 0.75)
+	hp_bg.anchor_top = 1.0
+	hp_bg.anchor_bottom = 1.0
+	hp_bg.offset_left = 26
+	hp_bg.offset_right = 238
+	hp_bg.offset_top = -64
+	hp_bg.offset_bottom = -46
+	ui_layer.add_child(hp_bg)
+	hp_fill = ColorRect.new()
+	hp_fill.color = Color(0.72, 0.22, 0.18)
+	hp_fill.anchor_top = 1.0
+	hp_fill.anchor_bottom = 1.0
+	hp_fill.offset_left = 28
+	hp_fill.offset_right = 236
+	hp_fill.offset_top = -62
+	hp_fill.offset_bottom = -48
+	ui_layer.add_child(hp_fill)
 
 	# 生命条（左下）
 
@@ -3604,6 +3627,10 @@ func _update_hud() -> void:
 	var h: float = TG.macro_height(clon, clat)
 	var b: int = TG.biome_at(clon, clat, h)
 	var lf: int = TG.landform_kind(clon, clat, h)
+	if hp_fill != null and player != null:
+		var ratio: float = clampf(float(player.get("hp")) / maxf(float(player.get("max_hp")), 1.0), 0.0, 1.0)
+		hp_fill.offset_right = 28.0 + 208.0 * ratio
+		hp_fill.color = Color(0.72, 0.22, 0.18) if ratio > 0.3 else Color(0.85, 0.55, 0.15)
 	info_label.text = "东经 %.2f°  北纬 %.2f°   海拔 %d 米   %s · %s" % [
 			clon, clat, int(round(h)), TG.biome_name(b), TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)]]
 

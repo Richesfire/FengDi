@@ -26,9 +26,11 @@ var _attack_i := 0
 var _blocking := false
 var _enemy: Node3D
 var _enemies: Array = []
+var _enemy_cd := {}
 var _weapon_hitbox: CollisionShape3D
 var _swing_len := 0.0
 var _restore_tree := false
+var _mount_side := "right"
 
 ## —— 动作原型敌人 AI 期待的角色接口 ——
 var is_charging := false
@@ -37,6 +39,13 @@ var is_walking := false
 var hp := 100.0
 var max_hp := 100.0
 var block_window := 0.0
+var block_dir := "up"
+var attack_dir := "left"
+var _hit_stun := 0.0
+var _dead := false
+var _dead_t := 0.0
+const BLOCK_WINDOW := 0.23        # 14 帧 @60fps
+const STUN_TIME := 0.35
 var attack_gen := 0
 var _riding := false
 var _horse: Node3D
@@ -56,6 +65,8 @@ const GRAVITY := 25.0
 
 func setup(t: Node3D) -> void:
 	terrain = t
+	if not is_in_group("player"):
+		add_to_group("player")
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.4
@@ -193,18 +204,64 @@ func is_in_block_window() -> bool:
 	return _blocking and block_window > 0.0
 
 
-func take_hit(dmg: float) -> void:
-	if _blocking:
+func take_hit(dmg: float, dir: String = "") -> void:
+	if _dead:
+		return
+	var blocked := _blocking and block_window > 0.0 and (dir == "" or dir == block_dir)
+	if blocked:
 		dmg *= 0.15
+		_play_once("s_block_%s" % block_dir, true)
+		print("[战斗] 格挡成功(", block_dir, ") 伤害 ", dmg)
+	else:
+		_hit_stun = STUN_TIME
+		_play_once("hit_empty", true)
 	hp = maxf(hp - dmg, 0.0)
-	_play_once("hit_empty", true)
+	print("[战斗] 玩家受击 ", dmg, " 剩余=", hp)
+	if hp <= 0.0:
+		_die()
+
+
+func _die() -> void:
+	_dead = true
+	_dead_t = 3.0
+	is_attacking = false
+	_play_once("death", false)
+	print("[战斗] 玩家死亡，3 秒后重生")
+
+
+func respawn_full() -> void:
+	_dead = false
+	hp = max_hp
+	_hit_stun = 0.0
+	if terrain != null:
+		global_position = Vector3(global_position.x,
+			terrain.height_xyz(global_position.x, global_position.z, 6.0), global_position.z)
+	if _tree != null:
+		_tree.active = true
+		_restore_tree = false
+	_anim_state = ""
+	_travel("idle_empty")
+	print("[战斗] 重生")
 
 
 func attack() -> void:
-	if _attack_t > 0.0:
+	if _dead or _hit_stun > 0.0 or _attack_t > 0.0:
 		return
-	var clips := ["s_attack_left_swing", "s_attack_right_swing", "s_attack_thrust_swing", "s_attack_up_swing"]
-	var clip: String = clips[_attack_i % clips.size()]
+	if _riding:
+		# 骑乘攻击：马保持步态，人物上半身挥砍（整体播攻击，位置由骑乘逻辑管）
+		attack_dir = String(_attack_dirs[_attack_i % _attack_dirs.size()])
+		var rclip := "s_attack_%s_swing" % attack_dir
+		_attack_i += 1
+		attack_gen += 1
+		_hit_done = false
+		_hit_ids.clear()
+		is_attacking = true
+		_play_once(rclip, true)
+		print("[战斗] 骑乘攻击 ", attack_dir)
+		return
+	# 四方向连段：左挥 → 右挥 → 突刺 → 上劈（循环）
+	attack_dir = String(_attack_dirs[_attack_i % _attack_dirs.size()])
+	var clip := "s_attack_%s_swing" % attack_dir
 	_attack_i += 1
 	attack_gen += 1
 	_hit_done = false
@@ -226,6 +283,41 @@ const _attack_dirs := ["left", "right", "thrust", "up"]
 var _hit_done := false
 
 ## 记录上一帧的武器 transform（disabled 期间也要更新，否则开窗口第一帧会插出一条超长扫掠）
+## 敌人贴地（动作原型的 AI 假设平地；这里用采样兜住，避免掉进地形/悬空）
+func _ground_enemies() -> void:
+	if terrain == null:
+		return
+	for e in _enemies:
+		if e == null or not is_instance_valid(e):
+			continue
+		var node := e as Node3D
+		if node == null:
+			continue
+		var gh: float = terrain.height_xyz(node.global_position.x, node.global_position.z, 6.0)
+		if node.global_position.y < gh - 0.05:
+			node.global_position.y = gh
+		# 近身就出手（1.6 s 一次）
+		var eid := node.get_instance_id()
+		var cd: float = _enemy_cd.get(eid, 0.0)
+		cd = maxf(cd - 1.0 / 60.0, 0.0)
+		_enemy_cd[eid] = cd
+		if cd <= 0.0 and global_position.distance_to(node.global_position) < 2.4 and not _dead:
+			_enemy_cd[eid] = 1.6
+			var dirs := ["left", "right", "thrust", "up"]
+			take_hit(10.0, dirs[randi() % dirs.size()])
+
+
+func _tick_combat(delta: float) -> void:
+	if block_window > 0.0:
+		block_window = maxf(block_window - delta, 0.0)
+	if _hit_stun > 0.0:
+		_hit_stun = maxf(_hit_stun - delta, 0.0)
+	if _dead:
+		_dead_t -= delta
+		if _dead_t <= 0.0:
+			respawn_full()
+
+
 func _update_hitbox_prev() -> void:
 	if _weapon_hitbox == null:
 		return
@@ -324,13 +416,14 @@ func _try_hit() -> void:
 			print("[战斗] 命中 ", b.name, " 剩余=", b.get("health"))
 
 
-func set_block(on: bool) -> void:
+func set_block(on: bool, dir: String = "up") -> void:
 	if on == _blocking:
 		return
 	_blocking = on
-	block_window = 0.25 if on else 0.0
+	block_dir = dir
+	block_window = BLOCK_WINDOW if on else 0.0
 	if on:
-		_play_once("s_block_up", true)
+		_play_once("s_block_%s" % dir, true)
 	else:
 		if _restore_tree and _tree != null:
 			_tree.active = true
@@ -349,9 +442,11 @@ func spawn_enemy() -> void:
 		return
 	_enemy = ps.instantiate()
 	get_parent().add_child(_enemy)
+	if not _enemies.has(_enemy):
+		_enemies.append(_enemy)
 	# 正前方 1.2 m（前 = -Z；刀刃有效触及约 1.4 m，敌人胶囊表面约 0.95 m）
-	var ang := float(_enemies.size() - 1) * 0.6 - 0.3
-	var off := Basis(Vector3.UP, yaw) * Vector3(sin(ang) * 1.4, 0, -cos(ang) * 1.4)
+	var ang := float(_enemies.size() - 1) * 0.25 - 0.125
+	var off := Basis(Vector3.UP, yaw) * Vector3(sin(ang) * 1.2, 0, -cos(ang) * 1.2)
 	_enemy.global_position = global_position + off
 	print("[战斗] 召唤敌人，血量=", _enemy.get("health"))
 
@@ -460,8 +555,14 @@ func toggle_mount() -> void:
 		summon_horse()
 		return
 	_riding = not _riding
+	_mount_side = "right"
+	if _horse != null:
+		var to_horse := _horse.global_position - global_position
+		var right := Basis(Vector3.UP, yaw).x
+		_mount_side = "right" if to_horse.dot(right) >= 0.0 else "left"
 	if model != null:
 		model.visible = _riding != true
+		model.position = Vector3(0, 1.0, 0) if _riding else Vector3.ZERO
 	if _tree != null:
 		_tree.active = not _riding
 		_restore_tree = _riding
@@ -473,7 +574,14 @@ func toggle_mount() -> void:
 			_horse.rotation = Vector3.ZERO
 	if _horse_anim != null:
 		_horse_anim.play("idle", 0.2)
-	print("[角色] " + ("上马" if _riding else "下马"))
+	if _anim != null:
+		var mclip := "mount_" + _mount_side
+		if _anim.has_animation(mclip):
+			if _tree != null:
+				_tree.active = false
+			_restore_tree = true
+			_anim.play(mclip, 0.1)
+	print("[角色] " + ("上马(" + _mount_side + ")") if _riding else "下马")
 
 
 func _physics_process(delta: float) -> void:
@@ -488,6 +596,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _walk(delta: float) -> void:
+	# 死亡或硬直期间不能走
+	if _dead or _hit_stun > 0.0:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y -= GRAVITY * delta
+		move_and_slide()
+		return
 	# 看地图时人物不该盲走
 	if map_open:
 		velocity.x = 0.0
@@ -519,6 +634,8 @@ func _walk(delta: float) -> void:
 
 	# 动画状态：骑马走旧的直接播放，步行走 AnimationTree 状态机
 	var moving := dir.length() > 0.01
+	_ground_enemies()
+	_tick_combat(delta)
 	_update_hitbox_prev()
 	if _attack_t > 0.0:
 		_attack_t = maxf(_attack_t - delta, 0.0)
@@ -643,7 +760,15 @@ func _input(e: InputEvent) -> void:
 		attack()
 		return
 	if e.is_action_pressed("block"):
-		set_block(true)
+		# 格挡方向：按住的移动键决定（A 左 / D 右 / W 上 / S 下），默认上
+		var bdir := "up"
+		if Input.is_action_pressed("move_left"):
+			bdir = "left"
+		elif Input.is_action_pressed("move_right"):
+			bdir = "right"
+		elif Input.is_action_pressed("move_down"):
+			bdir = "down"
+		set_block(true, bdir)
 		return
 	if e.is_action_released("block"):
 		set_block(false)
