@@ -209,6 +209,7 @@ func attack() -> void:
 
 ## 挥击窗口内主动查命中（比依赖 body_entered 可靠：Area 从 disabled→enabled 时不保证重发信号）
 var _hit_queries := 0
+const _attack_dirs := ["left", "right", "thrust", "up"]
 var _hit_done := false
 
 func _try_hit() -> void:
@@ -217,14 +218,16 @@ func _try_hit() -> void:
 	if _hit_done:
 		return
 	_hit_queries += 1
-	# 不依赖骨骼上的武器碰撞：直接在玩家正前方 1.1 m 处做一个球查询
+	# 沿"身体正前方"放一根胶囊做扫掠：比固定球更接近刀刃（有长度、有方向）
 	var fwd := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
-	var center := global_position + Vector3(0, 1.0, 0) + fwd * 1.1
+	var center := global_position + Vector3(0, 1.05, 0) + fwd * 0.85
 	var params := PhysicsShapeQueryParameters3D.new()
-	var sphere := SphereShape3D.new()
-	sphere.radius = 0.9
-	params.shape = sphere
-	params.transform = Transform3D(Basis(), center)
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.45
+	cap.height = 1.7
+	params.shape = cap
+	var basis := Basis(Vector3.UP, yaw).rotated(Vector3.RIGHT, PI * 0.5)   # 胶囊轴朝前
+	params.transform = Transform3D(basis, center)
 	params.collide_with_areas = false
 	params.collide_with_bodies = true
 	params.collision_mask = 1
@@ -236,11 +239,10 @@ func _try_hit() -> void:
 		if b == null or b == self or b.is_in_group("player"):
 			continue
 		if b.has_method("take_damage"):
-			b.call("take_damage", 25.0, "left")
+			b.call("take_damage", 22.0, _attack_dirs[_attack_i % _attack_dirs.size()])
 			_hit_done = true
 			print("[战斗] 命中 ", b.name, " 剩余=", b.get("health"))
 			break
-
 
 
 func set_block(on: bool) -> void:
