@@ -679,6 +679,7 @@ func _build_ui() -> void:
 	hp_bg.offset_right = 238
 	hp_bg.offset_top = -64
 	hp_bg.offset_bottom = -46
+	hp_bg.visible = false
 	ui_layer.add_child(hp_bg)
 	hp_fill = ColorRect.new()
 	hp_fill.color = Color(0.52, 0.70, 0.40)   # 满血＝青绿（原先是深红，看着像快死了）
@@ -688,6 +689,7 @@ func _build_ui() -> void:
 	hp_fill.offset_right = 236
 	hp_fill.offset_top = -62
 	hp_fill.offset_bottom = -48
+	hp_fill.visible = false
 	ui_layer.add_child(hp_fill)
 
 	# 生命条（左下）

@@ -179,17 +179,14 @@ func _physics_process(delta: float) -> void:
 	# 其余时间：外壳镜像 rig（主工程所有 player.global_position 读到的都是真实角色位置）
 	else:
 		global_position = rig.global_position
-	# 贴地兜底：地形碰撞只覆盖玩家附近一块
+	# 贴地兜底：只在"确实掉到地面以下"时托一下（不要每帧往上吸，
+	# 否则采样高度与碰撞面不一致会把角色来回搬 → 开局抽动、走不动）
 	if terrain != null and rig.velocity.y <= 0.0:
 		var p := rig.global_position
 		var gh: float = terrain.height_xyz(p.x, p.z, 6.0)
-		# 低于地面 → 托上来；悬空不多（≤4 m）→ 直接落地（出生/传送后的落点）
-		if p.y < gh - 0.5:
-			rig.global_position = Vector3(p.x, gh, p.z)
-			rig.velocity.y = 0.0
-		elif p.y > gh + 0.05 and p.y < gh + 4.0 and not rig.is_on_floor():
-			rig.global_position = Vector3(p.x, gh, p.z)
-			rig.velocity.y = 0.0
+		if p.y < gh - 1.5:
+			rig.global_position = Vector3(p.x, gh + 0.05, p.z)
+			rig.velocity = Vector3.ZERO
 	yaw = rig.rotation.y
 	velocity = rig.velocity
 	# 主工程/HUD/回归测试读的是 player.pitch / player.yaw（相机角度），从 IAS 同步过来
