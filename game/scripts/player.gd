@@ -27,6 +27,7 @@ var _blocking := false
 var _enemy: Node3D
 var _weapon_hitbox: CollisionShape3D
 var _swing_len := 0.0
+var _restore_tree := false
 
 ## —— 动作原型敌人 AI 期待的角色接口 ——
 var is_charging := false
@@ -42,7 +43,12 @@ var _horse_anim: AnimationPlayer
 var _model_yaw := 0.0
 
 const SPEED := 9.0
-const RIDE_SPEED := 22.0
+const RIDE_SPEED := 22.0      # 保留：向后兼容旧调用
+const RIDE_WALK := 4.0
+const RIDE_TROT := 9.0
+const RIDE_CANTER := 15.0
+const RIDE_GALLOP := 22.0
+const RIDE_TURN := 1.8
 const SOUL_SPEED := 150.0
 const GRAVITY := 25.0
 
@@ -173,10 +179,12 @@ func _travel(state: String) -> void:
 func _play_once(clip: String, upper: bool) -> void:
 	if _anim == null or not _anim.has_animation(clip):
 		return
+	# AnimationTree 每帧覆写骨骼 → 播单次动作时必须先让它停手，否则动作根本不显示
 	if _tree != null:
-		_tree.set("parameters/body_blend/blend_amount", 1.0 if upper else 0.0)
+		_tree.active = false
 	_anim.stop()
 	_anim.play(clip, 0.08)
+	_restore_tree = true
 
 
 ## 敌人 AI 会查"现在能不能被格挡"
@@ -286,8 +294,6 @@ func _sweep_hitbox(from_xf: Transform3D, to_xf: Transform3D) -> void:
 func _try_hit() -> void:
 	if _enemy == null:
 		return
-	if _hit_done:
-		return
 	_hit_queries += 1
 	var fwd := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
 	var center := global_position + Vector3(0, 1.05, 0) + fwd * 0.85
@@ -308,10 +314,13 @@ func _try_hit() -> void:
 		if b == null or b == self or b.is_in_group("player"):
 			continue
 		if b.has_method("take_damage"):
-			b.call("take_damage", 22.0, _attack_dirs[_attack_i % _attack_dirs.size()])
+			var eid := b.get_instance_id()
+			if _hit_ids.has(eid):
+				continue
+			_hit_ids[eid] = true
 			_hit_done = true
-			print("[战斗] 命中(兜底) ", b.name, " 剩余=", b.get("health"))
-			break
+			b.call("take_damage", 22.0, _attack_dirs[_attack_i % _attack_dirs.size()])
+			print("[战斗] 命中 ", b.name, " 剩余=", b.get("health"))
 
 
 func set_block(on: bool) -> void:
@@ -322,8 +331,9 @@ func set_block(on: bool) -> void:
 	if on:
 		_play_once("s_block_up", true)
 	else:
-		if _tree != null:
-			_tree.set("parameters/body_blend/blend_amount", 0.0)
+		if _restore_tree and _tree != null:
+			_tree.active = true
+			_restore_tree = false
 		_anim_state = ""
 		_travel("idle_empty")
 
@@ -362,6 +372,65 @@ func _play_anim(name: String, speed: float = 1.0) -> void:
 	_anim.play(name, 0.18, speed)
 
 
+## 骑乘一帧：四档步态 + 贴地采样 + 原地转向
+func _ride_step(dir: Vector3, b: Basis, delta: float) -> void:
+	var forward := -dir.z          # W 为 +1
+	var turn := -dir.x             # A 左 / D 右
+	# 原地转向（没给前后输入时）
+	if absf(forward) < 0.01 and absf(turn) > 0.01:
+		yaw += turn * RIDE_TURN * delta
+		if _horse != null:
+			_horse.rotation.y = yaw
+		_ride_anim("turn_left" if turn > 0.0 else "turn_right")
+		_ride_place()
+		return
+	var spd := 0.0
+	if forward > 0.01:
+		spd = RIDE_GALLOP if Input.is_action_pressed("sprint") else RIDE_TROT
+	elif forward < -0.01:
+		spd = RIDE_WALK * -1.0
+	var v := b * Vector3(0.0, 0.0, -1.0) * spd
+	var next := global_position + v * delta
+	# 贴地：用 terrain.height_xyz 采样（spacing 传 6 m，近场精度）
+	var gh := next.y
+	if terrain != null:
+		gh = terrain.height_xyz(next.x, next.z, 6.0)
+	global_position = Vector3(next.x, gh, next.z)
+	velocity = Vector3.ZERO
+	if _horse != null:
+		_horse.position = Vector3.ZERO
+		_horse.rotation.y = yaw
+	if absf(spd) < 0.01:
+		_ride_anim("idle")
+	elif spd > RIDE_TROT + 0.1:
+		_ride_anim("gallop")
+	elif spd > 0.0:
+		_ride_anim("trot")
+	else:
+		_ride_anim("walk")
+	_model_yaw = yaw
+
+
+func _ride_anim(name: String) -> void:
+	if _horse_anim != null and _horse_anim.current_animation != name:
+		_horse_anim.play(name, 0.25)
+	if _anim != null:
+		var clip := "ride_" + ("gallop" if name == "gallop" else ("trot" if name == "trot" else "walk"))
+		if name == "idle":
+			clip = "ride_trot"
+		if _anim.has_animation(clip) and _anim.current_animation != clip:
+			if _tree != null:
+				_tree.active = false
+			_restore_tree = true
+			_anim.play(clip, 0.2)
+
+
+## 骑乘时把马摆到脚下、玩家贴地
+func _ride_place() -> void:
+	if terrain != null:
+		global_position.y = terrain.height_xyz(global_position.x, global_position.z, 6.0)
+
+
 ## 召唤马（H）：在身边生成一匹
 func summon_horse() -> void:
 	if _horse != null:
@@ -390,6 +459,9 @@ func toggle_mount() -> void:
 	_riding = not _riding
 	if model != null:
 		model.visible = _riding != true
+	if _tree != null:
+		_tree.active = not _riding
+		_restore_tree = _riding
 	if _horse != null:
 		if _riding:
 			_horse.position = Vector3(0, 0, 0)     # 骑上：马在脚下
@@ -426,7 +498,10 @@ func _walk(delta: float) -> void:
 	if Input.is_action_pressed("sprint"):
 		dir *= 1.6
 	var b := Basis(Vector3.UP, yaw)
-	var spd := RIDE_SPEED if _riding else SPEED
+	if _riding:
+		_ride_step(dir, b, delta)
+		return
+	var spd := SPEED
 	var v := b * dir.normalized() * spd
 	velocity.x = v.x
 	velocity.z = v.z
@@ -450,10 +525,15 @@ func _walk(delta: float) -> void:
 			var want_on := elapsed > _swing_len * 0.12 and elapsed < _swing_len * 0.55
 			var was_off := _weapon_hitbox.disabled
 			_weapon_hitbox.disabled = not want_on
-			if want_on and _weapon_hitbox == null:
+			if want_on:
 				_try_hit()
 		if _attack_t == 0.0:
 			is_attacking = false
+			if _restore_tree and _tree != null:
+				_tree.active = true
+				_restore_tree = false
+				_anim_state = ""
+				_travel("idle_empty")
 			if _weapon_hitbox != null:
 				_weapon_hitbox.disabled = true
 			if _tree != null:
