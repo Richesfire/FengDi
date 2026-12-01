@@ -11,7 +11,15 @@ var cam: Camera3D
 var pivot: Node3D
 var terrain: Node3D
 
-var soul := false
+var soul := false:
+	set(v):
+		if v == soul:
+			return
+		soul = v
+		if v:
+			_enter_soul_now()
+		else:
+			_leave_soul_now()
 var soul_pos := Vector3.ZERO
 var soul_yaw := 0.0
 var soul_pitch := 0.0
@@ -143,18 +151,17 @@ func _marker(parent: Node3D, n: String, pos: Vector3) -> Marker3D:
 func _physics_process(delta: float) -> void:
 	if rig == null:
 		return
+	if soul:
+		_soul_move(delta)
+		cam.global_transform = Transform3D(
+			Basis.from_euler(Vector3(soul_pitch, soul_yaw, 0.0), EULER_ORDER_YXZ), soul_pos)
+		return
 	# 外部（旅行/传送）改了外壳位置，而 rig 是 top_level → 需要把 rig 一起搬过去
 	if global_position.distance_to(rig.global_position) > 2.0:
 		rig.global_position = global_position
 	# 其余时间：外壳镜像 rig（主工程所有 player.global_position 读到的都是真实角色位置）
 	else:
 		global_position = rig.global_position
-	if soul:
-		_soul_move(delta)
-		# 相机在灵魂模式下脱离枢轴（否则会被角色的旋转/动画带歪）
-		cam.global_transform = Transform3D(
-			Basis.from_euler(Vector3(soul_pitch, soul_yaw, 0.0), EULER_ORDER_YXZ), soul_pos)
-		return
 	# 贴地兜底：地形碰撞只覆盖玩家附近一块
 	if terrain != null and rig.velocity.y <= 0.0:
 		var p := rig.global_position
@@ -197,21 +204,32 @@ func _soul_move(delta: float) -> void:
 
 
 func enter_soul() -> void:
-	if soul:
-		return
 	soul = true
+
+
+func _enter_soul_now() -> void:
 	cam.top_level = true
 	soul_pos = cam.global_position
 	soul_yaw = yaw
 	soul_pitch = pitch
-	rig.set_physics_process(false)
-	print("[外壳] 灵魂观察")
+	if rig != null:
+		# IAS 自己也在算相机 → 必须连 _process 一起停，否则两套相机叠加
+		rig.set_physics_process(false)
+		rig.set_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	print("[外壳] 灵魂观察（左键/退格 退出）")
 
 
 func exit_soul() -> void:
 	soul = false
+
+
+func _leave_soul_now() -> void:
 	cam.top_level = false
-	rig.set_physics_process(true)
+	if rig != null:
+		rig.set_physics_process(true)
+		rig.set_process(true)
+	print("[外壳] 回到身体")
 
 
 func respawn() -> void:
@@ -253,6 +271,17 @@ func spawn_guard_ring(count: int, radius: float) -> void:
 		if terrain != null:
 			pos.y = terrain.height_xyz(pos.x, pos.z, 6.0)
 		e.global_position = pos
+
+
+## 调试：走到马旁边并触发 IAS 的上马（--ride 用）
+func debug_mount() -> void:
+	if horse == null or rig == null:
+		return
+	rig.global_position = horse.global_position + Vector3(0, 0.2, 0)
+	if rig.has_method("_try_mount"):
+		rig.call("_try_mount")
+	elif rig.has_method("try_mount"):
+		rig.call("try_mount")
 
 
 func spawn_enemy() -> void:

@@ -961,8 +961,6 @@ func _start_game() -> void:
 			_open_county_panel({"ll": cl[ci]["ll"], "county": cl[ci]})
 	if _flags.has("--selftest"):
 		_th()._selftest()
-	if sv.has("soul"):
-		player.soul = bool(sv["soul"])
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	if _debug_soul and player != null:
 		player.soul = true
@@ -971,8 +969,7 @@ func _start_game() -> void:
 		player.soul_pos = Vector3(player.global_position.x, ground + up_h, player.global_position.z)
 		player.soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
 	if _debug_ride and player != null:
-		player.call_deferred("summon_horse")
-		player.call_deferred("toggle_mount")
+		player.call_deferred("debug_mount")
 	if _debug_walk and player != null:
 		player.set("debug_walk", true)
 	if _debug_enemy and player != null:
@@ -1054,9 +1051,12 @@ func _input(e: InputEvent) -> void:
 					_open_sheet("bag")
 			tab_cross.queue_redraw()
 		elif Input.is_action_just_pressed("observe"):
-			# 灵魂观察模式改到退格键（以前挂在 TAB 轮盘的上箭头）
-			if player != null and not player.soul:
-				player.enter_soul()
+			# 退格：灵魂观察开/关（在里面也能退出）
+			if player != null:
+				if player.soul:
+					player.soul = false
+				else:
+					player.enter_soul()
 		elif k.keycode == KEY_ESCAPE and k.pressed:
 			# 先关整页界面，再释放鼠标，最后关地图
 			if sheet_open:
@@ -3662,7 +3662,7 @@ func _update_hud() -> void:
 	var h: float = TG.macro_height(clon, clat)
 	var b: int = TG.biome_at(clon, clat, h)
 	var lf: int = TG.landform_kind(clon, clat, h)
-	var in_game: bool = state == St.GAME
+	var in_game: bool = state == St.GAME and not (player != null and player.soul)
 	if hp_bg != null:
 		hp_bg.visible = in_game
 	if hp_fill != null:
