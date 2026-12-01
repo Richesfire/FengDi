@@ -199,6 +199,7 @@ func attack() -> void:
 	_attack_i += 1
 	attack_gen += 1
 	_hit_done = false
+	_hit_ids.clear()
 	is_attacking = true
 	_play_once(clip, true)
 	if _anim != null:
@@ -209,16 +210,85 @@ func attack() -> void:
 
 ## 挥击窗口内主动查命中（比依赖 body_entered 可靠：Area 从 disabled→enabled 时不保证重发信号）
 var _hit_queries := 0
+var _prev_hitbox_xf := Transform3D()
+var _has_prev_hitbox := false
+var _hit_ids := {}
 const _attack_dirs := ["left", "right", "thrust", "up"]
 var _hit_done := false
 
+## 记录上一帧的武器 transform（disabled 期间也要更新，否则开窗口第一帧会插出一条超长扫掠）
+func _update_hitbox_prev() -> void:
+	if _weapon_hitbox == null:
+		return
+	var cur := _weapon_hitbox.global_transform
+	if not _has_prev_hitbox:
+		_prev_hitbox_xf = cur
+		_has_prev_hitbox = true
+		return
+	if _weapon_hitbox.disabled:
+		_prev_hitbox_xf = cur
+		return
+	_sweep_hitbox(_prev_hitbox_xf, cur)
+	_prev_hitbox_xf = cur
+
+
+## 武器扫掠：打人（bodies）与架刀（weapon area）是两条独立查询
+func _sweep_hitbox(from_xf: Transform3D, to_xf: Transform3D) -> void:
+	if _weapon_hitbox == null or _weapon_hitbox.shape == null:
+		return
+	var space := get_world_3d().direct_space_state
+	# 步数按刀尖位移自适应（上限 24 步，防止快挥漏检）
+	var moved := from_xf.origin.distance_to(to_xf.origin)
+	var steps := clampi(int(ceil(moved / 0.12)), 1, 24)
+	for i in range(1, steps + 1):
+		var t := float(i) / float(steps)
+		var xf := from_xf.interpolate_with(to_xf, t)
+		# —— 打人 ——
+		var pb := PhysicsShapeQueryParameters3D.new()
+		pb.shape = _weapon_hitbox.shape
+		pb.transform = xf
+		pb.collide_with_areas = false
+		pb.collide_with_bodies = true
+		pb.collision_mask = 1
+		pb.exclude = [get_rid()]
+		for hit in space.intersect_shape(pb, 8):
+			var b: Node = hit.get("collider") as Node
+			if b == null or b == self or b.is_in_group("player"):
+				continue
+			if not b.has_method("take_damage"):
+				continue
+			var eid := b.get_instance_id()
+			if _hit_ids.has(eid):
+				continue
+			_hit_ids[eid] = true
+			b.call("take_damage", 22.0, _attack_dirs[_attack_i % _attack_dirs.size()])
+			print("[战斗] 命中 ", b.name, " 剩余=", b.get("health"))
+		# —— 架刀：只认 is_weapon() 的 Area3D ——
+		var pa := PhysicsShapeQueryParameters3D.new()
+		pa.shape = _weapon_hitbox.shape
+		pa.transform = xf
+		pa.collide_with_areas = true
+		pa.collide_with_bodies = false
+		pa.collision_mask = 1
+		pa.exclude = [get_rid()]
+		for hit2 in space.intersect_shape(pa, 8):
+			var a: Node = hit2.get("collider") as Node
+			if a == null or a == _weapon_hitbox:
+				continue
+			if a != null and (a == self or self.is_ancestor_of(a)):
+				continue
+			if a.has_method("is_weapon") and bool(a.call("is_weapon")):
+				print("[战斗] 架刀碰撞 ", a.name)
+				break
+
+
+## 兜底：骨骼异常时用"沿正前方胶囊"（原 a928388/b3d5535 的做法）
 func _try_hit() -> void:
 	if _enemy == null:
 		return
 	if _hit_done:
 		return
 	_hit_queries += 1
-	# 沿"身体正前方"放一根胶囊做扫掠：比固定球更接近刀刃（有长度、有方向）
 	var fwd := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
 	var center := global_position + Vector3(0, 1.05, 0) + fwd * 0.85
 	var params := PhysicsShapeQueryParameters3D.new()
@@ -226,22 +296,21 @@ func _try_hit() -> void:
 	cap.radius = 0.45
 	cap.height = 1.7
 	params.shape = cap
-	var basis := Basis(Vector3.UP, yaw).rotated(Vector3.RIGHT, PI * 0.5)   # 胶囊轴朝前
+	var basis := Basis(Vector3.UP, yaw).rotated(Vector3.RIGHT, PI * 0.5)
 	params.transform = Transform3D(basis, center)
 	params.collide_with_areas = false
 	params.collide_with_bodies = true
 	params.collision_mask = 1
 	params.exclude = [get_rid()]
 	var space := get_world_3d().direct_space_state
-	var hits: Array[Dictionary] = space.intersect_shape(params, 8)
-	for hit in hits:
+	for hit in space.intersect_shape(params, 8):
 		var b: Node = hit.get("collider") as Node
 		if b == null or b == self or b.is_in_group("player"):
 			continue
 		if b.has_method("take_damage"):
 			b.call("take_damage", 22.0, _attack_dirs[_attack_i % _attack_dirs.size()])
 			_hit_done = true
-			print("[战斗] 命中 ", b.name, " 剩余=", b.get("health"))
+			print("[战斗] 命中(兜底) ", b.name, " 剩余=", b.get("health"))
 			break
 
 
@@ -270,7 +339,7 @@ func spawn_enemy() -> void:
 	_enemy = ps.instantiate()
 	get_parent().add_child(_enemy)
 	# 正前方 1.2 m（前 = -Z；刀刃有效触及约 1.4 m，敌人胶囊表面约 0.95 m）
-	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(0, 0, -1.2)
+	_enemy.global_position = global_position + Basis(Vector3.UP, yaw) * Vector3(0, 0, -1.4)
 	print("[战斗] 召唤敌人，血量=", _enemy.get("health"))
 
 
@@ -372,6 +441,7 @@ func _walk(delta: float) -> void:
 
 	# 动画状态：骑马走旧的直接播放，步行走 AnimationTree 状态机
 	var moving := dir.length() > 0.01
+	_update_hitbox_prev()
 	if _attack_t > 0.0:
 		_attack_t = maxf(_attack_t - delta, 0.0)
 		if _weapon_hitbox != null and _swing_len > 0.01:
@@ -380,7 +450,7 @@ func _walk(delta: float) -> void:
 			var want_on := elapsed > _swing_len * 0.12 and elapsed < _swing_len * 0.55
 			var was_off := _weapon_hitbox.disabled
 			_weapon_hitbox.disabled = not want_on
-			if want_on:
+			if want_on and _weapon_hitbox == null:
 				_try_hit()
 		if _attack_t == 0.0:
 			is_attacking = false
