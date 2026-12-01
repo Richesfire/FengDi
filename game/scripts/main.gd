@@ -681,7 +681,7 @@ func _build_ui() -> void:
 	hp_bg.offset_bottom = -46
 	ui_layer.add_child(hp_bg)
 	hp_fill = ColorRect.new()
-	hp_fill.color = Color(0.72, 0.22, 0.18)
+	hp_fill.color = Color(0.52, 0.70, 0.40)   # 满血＝青绿（原先是深红，看着像快死了）
 	hp_fill.anchor_top = 1.0
 	hp_fill.anchor_bottom = 1.0
 	hp_fill.offset_left = 28
@@ -3680,7 +3680,13 @@ func _update_hud() -> void:
 			hp_max = 100.0 if hm == null else float(hm)
 		var ratio: float = clampf(hp_v / maxf(hp_max, 1.0), 0.0, 1.0)
 		hp_fill.offset_right = 28.0 + 208.0 * ratio
-		hp_fill.color = Color(0.72, 0.22, 0.18) if ratio > 0.3 else Color(0.85, 0.55, 0.15)
+		# 配色：健康＝青绿，半血＝琥珀，低血＝红（原来反了——满血是深红）
+		if ratio > 0.55:
+			hp_fill.color = Color(0.52, 0.70, 0.40)
+		elif ratio > 0.30:
+			hp_fill.color = Color(0.85, 0.62, 0.22)
+		else:
+			hp_fill.color = Color(0.78, 0.24, 0.18)
 	info_label.text = "东经 %.2f°  北纬 %.2f°   海拔 %d 米   %s · %s" % [
 			clon, clat, int(round(h)), TG.biome_name(b), TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)]]
 

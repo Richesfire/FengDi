@@ -121,7 +121,9 @@ func _spawn_horse_in_front() -> void:
 	horse.top_level = true
 	horse.add_to_group("horse")
 	var fwd := -rig.global_transform.basis.z
-	horse.global_position = rig.global_position + fwd * 5.0
+	var side := rig.global_transform.basis.x
+	# 卫士在 45°/135°/225°/315° 的 6 m 处；马放正右侧 4.2 m，两边都不挤
+	horse.global_position = rig.global_position + side * 4.2 + fwd * 0.6
 	if terrain != null:
 		horse.global_position.y = terrain.height_xyz(horse.global_position.x, horse.global_position.z, 6.0)
 
@@ -266,7 +268,8 @@ func spawn_guard_ring(count: int, radius: float) -> void:
 		var e = ps.instantiate()
 		add_child(e)
 		e.top_level = true
-		var ang := TAU * float(i) / float(count)
+		# 从斜角起排，避免正好站在玩家正前/正后挡住视线
+		var ang := TAU * float(i) / float(count) + PI * 0.25
 		var pos := rig.global_position + Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)
 		if terrain != null:
 			pos.y = terrain.height_xyz(pos.x, pos.z, 6.0)
