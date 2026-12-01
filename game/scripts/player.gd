@@ -31,6 +31,9 @@ var _weapon_hitbox: CollisionShape3D
 var _swing_len := 0.0
 var _restore_tree := false
 var _mount_side := "right"
+var mouse_move_delta := Vector2.ZERO
+var _last_mouse_relative := Vector2.ZERO
+var debug_walk := false
 
 ## —— 动作原型敌人 AI 期待的角色接口 ——
 var is_charging := false
@@ -244,6 +247,15 @@ func respawn_full() -> void:
 	print("[战斗] 重生")
 
 
+## 鼠标位移 → 四方向（|x|>|y| 取左右，否则下刺/上劈）
+func _judge_mouse_dir(motion: Vector2) -> String:
+	var ax := absf(motion.x)
+	var ay := absf(motion.y)
+	if ax > ay:
+		return "right" if motion.x > 0.0 else "left"
+	return "thrust" if motion.y > 0.0 else "up"
+
+
 func attack() -> void:
 	if _dead or _hit_stun > 0.0 or _attack_t > 0.0:
 		return
@@ -259,15 +271,27 @@ func attack() -> void:
 		_play_once(rclip, true)
 		print("[战斗] 骑乘攻击 ", attack_dir)
 		return
-	# 四方向连段：左挥 → 右挥 → 突刺 → 上劈（循环）
-	attack_dir = String(_attack_dirs[_attack_i % _attack_dirs.size()])
-	var clip := "s_attack_%s_swing" % attack_dir
+	# 方向：鼠标动过（>2 px）才改，否则保持上一次
+	if mouse_move_delta.length() > 2.0:
+		attack_dir = _judge_mouse_dir(mouse_move_delta)
+	mouse_move_delta = Vector2.ZERO
+	var raise_clip := "s_attack_%s_raise" % attack_dir
+	var swing_clip := "s_attack_%s_swing" % attack_dir
 	_attack_i += 1
 	attack_gen += 1
 	_hit_done = false
 	_hit_ids.clear()
 	is_attacking = true
-	_play_once(clip, true)
+	# 原版节奏：先举剑，再挥砍
+	_play_once(raise_clip, true)
+	var raise_len: float = 0.25
+	if _anim != null and _anim.has_animation(raise_clip):
+		raise_len = _anim.get_animation(raise_clip).length
+	await get_tree().create_timer(raise_len * 0.9).timeout
+	if not is_inside_tree():
+		return
+	_play_once(swing_clip, true)
+	var clip := swing_clip
 	if _anim != null:
 		_swing_len = _anim.get_animation(clip).length
 		_attack_t = _swing_len
@@ -612,6 +636,8 @@ func _walk(delta: float) -> void:
 		return
 	# 输入统一：全部走 InputMap（move_* 在 project.godot 里定义一次）
 	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if debug_walk:
+		iv = Vector2(0.0, -1.0)
 	var dir := Vector3(iv.x, 0.0, iv.y)
 	if Input.is_action_pressed("sprint"):
 		dir *= 1.6
@@ -628,7 +654,7 @@ func _walk(delta: float) -> void:
 
 	# 模型朝移动方向
 	if dir.length() > 0.01 and model != null:
-		var want := atan2(v.x, v.z)
+		var want := atan2(v.x, v.z) + PI   # 骨架前向 -Z
 		_model_yaw = lerp_angle(_model_yaw, want, clampf(delta * 10.0, 0.0, 1.0))
 		model.rotation.y = _model_yaw
 
@@ -760,9 +786,10 @@ func _input(e: InputEvent) -> void:
 		attack()
 		return
 	if e.is_action_pressed("block"):
-		# 格挡方向：按住的移动键决定（A 左 / D 右 / W 上 / S 下），默认上
 		var bdir := "up"
-		if Input.is_action_pressed("move_left"):
+		if _last_mouse_relative.length() > 2.0:
+			bdir = _judge_mouse_dir(_last_mouse_relative)
+		elif Input.is_action_pressed("move_left"):
 			bdir = "left"
 		elif Input.is_action_pressed("move_right"):
 			bdir = "right"
@@ -788,6 +815,8 @@ func _input(e: InputEvent) -> void:
 		if look_locked:
 			return
 		var mm := e as InputEventMouseMotion
+		mouse_move_delta = mouse_move_delta.lerp(mm.relative, 0.8)
+		_last_mouse_relative = mm.relative
 		if soul:
 			soul_yaw -= mm.relative.x * 0.003
 			soul_pitch = clampf(soul_pitch - mm.relative.y * 0.003, -1.5, 1.5)

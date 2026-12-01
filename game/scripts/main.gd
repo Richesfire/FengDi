@@ -97,6 +97,7 @@ var _debug_ride := false
 var _debug_enemy := false
 var _debug_enemy_n := 1
 var _debug_attack := false
+var _debug_walk := false
 var _debug_hour := -1.0
 var _debug_demtest := PackedStringArray()
 var city_labels: Array = []
@@ -316,6 +317,8 @@ func _parse_args() -> void:
 			_debug_enemy_n = int(a.substr(10))
 		elif a == "--attack":
 			_debug_attack = true
+		elif a == "--walk":
+			_debug_walk = true
 		elif a.begins_with("--shot="):
 			_debug_shot = a.substr(7)
 		elif a.begins_with("--shotdelay="):
@@ -364,6 +367,8 @@ func _parse_args() -> void:
 			_debug_enemy_n = int(a.substr(10))
 		elif a == "--attack":
 			_debug_attack = true
+		elif a == "--walk":
+			_debug_walk = true
 		elif a.begins_with("--hour="):
 			_debug_hour = float(a.substr(7))
 		elif a.begins_with("--demtest="):
@@ -946,6 +951,8 @@ func _start_game() -> void:
 	if _debug_ride and player != null:
 		player.call_deferred("summon_horse")
 		player.call_deferred("toggle_mount")
+	if _debug_walk and player != null:
+		player.set("debug_walk", true)
 	if _debug_enemy and player != null:
 		for _i in _debug_enemy_n:
 			player.call_deferred("spawn_enemy")
