@@ -113,7 +113,9 @@ func _selftest() -> void:
 	var ok_center: bool = ratio > 0.5 and ratio < 2.6
 	var ok_collide: bool = m.terrain._body != null and m.terrain._body.get_child_count() > 0
 	var ground: float = m.terrain.height_xyz(0.0, 0.0)
-	var ok_ground: bool = absf(m.player.global_position.y - (ground + 3.0)) < 0.5
+	# 旧胶囊玩家是"落点 = 地面 +3 m 再掉下来"；IAS 玩家直接站在地面上（±0.2），
+	# 所以这里改成"落在离地面 2 m 以内"，不再断言那个 +3。
+	var ok_ground: bool = absf(m.player.global_position.y - ground) < 2.0
 	var h_after: int = _hash_samples(800)
 	var ok_det: bool = h_before == h_after
 	print("[自测] 回原点=%s  中心推进=%s  碰撞存在=%s  落到地面=%s"
@@ -747,7 +749,8 @@ func _bug_test() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var b5: bool = m._soul and m._soul_pos.distance_to(cam0) < 1.0
-	m.player.exit_soul()
+	# IAS 玩家没有 exit_soul（那是旧胶囊玩家/外壳的方法）；灵魂模式现在归 main.gd
+	m._exit_soul()
 	await get_tree().physics_frame
 	var b5b: bool = not m._soul
 	ok = ok and b5 and b5b
