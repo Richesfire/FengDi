@@ -117,3 +117,20 @@ godot --headless --path game --script res://tools/bake_landform_id.gd
 2. 状态（时间/钱/部队）将来放 autoload，场景只负责"看见它"
 
 沙盒自带截图助手：`godot --path game res://scenes/sandbox/action_sandbox.tscn -- --shot=C:\tmp\a.png@6`（6 秒后截图退出）。
+
+### 动作能力自动验收（沙盒冒烟）
+
+```
+godot --path game res://scenes/sandbox/action_sandbox.tscn -- --smoke
+```
+
+| 项 | 做法 |
+| --- | --- |
+| ① 攻击命中 | 按住左键 → 松开，敌人掉血 |
+| ② 格挡 | 按住右键，`is_blocking == true` |
+| ③ 上马 | 走到马旁按 F，`riding == true` |
+| ④ 骑乘移动 | 按前进 1 秒，位移 > 2 m |
+| ⑤ 下马 | 再按 F，`riding == false` |
+| ⑥ 四向攻击 | 鼠标向左甩 → `current_attack == "left"` |
+
+六项全 PASS 才算动作层没退化。沙盒里马的 `MountArea` 也会在启动时放大（与主工程同一处理）。
