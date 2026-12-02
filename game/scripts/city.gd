@@ -153,7 +153,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 台面必须高过城内任何一点的原始地形，否则绿地形会从城里顶出来；
 	# 挡土墙仍封顶 3 m，不至于把墙身挡住
 	h = maxf(h, h_max + 0.3)
-	var skirt := clampf(h - h_min, 0.0, 3.0)
+	# 裙边 = 城台顶到"footprint 内最低地面"的落差 + 2 m，不封顶（封顶会露缝 → 看起来浮空）
+	var skirt := clampf(h - h_min + 2.0, 0.0, 60.0)   # 不再封顶 3 m：地形落差大时城台会悬空
 
 	var kit := Kit.kit_of(str(s["faction"]))
 	var tier := Kit.tier_scale(str(s["kind"]))
@@ -176,7 +177,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var palace_mat := _mat("palace", kit["palace_color"], 0.9)
 
 	# —— 地基：整块土台（顺带盖住坡地，避免城内地面穿出）——
-	_add_box(Vector3(x, h - 2.0, z), Vector3(half * 2.06, 4.2, half * 2.06), ground_mat, false)
+	_add_box(Vector3(x, h - 2.0 - skirt * 0.5, z),
+			Vector3(half * 2.06, 4.2 + skirt, half * 2.06), ground_mat, false)
 	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.02, 0.12, half * 2.02), ground_mat, false)
 
 	# —— 挡土墙：只在城台略高于地形时补一圈（最多 2.5 m）——
