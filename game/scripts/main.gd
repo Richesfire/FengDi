@@ -362,15 +362,18 @@ func _spawn_horse_beside() -> void:
 	add_child(h)
 	var fwd := -player.global_transform.basis.z
 	var right := player.global_transform.basis.x
-	var pos := player.global_position + fwd * 4.5 + right * 1.5
-	pos.y = terrain.height_xyz(pos.x, pos.z, 6.0) + 0.05
+	var pos := player.global_position + fwd * 1.2 + right * 2.0
+	# 跟玩家同一层地面（城里就是城台高度），否则马会掉到城台下面
+	pos.y = player.global_position.y + 0.1
 	h.global_position = pos
 	# 马的 MountArea 节点带 0.36 缩放（shape 4.01×2.5×5 实际只有 1.44×0.9×1.8）
+	for a in h.find_children("*", "Area3D", true, false):
+		(a as Area3D).scale = Vector3.ONE
 	for c in h.find_children("*", "CollisionShape3D", true, false):
 		var cs := c as CollisionShape3D
 		if cs.get_parent() is Area3D:
 			var box := BoxShape3D.new()
-			box.size = Vector3(12.0, 4.0, 12.0)
+			box.size = Vector3(4.0, 2.5, 4.0)
 			cs.shape = box
 			cs.transform = Transform3D(Basis(), Vector3.ZERO)
 	print("[马] 已放在玩家旁边（前方 4.5 m 偏右 1.5 m）")
@@ -1016,6 +1019,7 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+
 	if _debug_soul and player != null:
 		_enter_soul()
 		var up_h := _debug_up if _debug_up > 0.0 else 120.0
