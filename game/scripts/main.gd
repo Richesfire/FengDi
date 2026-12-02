@@ -340,15 +340,8 @@ func _spawn_guards() -> void:
 		var e: Node3D = ps.instantiate()
 		e.name = String(sp["n"])
 		add_child(e)
+		# 不再强制 test_* 行为：交给 IAS 的敌人原生 AI（绕圈/攻击/挡反）
 		e.set("attack_cooldown", 0.5)
-		e.set("test_stationary", true)
-		if bool(sp["blk"]):
-			e.set("test_block_only", true)
-			e.set("test_block_dir", String(sp["dir"]))
-		else:
-			e.set("test_force_aggro", true)
-			e.set("test_no_block", true)
-			e.set("test_force_attack_dir", String(sp["dir"]))
 		var ang := TAU * float(i) / float(specs.size())
 		var pos := center + Vector3(cos(ang), 0.0, sin(ang)) * 6.0
 		pos.y = terrain.height_xyz(pos.x, pos.z, 6.0) + 0.05
@@ -366,11 +359,20 @@ func _spawn_horse_beside() -> void:
 	var h: Node3D = ps.instantiate()
 	h.name = "Horse"
 	add_child(h)
+	var fwd := -player.global_transform.basis.z
 	var right := player.global_transform.basis.x
-	var pos := player.global_position + right * 2.2
+	var pos := player.global_position + fwd * 4.5 + right * 1.5
 	pos.y = terrain.height_xyz(pos.x, pos.z, 6.0) + 0.05
 	h.global_position = pos
-	print("[马] 已放在玩家旁边")
+	# 马的 MountArea 节点带 0.36 缩放（shape 4.01×2.5×5 实际只有 1.44×0.9×1.8）
+	for c in h.find_children("*", "CollisionShape3D", true, false):
+		var cs := c as CollisionShape3D
+		if cs.get_parent() is Area3D:
+			var box := BoxShape3D.new()
+			box.size = Vector3(12.0, 4.0, 12.0)
+			cs.shape = box
+			cs.transform = Transform3D(Basis(), Vector3.ZERO)
+	print("[马] 已放在玩家旁边（前方 4.5 m 偏右 1.5 m）")
 
 
 func _march_km_per_day() -> float:
