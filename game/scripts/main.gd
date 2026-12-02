@@ -883,6 +883,7 @@ func _on_build_progress(p: float) -> void:
 
 func _start_game() -> void:
 	state = St.GAME
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	menu_box.visible = false
 	hud_minimap.visible = true
 	var t0 := Time.get_ticks_msec()
@@ -3530,6 +3531,9 @@ func _clock_text() -> String:
 
 
 func _process(delta: float) -> void:
+	# 主菜单里鼠标必须可见（IAS 的 player.gd 在 _ready 里会把鼠标捕获走）
+	if state == St.MENU and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# 星空/月亮穹顶跟着相机，保证永远在"天上"
 	if _star_dome != null and player != null and player.get("camera_3d") != null:
 		_star_dome.global_position = player.get("camera_3d").global_position
