@@ -40,3 +40,7 @@ game/data/generated/*.bak.json
 # 大文件备份（260MB，超 GitHub 限制）
 *.bak
 *.bin.bak
+
+# Godot 从 glb 抽出的贴图副本（导入期生成，glb 已引用 data/textures 的原图）
+game/assets/city/*_cn_city_atlas.png
+game/assets/trees/*_bark_leaf_atlas.png
