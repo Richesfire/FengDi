@@ -101,3 +101,19 @@ godot --headless --path game --script res://tools/bake_landform_id.gd
 - `--at=lon,lat`：3D 传送到坐标
 - `--shots=path@frame`：指定帧截图
 - `--pinkwater`：把水染成品红，确认水域位置
+
+
+---
+
+## 独立测试场景（改动作不用等世界加载）
+
+| 场景 | 用途 | 怎么跑 |
+| --- | --- | --- |
+| `scenes/sandbox/action_sandbox.tscn` | **纯动作**：平地 + 玩家 + 相机装置 + 8 敌 + 马，不含地形/河流/城池 | 编辑器按 **F6**，或 `godot --path game res://scenes/sandbox/action_sandbox.tscn` |
+| `scenes/main.tscn` | 集成：世界 + 真实玩家 | F5 |
+
+纪律：
+1. **玩家只有一份定义** —— 两个场景都实例化同一个 `action/scenes/player.tscn`，不复制
+2. 状态（时间/钱/部队）将来放 autoload，场景只负责"看见它"
+
+沙盒自带截图助手：`godot --path game res://scenes/sandbox/action_sandbox.tscn -- --shot=C:\tmp\a.png@6`（6 秒后截图退出）。
