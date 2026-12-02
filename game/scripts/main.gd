@@ -40,6 +40,13 @@ enum St { MENU, GAME }
 var state := St.MENU
 var terrain: Node3D
 var player: Node3D
+var _cam: Camera3D
+var cam_pivot: Node3D
+var _soul := false
+var look_locked := false
+var _soul_pos := Vector3.ZERO
+var _soul_pitch := 0.0
+const SOUL_SPEED := 150.0
 
 var ui_layer: CanvasLayer
 var menu_box: Control
@@ -271,6 +278,101 @@ func _ready() -> void:
 ## 部队/辎重系统还没做（docs\交接\交接_地图系统.md §7），先用调试开关驱动：
 ##   --party 带部队 30、--cart 带辎重车 22、都不给 = 单人快马 70。
 ## 等招兵/粮草做出来，把这里换成读队伍状态即可，别改速度表本身。
+## 灵魂观察（世界侧功能，不属于 IAS 玩家）
+func _enter_soul() -> void:
+	if _soul or player == null:
+		return
+	_soul = true
+	if _cam != null:
+		_cam.top_level = true
+		_soul_pos = _cam.global_position
+	player.set_physics_process(false)
+	print("[世界] 灵魂观察")
+
+
+func _exit_soul() -> void:
+	if not _soul:
+		return
+	_soul = false
+	if _cam != null:
+		_cam.top_level = false
+	player.set_physics_process(true)
+	print("[世界] 回到身体")
+
+
+func _soul_fly(delta: float) -> void:
+	if not _soul or _cam == null:
+		return
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := Vector3(iv.x, 0.0, iv.y)
+	if Input.is_action_pressed("soul_up"):
+		dir.y += 1.0
+	if Input.is_action_pressed("soul_down"):
+		dir.y -= 1.0
+	var sp := SOUL_SPEED * (4.0 if Input.is_action_pressed("sprint") else 1.0)
+	var yaw_s := player.rotation.y if player != null else 0.0
+	var b := Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ)
+	_soul_pos += b * dir.normalized() * sp * delta
+	_cam.global_transform = Transform3D(
+		Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ), _soul_pos)
+
+
+## 把 IAS 的 8 个敌人搬到咸阳（围绕玩家传送落点），配置照抄 IAS main.tscn
+func _spawn_guards() -> void:
+	if player == null:
+		return
+	var ps: PackedScene = load("res://action/scenes/enemy.tscn")
+	if ps == null:
+		return
+	var specs := [
+		{"n": "AttackLeft", "dir": "left", "blk": false},
+		{"n": "AttackRight", "dir": "right", "blk": false},
+		{"n": "AttackUp", "dir": "up", "blk": false},
+		{"n": "AttackThrust", "dir": "thrust", "blk": false},
+		{"n": "BlockLeft", "dir": "left", "blk": true},
+		{"n": "BlockRight", "dir": "right", "blk": true},
+		{"n": "BlockUp", "dir": "up", "blk": true},
+		{"n": "BlockDown", "dir": "down", "blk": true},
+	]
+	var center := player.global_position
+	for i in specs.size():
+		var sp: Dictionary = specs[i]
+		var e: Node3D = ps.instantiate()
+		e.name = String(sp["n"])
+		add_child(e)
+		e.set("attack_cooldown", 0.5)
+		e.set("test_stationary", true)
+		if bool(sp["blk"]):
+			e.set("test_block_only", true)
+			e.set("test_block_dir", String(sp["dir"]))
+		else:
+			e.set("test_force_aggro", true)
+			e.set("test_no_block", true)
+			e.set("test_force_attack_dir", String(sp["dir"]))
+		var ang := TAU * float(i) / float(specs.size())
+		var pos := center + Vector3(cos(ang), 0.0, sin(ang)) * 6.0
+		pos.y = terrain.height_xyz(pos.x, pos.z, 6.0) + 0.05
+		e.global_position = pos
+	print("[咸阳] 布防 ", specs.size(), " 名")
+
+
+## 马放在玩家旁边（IAS 的 horse.tscn，horse.gd 自己会进 group "horse"）
+func _spawn_horse_beside() -> void:
+	if player == null:
+		return
+	var ps: PackedScene = load("res://action/scenes/horse.tscn")
+	if ps == null:
+		return
+	var h: Node3D = ps.instantiate()
+	h.name = "Horse"
+	add_child(h)
+	var right := player.global_transform.basis.x
+	var pos := player.global_position + right * 2.2
+	pos.y = terrain.height_xyz(pos.x, pos.z, 6.0) + 0.05
+	h.global_position = pos
+	print("[马] 已放在玩家旁边")
+
+
 func _march_km_per_day() -> float:
 	if _flags.has("--cart"):
 		return MARCH_KM_CART
@@ -819,19 +921,25 @@ func _start_game() -> void:
 	_boot_set(0.98)
 	await get_tree().process_frame
 
-	player = load("res://scripts/player.gd").new()
+	player = get_node_or_null("Player")
+	if player == null:
+		player = load("res://action/scenes/player.tscn").instantiate()
+		add_child(player)
+	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
+	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	add_child(player)
-	player.setup(terrain)
+	
 	if sv.has("yaw"):
-		player.yaw = float(sv["yaw"])
+		player.rotation.y = float(sv["yaw"])
 	if _debug_yaw != INF:
-		player.yaw = _debug_yaw
+		player.rotation.y = _debug_yaw
 	if _debug_air > 0.0:
 		_debug_air_y = player.global_position.y + _debug_air   # 调试悬停目标高度
 		# 不能关 physics_process：相机跟随在 _update_cam 里，关了就成了固定机位
 		if _debug_pitch > 0.0:
-			player.pitch = -deg_to_rad(_debug_pitch)   # 俯视看地形结构（度）
-			player.soul_pitch = -deg_to_rad(_debug_pitch)
+			if cam_pivot != null:
+				cam_pivot.rotation.x = -deg_to_rad(_debug_pitch)
+			_soul_pitch = -deg_to_rad(_debug_pitch)
 	if _debug_hour >= 0.0:
 		clock_min = _debug_hour * 60.0
 	if _debug_mapzoom > 0.0:
@@ -889,15 +997,15 @@ func _start_game() -> void:
 			_open_county_panel({"ll": cl[ci]["ll"], "county": cl[ci]})
 	if _flags.has("--selftest"):
 		_th()._selftest()
-	if sv.has("soul"):
-		player.soul = bool(sv["soul"])
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
+	_spawn_guards()
+	_spawn_horse_beside()
 	if _debug_soul and player != null:
-		player.soul = true
+		_enter_soul()
 		var up_h := _debug_up if _debug_up > 0.0 else 120.0
 		var ground := player.global_position.y
-		player.soul_pos = Vector3(player.global_position.x, ground + up_h, player.global_position.z)
-		player.soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
+		_soul_pos = Vector3(player.global_position.x, ground + up_h, player.global_position.z)
+		_soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
@@ -927,7 +1035,7 @@ func _input(e: InputEvent) -> void:
 			tab_held = k.pressed
 			tab_cross.visible = k.pressed
 			if player != null:
-				player.look_locked = k.pressed
+				look_locked = k.pressed
 			if k.pressed and sheet_open:
 				# 界面开着时再按 TAB：只负责关掉。
 				# 轮盘状态必须一起清掉，否则松开 TAB 会拿旧方向再开一次（关了又弹出来）。
@@ -946,7 +1054,7 @@ func _input(e: InputEvent) -> void:
 				_tab_acc = Vector2.ZERO
 				tab_cross.visible = false
 				if player != null:
-					player.look_locked = false   # 上面按 TAB 时锁过，关图后要放开，否则镜头不动
+					look_locked = false   # 上面按 TAB 时锁过，关图后要放开，否则镜头不动
 				tab_cross.queue_redraw()
 				return
 			if k.pressed:
@@ -967,8 +1075,8 @@ func _input(e: InputEvent) -> void:
 			tab_cross.queue_redraw()
 		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
 			# 灵魂观察模式改到退格键（以前挂在 TAB 轮盘的上箭头）
-			if player != null and not player.soul:
-				player.enter_soul()
+			if player != null and not _soul:
+				_enter_soul()
 		elif k.keycode == KEY_ESCAPE and k.pressed:
 			# 先关整页界面，再释放鼠标，最后关地图
 			if sheet_open:
@@ -1016,7 +1124,7 @@ func _open_sheet(kind: String) -> void:
 	sheet_open = true
 	sheet_panel.visible = true
 	if player != null:
-		player.look_locked = true
+		look_locked = true
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	match kind:
@@ -1037,7 +1145,7 @@ func _close_sheet() -> void:
 	sheet_open = false
 	sheet_panel.visible = false
 	if player != null:
-		player.look_locked = false
+		look_locked = false
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1050,7 +1158,7 @@ func _sheet_char_text() -> String:
 	var h: float = TG.macro_height(lon, lat)
 	var b: int = TG.biome_at(lon, lat, h)
 	var lf: int = TG.landform_kind(lon, lat, h)
-	var mode := "灵魂观察" if (player != null and player.soul) else "步行"
+	var mode := "灵魂观察" if (player != null and _soul) else "步行"
 	return "姓名　无名旅人\n时间　%s\n位置　东经 %.2f°　北纬 %.2f°\n海拔　%d 米\n地貌　%s · %s\n状态　%s" % [
 			_clock_text(), lon, lat, int(round(h)), TG.biome_name(b),
 			TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)], mode]
@@ -1070,7 +1178,7 @@ func _open_map() -> void:
 		map_center = Vector2(terrain.center_lon, terrain.center_lat)
 	_clamp_map_center()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	player.map_open = true
+	map_open = true
 	# 地图是整屏覆盖的，底下的 3D 世界看不见却还在渲染（显卡空转、风扇狂转）。
 	# 开图时把地形整棵子树藏掉，关图再放出来。
 	if terrain != null:
@@ -1097,7 +1205,7 @@ func _close_map() -> void:
 	pin_drag = false
 	dragging = false
 	if player != null:
-		player.map_open = false
+		map_open = false
 	if terrain != null:
 		terrain.visible = true
 	# 回到游戏就把鼠标锁回去，否则关图后摄像机不跟鼠标
@@ -1217,7 +1325,7 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_boot_set(0.9)
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
-	player.soul = false
+	_exit_soul()
 	player.global_position = Vector3(0, terrain.height_xyz(0, 0) + 3.0 + _debug_up, 0)
 	_update_hud()
 	_update_sun()
@@ -1243,7 +1351,7 @@ func _draw_compass() -> void:
 	var cx := w * 0.5
 	var cy := h * 0.5
 	var ppd := 2.4          # 像素 / 度
-	var heading := fposmod(-rad_to_deg(player.yaw), 360.0)
+	var heading := fposmod(-rad_to_deg(player.rotation.y), 360.0)
 
 	# 底板（两端渐隐）
 	compass.draw_texture_rect(_compass_tex, Rect2(0, 4, w, h - 4), false)
@@ -2278,7 +2386,7 @@ func _draw_minimap() -> void:
 		hud_minimap.draw_line(inner, outer, Color(0.86, 0.74, 0.42, 0.9), 1.8)
 
 	# 玩家：朝北固定的箭头（北朝上，箭头随视角转）
-	var yawv: float = float(player.yaw) if player != null else 0.0
+	var yawv: float = float(player.rotation.y) if player != null else 0.0
 	var f := Vector2(-sin(yawv), -cos(yawv))
 	var r := Vector2(-f.y, f.x)
 	var tip := c + f * 10.0
@@ -3286,8 +3394,8 @@ func _save_game() -> void:
 		"x": player.global_position.x,
 		"y": player.global_position.y,
 		"z": player.global_position.z,
-		"yaw": player.yaw,
-		"soul": player.soul,
+		"yaw": player.rotation.y,
+		"soul": _soul,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -3337,7 +3445,7 @@ func _layout_tab() -> void:
 ## 玩家走远后把网格重新居中到玩家脚下：网格永远在原点，玩家归零，
 ## 于是最密的一圈、碰撞、植被始终围着玩家（对应“跟随重建”）。
 func _maybe_recenter() -> void:
-	if _recentering or terrain == null or player == null or player.soul or map_open:
+	if _recentering or terrain == null or player == null or _soul or map_open:
 		return
 	var px: float = player.global_position.x
 	var pz: float = player.global_position.z
@@ -3417,8 +3525,8 @@ func _clock_text() -> String:
 
 func _process(delta: float) -> void:
 	# 星空/月亮穹顶跟着相机，保证永远在"天上"
-	if _star_dome != null and player != null and player.cam != null:
-		_star_dome.global_position = player.cam.global_position
+	if _star_dome != null and player != null and player.get("camera_3d") != null:
+		_star_dome.global_position = player.get("camera_3d").global_position
 	_update_city_hint()
 	if _bb_d != null:
 		_bb_d.poll()
@@ -3451,8 +3559,8 @@ func _process(delta: float) -> void:
 		return
 	if compass != null and player != null:
 		compass.visible = not map_open      # 3D 世界显示方位标，地图里隐藏
-		if absf(player.yaw - _compass_yaw) > 0.0004:
-			_compass_yaw = player.yaw
+		if absf(player.rotation.y - _compass_yaw) > 0.0004:
+			_compass_yaw = player.rotation.y
 			compass.queue_redraw()
 	clock_min += delta * TIME_SCALE
 	_clock_acc += delta
@@ -3463,9 +3571,9 @@ func _process(delta: float) -> void:
 	_update_sun()
 	if hud_minimap != null and player != null:
 		var pp := Vector2(player.global_position.x, player.global_position.z)
-		if pp.distance_to(_mini_pos) > 12.0 or absf(player.yaw - _mini_yaw) > 0.08:
+		if pp.distance_to(_mini_pos) > 12.0 or absf(player.rotation.y - _mini_yaw) > 0.08:
 			_mini_pos = pp
-			_mini_yaw = player.yaw
+			_mini_yaw = player.rotation.y
 			hud_minimap.queue_redraw()
 	_flash = maxf(_flash - delta * 1.8, 0.0)
 	_maybe_recenter()

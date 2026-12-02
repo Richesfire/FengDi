@@ -1,0 +1,1 @@
+data 目录是指向 Desktop\map\game\data 的联接（不入库）
