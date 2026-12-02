@@ -929,7 +929,6 @@ func _start_game() -> void:
 		add_child(player)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
-	add_child(player)
 	
 	if sv.has("yaw"):
 		player.rotation.y = float(sv["yaw"])
