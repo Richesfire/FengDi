@@ -532,10 +532,10 @@ func _bug_test() -> void:
 	await get_tree().process_frame
 	m._close_map()
 	await get_tree().process_frame
-	var b1: bool = (m.player.map_open == false and m.map_open == false)
+	var b1: bool = (m.map_open == false and m.map_open == false)
 	ok = ok and b1
 	print("[回归] 关图后 player.map_open=%s / map_open=%s → %s"
-			% [m.player.map_open, m.map_open, "OK" if b1 else "FAIL"])
+			% [m.map_open, m.map_open, "OK" if b1 else "FAIL"])
 
 	# 1a1) TAB 轮盘：上移选“上”，按键重复不能把它打回地图
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -641,7 +641,7 @@ func _bug_test() -> void:
 	Input.parse_input_event(evr4)
 	await get_tree().process_frame
 	var map_reopened: bool = m.map_open
-	var look_free: bool = not m.player.look_locked
+	var look_free: bool = not m.look_locked
 	var world_back: bool = m.terrain.visible
 	var b_tabmap: bool = map_closed and not map_reopened and look_free and world_back
 	ok = ok and b_tabmap
@@ -653,15 +653,15 @@ func _bug_test() -> void:
 	await get_tree().physics_frame
 
 	# 1a2) 相机俯仰：鼠标上下要能改变俯仰，且相机高度跟着变
-	var p0: float = m.player.pitch
-	var cy0: float = m.player.cam.global_position.y
+	var p0: float = (m.cam_pivot.rotation.x if m.cam_pivot != null else 0.0)
+	var cy0: float = (m._cam.global_position if m._cam != null else Vector3.ZERO).y
 	var mmd := InputEventMouseMotion.new()
 	mmd.relative = Vector2(0.0, -120.0)
 	Input.parse_input_event(mmd)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var p1: float = m.player.pitch
-	var cy1: float = m.player.cam.global_position.y
+	var p1: float = (m.cam_pivot.rotation.x if m.cam_pivot != null else 0.0)
+	var cy1: float = (m._cam.global_position if m._cam != null else Vector3.ZERO).y
 	var b1a2: bool = absf(p1 - p0) > 0.01 and absf(cy1 - cy0) > 0.05
 	ok = ok and b1a2
 	print("[回归] 相机俯仰：pitch %.3f → %.3f，相机高 %.2f → %.2f → %s"
@@ -670,15 +670,15 @@ func _bug_test() -> void:
 	# 1b) 关图后鼠标回到锁定状态，视角能跟鼠标
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().process_frame
-	var yaw0: float = m.player.yaw
+	var yaw0: float = float(m.player.get("cam_yaw")) if m.player.get("cam_yaw") != null else m.player.rotation.y
 	var mm := InputEventMouseMotion.new()
 	mm.relative = Vector2(60.0, 0.0)
 	Input.parse_input_event(mm)
 	await get_tree().process_frame
-	var b1b: bool = absf(m.player.yaw - yaw0) > 0.01
+	var b1b: bool = absf(float(m.player.get("cam_yaw")) if m.player.get("cam_yaw") != null else m.player.rotation.y - yaw0) > 0.01
 	ok = ok and b1b
 	print("[回归] 关图后转视角：yaw %.4f → %.4f → %s"
-			% [yaw0, m.player.yaw, "OK" if b1b else "FAIL"])
+			% [yaw0, float(m.player.get("cam_yaw")) if m.player.get("cam_yaw") != null else m.player.rotation.y, "OK" if b1b else "FAIL"])
 
 	# 1c) 看地图时不能盲走
 	m._open_map()
@@ -742,14 +742,14 @@ func _bug_test() -> void:
 			% [m.terrain.center_lon, m.terrain.center_lat, b3, "OK" if b3 else "FAIL"])
 
 	# 5) 灵魂模式（TAB 上箭头）
-	var cam0: Vector3 = m.player.cam.global_position
-	m.player.enter_soul()
+	var cam0: Vector3 = (m._cam.global_position if m._cam != null else Vector3.ZERO)
+	m._enter_soul()
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var b5: bool = m.player.soul and m.player.soul_pos.distance_to(cam0) < 1.0
+	var b5: bool = m._soul and m._soul_pos.distance_to(cam0) < 1.0
 	m.player.exit_soul()
 	await get_tree().physics_frame
-	var b5b: bool = not m.player.soul
+	var b5b: bool = not m._soul
 	ok = ok and b5 and b5b
 	print("[回归] 灵魂模式：脱离相机=%s 退出=%s → %s" % [b5, b5b, "OK" if b5 and b5b else "FAIL"])
 

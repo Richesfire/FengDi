@@ -999,7 +999,6 @@ func _start_game() -> void:
 	if _flags.has("--selftest"):
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
-	_spawn_guards()
 	_spawn_horse_beside()
 	if _debug_soul and player != null:
 		_enter_soul()
@@ -1026,6 +1025,13 @@ func _start_game() -> void:
 # ---------------- 输入 ----------------
 func _input(e: InputEvent) -> void:
 	if state != St.GAME:
+		return
+	# 左键：鼠标可见且没有界面/地图/灵魂观察时，收回捕获（否则转不了视角）
+	if e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
+			and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT \
+			and not sheet_open and not map_open and not _soul \
+			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 
 	if e is InputEventKey:
@@ -1079,12 +1085,11 @@ func _input(e: InputEvent) -> void:
 			if player != null and not _soul:
 				_enter_soul()
 		elif k.keycode == KEY_ESCAPE and k.pressed:
-			# 先关整页界面，再释放鼠标，最后关地图
+			# 鼠标捕获的开关由 IAS 的 player.gd 负责（它自己处理 ESC）；
+			# 这里只关界面/地图，避免两边各切一次导致"鼠标像坏了一样"
 			if sheet_open:
 				_close_sheet()
-			elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			else:
+			elif map_open:
 				_close_map()
 
 	if tab_held and e is InputEventMouseMotion:
