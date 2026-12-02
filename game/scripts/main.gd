@@ -2,6 +2,7 @@ extends Node3D
 ## 主控：主菜单 → 游戏；小地图 + TAB 十字 + 大地图 + 世界时间
 
 const TG := preload("res://scripts/terrain_gen.gd")
+const CityScript := preload("res://scripts/city.gd")
 const LFDB := preload("res://scripts/landform_db.gd")
 ## 聚落图标：直接用原始 PNG，换图不用重新导入
 const ICON_DIR := "res://assets/map_icons"
@@ -373,6 +374,18 @@ func _spawn_horse_beside() -> void:
 			cs.shape = box
 			cs.transform = Transform3D(Basis(), Vector3.ZERO)
 	print("[马] 已放在玩家旁边（前方 4.5 m 偏右 1.5 m）")
+
+
+## 出生点：地形中心若落在某座城的平台内，就落在城台中心（有碰撞），否则落在地形上。
+## 只决定"放哪里"，之后完全交给物理（重力/碰撞），不做逐帧吸附。
+func _spawn_position() -> Vector3:
+	var plat: Dictionary = CityScript.platform_at(terrain.center_lon, terrain.center_lat)
+	if plat.is_empty():
+		return Vector3(0.0, terrain.height_xyz(0, 0) + 0.2, 0.0)
+	var mx: float = (float(plat["lon"]) - terrain.center_lon) * 111320.0 * cos(deg_to_rad(terrain.center_lat))
+	var mz: float = -(float(plat["lat"]) - terrain.center_lat) * 110540.0
+	print("[城池] 出生在城台：海拔 %.1f m" % (float(plat["h"]) + 0.25))
+	return Vector3(mx, float(plat["h"]) + 0.25, mz)
 
 
 func _march_km_per_day() -> float:
@@ -930,6 +943,8 @@ func _start_game() -> void:
 		add_child(player)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
+	var sp := _spawn_position()
+	player.global_position = Vector3(sp.x, sp.y, sp.z)
 	
 	if sv.has("yaw"):
 		player.rotation.y = float(sv["yaw"])
@@ -1333,7 +1348,8 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
 	_exit_soul()
-	player.global_position = Vector3(0, terrain.height_xyz(0, 0) + 3.0 + _debug_up, 0)
+	var tsp := _spawn_position()
+	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
 	_update_hud()
 	_update_sun()
 	toast("行 %d 公里，历时 %s 日" % [int(round(dist_km)), _cn(int(round(days)))])
@@ -3476,7 +3492,8 @@ func _do_recenter(px: float, pz: float) -> void:
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
 	# 世界坐标整体平移：其它实体要跟玩家一起挪，否则会悬在半空/埋进地下
-	player.global_position = Vector3(0.0, terrain.height_xyz(0, 0) + 3.0, 0.0)
+	var rsp := _spawn_position()
+	player.global_position = Vector3(rsp.x, rsp.y, rsp.z)
 	player.velocity = Vector3.ZERO
 	_mini_pos = Vector2(1e9, 1e9)
 	_update_hud()
@@ -3492,7 +3509,8 @@ func _rescue() -> void:
 		return
 	var gh: float = terrain.height_xyz(player.global_position.x, player.global_position.z)
 	if player.global_position.y < gh - 40.0:
-		player.global_position = Vector3(0.0, terrain.height_xyz(0, 0) + 3.0, 0.0)
+		var rsp2 := _spawn_position()
+		player.global_position = Vector3(rsp2.x, rsp2.y, rsp2.z)
 		print("[救回] 玩家回到地面")
 
 

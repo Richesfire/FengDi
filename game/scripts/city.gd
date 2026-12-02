@@ -1,3 +1,4 @@
+class_name City
 extends Node3D
 ## 定居点 3D：按「文化配件包 + 等级尺度 + 随机种子」组合出城墙/城门/街巷/院落/宫署。
 ##
@@ -18,6 +19,31 @@ static var _setts_loaded := false
 ## 城池构件（甘的第 1 批）：名字 → [lod0, lod1] 网格
 static var _mods: Dictionary = {}
 static var _mods_loaded := false
+## 已建城池：{lon, lat, half, h}（出生/传送时把玩家放到城台上）
+static var platforms: Array = []
+
+
+## 查询某点是否在某城 platform 内，返回 {lon, lat, half, h}；不在返回空字典
+static func platform_at(lon: float, lat: float) -> Dictionary:
+	for p in platforms:
+		var mx: float = absf(lat - float(p["lat"])) * 111000.0
+		var my: float = absf(lon - float(p["lon"])) * 111000.0 * cos(deg_to_rad(lat))
+		if Vector2(mx, my).length() <= float(p["half"]):
+			return p
+	return {}
+
+
+## 查询某点是否落在城台上，返回平台高度；不在城内返回 NAN
+static func platform_height_at(lon: float, lat: float) -> float:
+	for p in platforms:
+		var d_lon: float = absf(lon - float(p["lon"]))
+		var d_lat: float = absf(lat - float(p["lat"]))
+		# 1 度纬度 ~111 km，经度按纬度收缩；用米判半径
+		var mx: float = d_lat * 111000.0
+		var my: float = d_lon * 111000.0 * cos(deg_to_rad(lat))
+		if Vector2(mx, my).length() <= float(p["half"]):
+			return float(p["h"])
+	return NAN
 
 var _rng := RandomNumberGenerator.new()
 
@@ -154,12 +180,13 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 挡土墙仍封顶 3 m，不至于把墙身挡住
 	h = maxf(h, h_max + 0.3)
 	# 裙边 = 城台顶到"footprint 内最低地面"的落差 + 2 m，不封顶（封顶会露缝 → 看起来浮空）
-	var skirt := clampf(h - h_min + 2.0, 0.0, 60.0)   # 不再封顶 3 m：地形落差大时城台会悬空
+	var skirt := clampf(h - h_min + 2.0, 0.0, 60.0)
 
 	var kit := Kit.kit_of(str(s["faction"]))
 	var tier := Kit.tier_scale(str(s["kind"]))
 	var half := float(tier["half"])
 	var wall_h := float(kit["wall_h"]) * float(tier["wall_scale"])
+	platforms.append({"lon": lon, "lat": lat, "half": half, "h": h})
 	var wall_t := float(kit["wall_t"])
 	var road_w_pre := 18.0 if str(s["kind"]) == "都" else 13.0
 	_rng.seed = hash(str(s["id"])) + 729
@@ -179,7 +206,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# —— 地基：整块土台（顺带盖住坡地，避免城内地面穿出）——
 	_add_box(Vector3(x, h - 2.0 - skirt * 0.5, z),
 			Vector3(half * 2.06, 4.2 + skirt, half * 2.06), ground_mat, false)
-	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.02, 0.12, half * 2.02), ground_mat, false)
+	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.02, 0.12, half * 2.02), ground_mat, true)
 
 	# —— 挡土墙：只在城台略高于地形时补一圈（最多 2.5 m）——
 	if skirt > 0.3:
