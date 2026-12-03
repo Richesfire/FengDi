@@ -1,0 +1,6 @@
+#!/bin/sh
+# 推送闸门：六项 headless 测试全过才允许 push
+# 安装：把本文件放到 .git/hooks/pre-push 并 chmod +x
+# 临时跳过（不推荐）：git push --no-verify
+powershell -NoProfile -ExecutionPolicy Bypass -File "$(git rev-parse --show-toplevel)/tools/test/push_gate.ps1"
+exit $?
