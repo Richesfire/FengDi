@@ -359,9 +359,9 @@ func _input(event: InputEvent):
 			# 格挡优先：按住右键时左键完全无效（必须先松开右键才能攻击）
 			if is_blocking:
 				pass
-			# 收剑/格挡收招期间按下左键 → 立刻打断收招、接举剑
+			# 收剑期间按下左键 → 立刻打断收剑，交叉淡化到举剑中段
 			elif is_recovering:
-				_attack_after_recover = true
+				_quick_raise_from_recover()
 			# 挥砍中按左键 → 缓冲下一刀
 			elif is_attacking:
 				attack_buffered = true
@@ -1199,6 +1199,96 @@ func _set_combo_transition_time(_attack_name: String) -> void:
 		combo_transition.advance_mode = 0
 	for tr in _combo_recover_transitions:
 		tr.xfade_time = blend_time
+
+# ---------- 收剑期打断：按左键立刻从收剑当前进度接到"举剑中段" ----------
+## 举剑起点比例 = lerp(0.5, 0.9, 收剑进度)，取 10% 档；0.15 s 交叉淡化
+var _trimmed_states: Dictionary = {}     # "dir_pct" -> 状态名
+var _trimmed_len: Dictionary = {}        # 状态名 -> 裁剪后长度
+
+
+func _quick_raise_from_recover() -> void:
+	var dir: String = current_attack
+	var rec: String = "attack_" + dir + "_recover"
+	var rec_len: float = _get_anim_length(rec, 0.4)
+	var prog: float = 0.5
+	var cur = animation_tree.get("parameters/attack_state/%s/current_position" % rec)
+	if cur != null and rec_len > 0.01:
+		prog = clampf(float(cur) / rec_len, 0.0, 1.0)
+	var pct: int = int(round(lerpf(50.0, 90.0, prog) / 10.0)) * 10
+	var state: StringName = _ensure_trimmed_raise(dir, pct)
+
+	recover_gen += 1            # 让旧的收剑协程退出
+	is_recovering = false
+	_attack_after_recover = false
+	_set_combo_transition_time(dir)
+	can_attack = true
+	_begin_charge("", false, true)
+	if attack_sm:
+		attack_sm.travel(state)   # 立刻切到"从中段开始"的举剑片段
+	var raise_len: float = _get_anim_length("attack_" + dir + "_raise", 0.5)
+	var skipped: float = raise_len * float(pct) / 100.0
+	_charge_start_msec = Time.get_ticks_msec() - int(skipped * 1000.0)
+	print("[战斗] 收剑 %.0f%% → 举剑从 %d%% 起播（裁掉前 %.3f s）" % [prog * 100.0, pct, skipped])
+
+
+## 生成并注册一个"从 pct% 开始"的举剑片段（运行时裁剪，不动资源文件）
+func _ensure_trimmed_raise(dir: String, pct: int) -> StringName:
+	var key: String = "%s_%d" % [dir, pct]
+	if _trimmed_states.has(key):
+		return StringName(_trimmed_states[key])
+	var fallback := StringName("attack_%s_raise" % dir)
+	var ap: AnimationPlayer = null
+	if animation_tree.anim_player != NodePath(""):
+		ap = animation_tree.get_node_or_null(animation_tree.anim_player) as AnimationPlayer
+	if ap == null or _attack_sm_node == null:
+		return fallback
+	var base: String = "s_attack_%s_raise" % dir
+	if not ap.has_animation(base):
+		return fallback
+	var anim: Animation = ap.get_animation(base).duplicate(true)
+	var t0: float = anim.length * float(pct) / 100.0
+	for ti in anim.get_track_count():
+		var idx := 0
+		while idx < anim.track_get_key_count(ti) and anim.track_get_key_time(ti, idx) < t0:
+			anim.track_remove_key(ti, idx)
+		for k in anim.track_get_key_count(ti):
+			anim.track_set_key_time(ti, k, maxf(anim.track_get_key_time(ti, k) - t0, 0.0))
+	anim.length = maxf(anim.length - t0, 0.05)
+	var clip_name: String = "wr_%s_raise_%d" % [dir, pct]
+	if not ap.has_animation(clip_name):
+		var lib: AnimationLibrary = ap.get_animation_library(&"")
+		if lib == null:
+			lib = AnimationLibrary.new()
+			ap.add_animation_library(&"", lib)
+		lib.add_animation(StringName(clip_name), anim)
+	var state: StringName = StringName("wr_%s_raise_%d" % [dir, pct])
+	var node := AnimationNodeAnimation.new()
+	node.animation = StringName(clip_name)
+	_attack_sm_node.add_node(state, node, Vector2(1400, 1200 + pct))
+	for from_name in ["attack_%s_recover" % dir, "attack_%s_swing" % dir, "attack_%s_raise" % dir]:
+		var from_sn := StringName(from_name)
+		if _attack_sm_node.has_transition(from_sn, state):
+			_attack_sm_node.remove_transition(from_sn, state)
+		var tr := AnimationNodeStateMachineTransition.new()
+		tr.xfade_time = 0.15
+		tr.advance_mode = 0
+		_attack_sm_node.add_transition(from_sn, state, tr)
+	var to_swing := StringName("attack_%s_swing" % dir)
+	if _attack_sm_node.has_transition(state, to_swing):
+		_attack_sm_node.remove_transition(state, to_swing)
+	var tr2 := AnimationNodeStateMachineTransition.new()
+	tr2.xfade_time = 0.15
+	tr2.advance_mode = 0
+	_attack_sm_node.add_transition(state, to_swing, tr2)
+	_trimmed_states[key] = state
+	_trimmed_len[state] = anim.length
+	return state
+
+
+## 供测试读取裁剪后的片段长度
+func trimmed_length(state: StringName) -> float:
+	return float(_trimmed_len.get(state, -1.0))
+
 
 func _begin_charge(forced_name: String = "", combo: bool = false, hard_start: bool = false):
 	if is_attacking:
