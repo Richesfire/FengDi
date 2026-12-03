@@ -57,6 +57,7 @@ var _turn_t: float = 0.0      # 转向动画当前进度（秒），手动推进
 
 func _ready() -> void:
 	process_physics_priority = -1
+	process_priority = -100   # idle 帧里先于玩家：动画/骨骼先更新，玩家再贴鞍座
 	add_to_group("horse")
 	_skel = find_child("Skeleton3D", true, false)
 	var _rb := get_node_or_null("RideBone")
