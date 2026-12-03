@@ -1019,6 +1019,9 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _flags.has("--ridelog") and player != null:
+		player.set("debug_ride_log", true)
+		print("[记录] 骑乘数据写入 user://ridelog.csv（骑一段后退出即可）")
 
 	if _debug_soul and player != null:
 		_enter_soul()

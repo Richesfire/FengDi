@@ -149,6 +149,11 @@ var has_weapon: bool = true
 # ---------- 骑乘 ----------
 var riding: bool = false            # 是否正在骑乘
 var mount_horse: Node3D = null      # 当前骑的马（group "horse"）
+var _pre_reparent_parent: Node3D = null   # 上马前的父节点（下马时还原）
+var _reparented_to_seat := false
+## 调试：记录骑乘时每帧的玩家/相机/鞍座坐标（--ridelog）
+var debug_ride_log := false
+var _ride_log_file: FileAccess = null
 var _mount_base_anim: StringName = &"mount"   # 本次使用的上马动画（mount_left/mount_right，旧资源回退 mount）
 var _ride_side: int = 1             # 当前鞍座侧：+1 Seat / -1 SeatRight
 var _ride_state_nodes: Dictionary = {}   # 右侧骑乘切到镜像 Hips 的 ride_*
@@ -261,6 +266,8 @@ func _process(delta: float):
 		_update_riding(delta)
 		_update_camera_follow()
 		_update_camera(delta)
+		if debug_ride_log:
+			_log_ride_frame()
 
 	# 上马/下马动画：全身交给 move 层（关遮罩、上身混合归零），播完自动恢复
 	if is_mounting or is_dismounting:
@@ -458,6 +465,7 @@ func _mount(h: Node3D, side: int = 0):
 	global_position = start_seat.origin
 	global_rotation = Vector3(0.0, start_seat.basis.get_euler().y, 0.0)
 	riding = true                       # 上马动画期间即可控制马
+	_attach_to_seat(h, _ride_side)
 	is_mounting = true
 	_lateral_attack_phase = 0
 	_moving_right = false
@@ -518,6 +526,7 @@ func _dismount():
 	mount_horse.set("rider", null)
 	mount_horse.set("steer_locked", false)
 	# 停在本次下马动画最后一帧的脚部位置，而不是固定横向偏移
+	_detach_from_seat()
 	global_position = _dismount_last_ground_pos()
 	var dismount_yaw: float = global_rotation.y
 	global_rotation = Vector3(0.0, dismount_yaw, 0.0)
@@ -545,6 +554,46 @@ func _dismount():
 		skeleton.clear_bones_global_pose_override()
 	is_dismounting = false
 
+func _log_ride_frame() -> void:
+	if _ride_log_file == null:
+		_ride_log_file = FileAccess.open("user://ridelog.csv", FileAccess.WRITE)
+		if _ride_log_file == null:
+			return
+		_ride_log_file.store_line("usec,px,py,pz,cx,cy,cz,sx,sy,sz,speed")
+	var seat: Node3D = null
+	if mount_horse != null:
+		seat = mount_horse.get_node_or_null("RideBone/Seat") as Node3D
+	var spd: float = float(mount_horse.get("speed")) if mount_horse != null else 0.0
+	_ride_log_file.store_line("%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f" % [
+		Time.get_ticks_usec(),
+		global_position.x, global_position.y, global_position.z,
+		camera_3d.global_position.x, camera_3d.global_position.y, camera_3d.global_position.z,
+		seat.global_position.x if seat else 0.0, seat.global_position.y if seat else 0.0,
+		seat.global_position.z if seat else 0.0, spd])
+
+
+## 挂到鞍座骨骼下：让引擎做跟随，避免"物理帧读渲染帧骨骼"的一帧错位
+func _attach_to_seat(h: Node3D, side: int) -> void:
+	var seat := h.get_node_or_null("RideBone/SeatRight" if side < 0 else "RideBone/Seat") as Node3D
+	if seat == null or _reparented_to_seat:
+		return
+	_pre_reparent_parent = get_parent() as Node3D
+	reparent(seat, false)
+	transform = Transform3D(Basis(), ride_offset)
+	_reparented_to_seat = true
+	print("[骑乘] 骑手已挂到鞍座骨骼：", seat.name)
+
+
+func _detach_from_seat() -> void:
+	if not _reparented_to_seat:
+		return
+	var gx := global_transform
+	reparent(_pre_reparent_parent, false)
+	global_transform = gx
+	_reparented_to_seat = false
+	print("[骑乘] 骑手已脱离鞍座骨骼")
+
+
 func _update_riding(_delta: float = 0.0):
 	if mount_horse == null:
 		riding = false
@@ -555,7 +604,8 @@ func _update_riding(_delta: float = 0.0):
 		anchor = mount_horse.rider_anchor(_ride_side)
 	# 完整跟随 Seat 骨骼（位置 + 旋转），人物真正绑在马的鞍座骨骼上
 	_ride_anchor = anchor * Transform3D(Basis(), ride_offset)
-	global_transform = _ride_anchor            # 刚性贴锚点；拖尾交给骨骼/动画
+	if not _reparented_to_seat:
+		global_transform = _ride_anchor        # 兜底：没挂上骨骼时才手动贴
 	if is_mounting:
 		# 上马动画期间也跟马走；只暂停步态切换
 		if not is_holding_cam:
@@ -1003,8 +1053,10 @@ func _update_camera(delta: float):
 			camera_3d.position = ret_pos
 			cam_returning = false
 	else:
-		var follow_spd: float = 14.0 if riding else cam_transition_speed
-		camera_3d.position = camera_3d.position.lerp(cam_target, follow_spd * delta)
+		if riding:
+			camera_3d.position = cam_target        # 骑乘：直跟，消除转弯时的甩动
+		else:
+			camera_3d.position = camera_3d.position.lerp(cam_target, cam_transition_speed * delta)
 	# ③ 回归那段不锁身体；只有按住 ~ 时才锁
 	cam_lock = is_holding_cam
 	var target_fov: float = 25.0 if Input.is_key_pressed(KEY_SHIFT) else default_fov
