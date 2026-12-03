@@ -2,9 +2,9 @@ extends Node3D
 ## 地形：极坐标 Clipmap + 最终地形（底图 + 山体特征 + 细节噪声）
 ## 所有高度都向 terrain_gen.gd 取，渲染/碰撞/植被/小地图是同一套数据。
 
-const TG := preload("res://scripts/terrain_gen.gd")
-const LandformDb := preload("res://scripts/landform_db.gd")
-const BiomeLib := preload("res://scripts/biome_library.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
+const LandformDb := preload("res://scripts/world/landform_db.gd")
+const BiomeLib := preload("res://scripts/world/biome_library.gd")
 
 const N_THETA := 160
 const R_MIN := 6.0
@@ -21,7 +21,7 @@ var _mesh: MeshInstance3D
 var _body: StaticBody3D
 var _veg: Node3D
 var _city_root: Node3D
-const RiverSurface := preload("res://scripts/river_surface.gd")
+const RiverSurface := preload("res://scripts/world/river_surface.gd")
 
 var _water: MeshInstance3D
 
@@ -268,7 +268,7 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 
 	# 手工城市：跟着地形一起重建（位置按当前中心换算）
 	if _city_root == null:
-		_city_root = load("res://scripts/city.gd").new()
+		_city_root = load("res://scripts/world/city.gd").new()
 		add_child(_city_root)
 	_city_root.rebuild(center_lon, center_lat)
 

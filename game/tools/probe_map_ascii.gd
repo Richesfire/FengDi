@@ -32,7 +32,7 @@ func _sym(k: int) -> String:
 
 
 func _init() -> void:
-	var tg = load("res://scripts/terrain_gen.gd")
+	var tg = load("res://scripts/world/terrain_gen.gd")
 	tg.ensure_loaded()
 	var line := "    "
 	for c in COLS:

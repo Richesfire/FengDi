@@ -8,7 +8,7 @@ const OUT := "res://data/landform_id.bin"
 
 
 func _init() -> void:
-	var tg = load("res://scripts/terrain_gen.gd")
+	var tg = load("res://scripts/world/terrain_gen.gd")
 	tg.ensure_loaded()
 	var t0 := Time.get_ticks_msec()
 	var buf := PackedByteArray()

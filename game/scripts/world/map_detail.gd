@@ -5,7 +5,7 @@ extends RefCounted
 ## 通道：R = 地貌编号，G = 阴影，B = 水线标记，A = 该 texel 已烘好（255）
 ## 颜色/符号/纸色仍全部在 map.gdshader 里算，风格只有一份。
 
-const TG := preload("res://scripts/terrain_gen.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
 
 const MIN_PX := 32
 const MAX_PX := 4096      # 只做安全阀：正常窗口（含 4K）都不该触发；触发=texel 会变粗

@@ -1,9 +1,9 @@
 extends SceneTree
 ## 离线烘焙基准：直接建一张 920x570 的画布，量"整屏烘完要多久"。
-## 用法：godot --headless --script res://tools/bakebench.gd
+## 用法：godot --headless --script res://tools/bake_bench.gd
 
 func _init() -> void:
-	var MD = load("res://scripts/map_detail.gd")
+	var MD = load("res://scripts/world/map_detail.gd")
 	var d = MD.new()
 	d.setup(100.0, 27.0, 106.0, 23.0, 920, 570)
 	var t0 := Time.get_ticks_msec()

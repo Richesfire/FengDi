@@ -2,7 +2,7 @@ extends SceneTree
 ## 诊断：同一块区域里「实时分类」和「烘焙编号图」各类的占比，看烘焙图是不是过期了。
 ## 用法：godot --headless --path ias --script res://tools/probe_cmp.gd -- 113 119 34 39 0.1
 
-const TG := preload("res://scripts/terrain_gen.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
 
 
 func _init() -> void:

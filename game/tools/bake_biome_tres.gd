@@ -1,6 +1,6 @@
 extends SceneTree
 ## 一次性工具：把内置配置写成 .tres
-##   godot --headless --path ias --script res://tools/make_biome_tres.gd
+##   godot --headless --path ias --script res://tools/bake_biome_tres.gd
 ##
 ## 文件名 = 「地貌编号_配置id」，编号取自 biome_library.gd 的 LF_PROFILE，
 ## 不再按 DEFAULTS 的数组下标编号。—— 历史教训：以前按下标编号，DEFAULTS 顺序
@@ -12,8 +12,8 @@ extends SceneTree
 ##  `probe_biome.gd` 会把这类差异打出来）。改参数请改 .tres 或 DEFAULTS 其中一处再同步另一处。
 
 func _init() -> void:
-	var Lib = load("res://scripts/biome_library.gd")
-	var PS = load("res://scripts/biome_profile.gd")
+	var Lib = load("res://scripts/world/biome_library.gd")
+	var PS = load("res://scripts/world/biome_profile.gd")
 	DirAccess.make_dir_recursive_absolute("res://data/biomes")
 	var by_id := {}
 	for d in Lib.DEFAULTS:

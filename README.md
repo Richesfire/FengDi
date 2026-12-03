@@ -162,3 +162,20 @@ python tools\verify.py --smoke    :: 副本里跑动作冒烟
 - 副本在 `%TEMP%\fengdi_verify`，只镜像代码（排除 `.godot`），`game/data` 用目录联接（不复制 1.18 GB）
 - 所有 `--import` / 场景运行都在副本里，**你的工程目录不会有第二个 Godot 实例**
 - 编辑器可以一直开着
+
+---
+
+## 工程结构
+
+按系统分目录、按用途命名，详见 **[docs/工程结构.md](docs/工程结构.md)**。
+
+```
+game/scenes/    集成场景 + tests/ 测试场景
+game/scripts/   core/（流程） world/（世界与定居点） tests/（测试驱动）
+game/action/    IAS 原版动作系统（改动即视为改动作）
+game/assets/    模型与贴图        game/data/  运行数据（不入库）
+game/tools/     probe_* 查询 / bake_* 生成
+tools/          仓库级工具：get_data.py、verify.py、clean_after_kill.py
+```
+
+验证只在副本里跑：`python tools\verify.py --smoke`（不抢你编辑器的 `.godot`）。

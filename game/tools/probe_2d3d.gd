@@ -4,7 +4,7 @@ extends SceneTree
 ## 正常应 0 不一致；有偏差说明烘焙图过期，要重烘。
 ## 用法：godot --headless --path ias --script res://tools/probe_2d3d.gd -- 108 110 34 35.5 0.05
 
-const TG := preload("res://scripts/terrain_gen.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
 
 
 func _init() -> void:
