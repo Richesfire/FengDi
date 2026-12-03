@@ -7,8 +7,8 @@ extends Node3D
 ##   - 先程序化到"能看"，甘以后做汉式/希腊式构件再替换
 ##   - 城门可进、街巷可走、墙体房屋都是实心障碍
 
-const TG := preload("res://scripts/terrain_gen.gd")
-const Kit := preload("res://scripts/settlement_kit.gd")
+const TG := preload("res://scripts/world/terrain_gen.gd")
+const Kit := preload("res://scripts/world/settlement_kit.gd")
 
 const BUILD_RADIUS_KM := 36.0        # 只建玩家周围这个范围内的定居点
 const SETTLE_KINDS := ["都", "城"]     # 县治暂时不建（数量太多，以后用极简版）

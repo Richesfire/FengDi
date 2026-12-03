@@ -4,8 +4,8 @@ extends Node
 ## 三类资源堆：置换贴图 / 地表纹理 / 环境杂物，各自独立。
 
 const DIR := "res://data/biomes"
-const PROFILE_SCRIPT := "res://scripts/biome_profile.gd"
-const LandformDb := preload("res://scripts/landform_db.gd")
+const PROFILE_SCRIPT := "res://scripts/world/biome_profile.gd"
+const LandformDb := preload("res://scripts/world/landform_db.gd")
 
 ## 地貌编号 → 配置 id（唯一的事实表，改地貌/配置文件时先看这里）。
 ## 以前是按"文件名排序后的下标"取配置，而 data/biomes 里留着历史批次的重名文件

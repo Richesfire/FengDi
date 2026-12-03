@@ -17,8 +17,8 @@ const DEM_MIN := -11000.0
 const DEM_MAX := 9000.0
 
 const FEATURES_PATH := "res://data/raw/mountain_features.json"
-const BiomeLib := preload("res://scripts/biome_library.gd")
-const LandformDb := preload("res://scripts/landform_db.gd")
+const BiomeLib := preload("res://scripts/world/biome_library.gd")
+const LandformDb := preload("res://scripts/world/landform_db.gd")
 
 # ---- 地貌类型：温度带(9) × 湿度带(5) = 45 类，高地变体再 +45 ----
 const B_LAND_MAX := 90
@@ -1583,7 +1583,7 @@ static func _carve_at(lon: float, lat: float) -> float:
 	return float(v) * 0.05 if v > 0 else 0.0
 
 
-const RiverSurface := preload("res://scripts/river_surface.gd")
+const RiverSurface := preload("res://scripts/world/river_surface.gd")
 static var _river_busy := false
 
 
