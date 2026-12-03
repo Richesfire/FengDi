@@ -136,3 +136,11 @@ mklink /J "game\data" "D:\已有数据\game\data"   :: 复用已有数据（本�
 - `game/data` 已加到 `.gitignore`，**不入库**（里面的 dem2k/掩膜共 718 MB）
 - `game/assets/**/*.glb` **必须入库**：甘的城池构件曾经只存在于工作区、没进 git，
   换一次干净底座就丢了 3 个（`cn_market` / `cn_granary` / `cn_yamen_s`）—— 现在已补回并纳入版本控制
+
+### 关于 `game/data` 是"真目录"还是"联接"（2026-12-03）
+
+现在 `game/data` 是**真目录**（91 文件 / 约 1.18 GB，含 `dem2k.bin` 256 MB、`dem_map.bin`、`land_mask.bin`）。
+以前的目录联接（`mklink /J`）在资源管理器里会带**快捷方式小箭头**，而且一旦挪走源目录，数据立刻失效 —— 已改为真实复制。
+
+> 想省磁盘也可以继续用联接：`mklink /J game\data <已有数据目录>`，
+> 但要接受两个后果：资源管理器有角标；源目录不能删/挪。
