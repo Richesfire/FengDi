@@ -1023,6 +1023,9 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _mount_mode_arg != "" and player != null:
+		player.set("mount_mode", _mount_mode_arg)
+		print("[诊断] 骑乘挂点模式 = ", _mount_mode_arg)
 	if _flags.has("--ridelog") and player != null:
 		player.set("debug_ride_log", true)
 		print("[记录] 坐标数据写入 user://ridelog.csv（走路/骑乘都记，退出即可）")
