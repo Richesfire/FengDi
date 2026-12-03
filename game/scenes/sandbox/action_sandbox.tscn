@@ -1,6 +1,6 @@
 [gd_scene load_steps=11 format=3]
 
-[ext_resource type="PackedScene" path="res://action/scenes/player.tscn" id="1_player"]
+[ext_resource type="PackedScene" path="res://scenes/player/world_player.tscn" id="1_player"]
 [ext_resource type="PackedScene" path="res://action/scenes/enemy.tscn" id="2_enemy"]
 [ext_resource type="PackedScene" path="res://action/scenes/horse.tscn" id="3_horse"]
 [ext_resource type="Script" path="res://scripts/player/sandbox_debug.gd" id="5_dbg"]
