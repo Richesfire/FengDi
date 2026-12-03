@@ -208,8 +208,6 @@ func _ready():
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
 	process_priority = 100
-	# 玩家的变换是"每渲染帧手动贴鞍座"的，交给引擎插值反而会打架
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	if animation_tree:
 		move_sm = animation_tree.get("parameters/move_state/playback")
@@ -243,7 +241,6 @@ func _ready():
 	_setup_spring_bones()
 
 	cam_target = cam_default_marker.position
-	camera_3d.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	camera_3d.position = cam_target
 
 	spine_bone_idx = skeleton.find_bone(spine_bone_name)
@@ -266,8 +263,6 @@ func _process(delta: float):
 		_update_riding(delta)
 		_update_camera_follow()
 		_update_camera(delta)
-		if debug_ride_log:
-			_log_ride_frame()
 
 	# 上马/下马动画：全身交给 move 层（关遮罩、上身混合归零），播完自动恢复
 	if is_mounting or is_dismounting:
@@ -320,8 +315,7 @@ func _input(event: InputEvent):
 			cam_yaw += -event.relative.x * 0.002
 			cam_pitch += -event.relative.y * 0.002
 			cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
-			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
-		return
+			return
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -329,8 +323,6 @@ func _input(event: InputEvent):
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
 	process_priority = 100
-	# 玩家的变换是"每渲染帧手动贴鞍座"的，交给引擎插值反而会打架
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
@@ -360,9 +352,8 @@ func _input(event: InputEvent):
 			# 视角也秒切回按住前，这样前进方向不变（往北走还是往北走）
 			cam_yaw = saved_cam_yaw
 			cam_pitch = saved_cam_pitch
-			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
-		if is_holding_cam:
-			cam_target = _cam_hold_marker_pos()
+			if is_holding_cam:
+				cam_target = _cam_hold_marker_pos()
 		else:
 			cam_target = _cam_base_marker_pos()
 
@@ -370,7 +361,6 @@ func _input(event: InputEvent):
 		cam_yaw += -event.relative.x * 0.002
 		cam_pitch += -event.relative.y * 0.002
 		cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
-		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 
 		# 攻击方向判定用的位移记录：对每帧鼠标位移做指数平滑（0.8 = 跟手程度，越大越跟手、越小越"重"）
 		# 注意这是持续累积的平滑值（不限定时间窗），按下左键时读它来定方向
@@ -873,8 +863,12 @@ func _physics_process(delta: float):
 	if _hit_stun > 0.0:
 		_hit_stun = maxf(_hit_stun - delta, 0.0)
 	if riding:
-		# 贴鞍座与相机跟随放在 _process（动画之后），物理帧只保持静止
 		velocity = Vector3.ZERO
+		_update_riding(delta)
+		_update_camera_follow()
+		_update_camera(delta)
+		if debug_ride_log:
+			_log_ride_frame()
 		return
 	_update_movement(delta)
 	_update_body_facing(delta)
@@ -1045,6 +1039,11 @@ func _cam_hold_marker_pos() -> Vector3:
 	return cam_hold_marker.position
 
 func _update_camera(delta: float):
+	if camera_pivot != null:
+		var local_yaw: float = cam_yaw
+		if camera_pivot.get_parent() == self:
+			local_yaw = cam_yaw - rotation.y     # 挂到玩家下：抵消 body yaw，镜头世界朝向仍为 cam_yaw
+		camera_pivot.rotation = Vector3(cam_pitch, local_yaw, 0.0)
 	if cam_returning:
 		# ② 只回归机位：从悬停机位平滑回到默认/骑乘机位（角度不锁，玩家全程可自由控制）
 		var ret_pos: Vector3 = _cam_base_marker_pos()
@@ -1080,7 +1079,10 @@ func _update_camera_follow():
 				var hips_world: Vector3 = skeleton.global_transform * skeleton.get_bone_global_pose(hips).origin
 				base.x = hips_world.x
 				base.z = hips_world.z
-	camera_pivot.global_position = base + Vector3(0, 1.6, 0)
+	if camera_pivot.get_parent() == self:
+		camera_pivot.position = Vector3(0, 1.6, 0) + (base - global_position)   # 局部偏移
+	else:
+		camera_pivot.global_position = base + Vector3(0, 1.6, 0)
 
 func _update_body_facing(delta: float):
 	var angle_diff: float = abs(wrapf(cam_yaw - rotation.y, -PI, PI))
