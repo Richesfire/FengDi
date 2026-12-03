@@ -201,6 +201,8 @@ func _ready():
 		weapon_area.swept_weapon.connect(_on_weapon_swept)
 	_weapon_socket = get_node_or_null("CharacterRig/character/ren/Skeleton3D/WeaponSocket") as Node3D
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
+	process_priority = 100
 
 	if animation_tree:
 		move_sm = animation_tree.get("parameters/move_state/playback")
@@ -251,6 +253,12 @@ func _process(delta: float):
 			last_anim_state = "idle_weapon"
 		if attack_sm:
 			attack_sm.start(&"idle_weapon")
+	# 骑乘：在动画/骨骼更新之后贴鞍座 + 跟相机（消除一帧滞后）
+	if riding:
+		_update_riding(delta)
+		_update_camera_follow()
+		_update_camera(delta)
+
 	# 上马/下马动画：全身交给 move 层（关遮罩、上身混合归零），播完自动恢复
 	if is_mounting or is_dismounting:
 		combat_upper_blend = 0.0
@@ -309,6 +317,8 @@ func _input(event: InputEvent):
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		else:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
+	process_priority = 100
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
@@ -808,9 +818,8 @@ func _physics_process(delta: float):
 	if _hit_stun > 0.0:
 		_hit_stun = maxf(_hit_stun - delta, 0.0)
 	if riding:
-		_update_riding(delta)
-		_update_camera_follow()
-		_update_camera(delta)
+		# 贴鞍座与相机跟随放在 _process（动画之后），物理帧只保持静止
+		velocity = Vector3.ZERO
 		return
 	_update_movement(delta)
 	_update_body_facing(delta)
@@ -989,7 +998,8 @@ func _update_camera(delta: float):
 			camera_3d.position = ret_pos
 			cam_returning = false
 	else:
-		camera_3d.position = camera_3d.position.lerp(cam_target, cam_transition_speed * delta)
+		var follow_spd: float = 30.0 if riding else cam_transition_speed
+		camera_3d.position = camera_3d.position.lerp(cam_target, follow_spd * delta)
 	# ③ 回归那段不锁身体；只有按住 ~ 时才锁
 	cam_lock = is_holding_cam
 	var target_fov: float = 25.0 if Input.is_key_pressed(KEY_SHIFT) else default_fov
