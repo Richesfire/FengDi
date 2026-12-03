@@ -203,6 +203,8 @@ func _ready():
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
 	process_priority = 100
+	# 玩家的变换是"每渲染帧手动贴鞍座"的，交给引擎插值反而会打架
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	if animation_tree:
 		move_sm = animation_tree.get("parameters/move_state/playback")
@@ -236,6 +238,7 @@ func _ready():
 	_setup_spring_bones()
 
 	cam_target = cam_default_marker.position
+	camera_3d.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	camera_3d.position = cam_target
 
 	spine_bone_idx = skeleton.find_bone(spine_bone_name)
@@ -319,6 +322,8 @@ func _input(event: InputEvent):
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
 	process_priority = 100
+	# 玩家的变换是"每渲染帧手动贴鞍座"的，交给引擎插值反而会打架
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
@@ -998,7 +1003,7 @@ func _update_camera(delta: float):
 			camera_3d.position = ret_pos
 			cam_returning = false
 	else:
-		var follow_spd: float = 30.0 if riding else cam_transition_speed
+		var follow_spd: float = 14.0 if riding else cam_transition_speed
 		camera_3d.position = camera_3d.position.lerp(cam_target, follow_spd * delta)
 	# ③ 回归那段不锁身体；只有按住 ~ 时才锁
 	cam_lock = is_holding_cam
