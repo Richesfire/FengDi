@@ -108,6 +108,29 @@ func _smoke() -> void:
 	else:
 		print("[冒烟] ③ 上马: FAIL（场景没有 Horse）")
 
+	# ⑦ 收剑期按左键 → 立刻举剑（中段），松手能挥出
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	await get_tree().create_timer(0.45).timeout
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	# 等挥砍结束、进入收剑
+	var waited := 0.0
+	while waited < 3.0 and not bool(player.get("is_recovering")):
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+	var rec_ok: bool = bool(player.get("is_recovering"))
+	await get_tree().create_timer(0.08).timeout
+	_mouse(MOUSE_BUTTON_LEFT, true)     # 收剑中途按下
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var charging: bool = bool(player.get("is_charging"))
+	var still_rec: bool = bool(player.get("is_recovering"))
+	_mouse(MOUSE_BUTTON_LEFT, false)    # 松手 → 应挥出
+	await get_tree().create_timer(0.6).timeout
+	var swung: bool = bool(player.get("is_attacking")) or not bool(player.get("is_charging"))
+	print("[冒烟] ⑦ 收剑中按左键立刻举剑: ",
+		("PASS" if (rec_ok and charging and not still_rec) else "FAIL"),
+		"  收剑=", rec_ok, " 举剑=", charging, " 仍在收剑=", still_rec, " 松手后已挥=", swung)
+
 	# ⑥ 四向攻击跟鼠标
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
