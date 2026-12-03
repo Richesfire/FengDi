@@ -596,11 +596,15 @@ func _update_riding(_delta: float = 0.0):
 	var anchor: Transform3D = mount_horse.global_transform
 	if mount_horse.has_method("rider_anchor"):
 		anchor = mount_horse.rider_anchor(_ride_side)
-	# 位置跟 Seat 骨骼（带上下起伏），**朝向用马的根节点 yaw**：
-	# 直接贴骨骼时，马转身动画会让脊柱骨骼左右摆 → 骑手朝向跟着"回正"，看起来一直在扭。
+	# —— 骑砍式挂点 ——
+	# 位置 / 俯仰 / 侧倾：全部来自鞍座骨骼（所以有起伏、上下坡、转弯压弯）
+	# 朝向：马的根 yaw + 25% 骨骼 yaw（保留一点"身体跟随"的肉感，但不会被动画扭回去）
 	var seat_xf: Transform3D = anchor * Transform3D(Basis(), ride_offset)
 	var horse_yaw: float = mount_horse.global_rotation.y
-	_ride_anchor = Transform3D(Basis(Vector3.UP, horse_yaw), seat_xf.origin)
+	var seat_e: Vector3 = anchor.basis.get_euler()
+	var yaw_delta: float = wrapf(seat_e.y - horse_yaw, -PI, PI)
+	var rider_basis := Basis.from_euler(Vector3(seat_e.x, horse_yaw + yaw_delta * 0.25, seat_e.z))
+	_ride_anchor = Transform3D(rider_basis, seat_xf.origin)
 	global_transform = _ride_anchor
 	if is_mounting:
 		# 上马动画期间也跟马走；只暂停步态切换
