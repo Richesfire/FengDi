@@ -134,3 +134,17 @@ godot --path game res://scenes/sandbox/action_sandbox.tscn -- --smoke
 | ⑥ 四向攻击 | 鼠标向左甩 → `current_attack == "left"` |
 
 六项全 PASS 才算动作层没退化。沙盒里马的 `MountArea` 也会在启动时放大（与主工程同一处理）。
+
+### 动作怎么测（2026-12-03 修正）
+
+**动作本身就在 IAS 的测试场里测** —— `game/action/scenes/main.tscn`（平地 + 玩家 + 8 敌 + 马），
+编辑器里打开按 **F6**。不要再另建一份"动作沙盒"（我之前建过，已删，属于重复内容）。
+
+| 目的 | 用什么 |
+| --- | --- |
+| 手动试动作（原版手感） | `action/scenes/main.tscn`，F6 |
+| 自动冒烟（①攻击 ②格挡 ③上马 ④骑乘移动 ⑤下马 ⑥四向） | `scenes/tests/action_smoke.tscn` + `--smoke`（只实例化 IAS 场景，无重复内容） |
+| 世界内新机制（收剑→举剑中段） | `godot --path game -- --start --fresh --quickraise-test` |
+
+> 新机制（收剑打断）只存在于世界侧玩家壳 `scenes/player/world_player.tscn`；
+> IAS 原版场景里的玩家是原版脚本，**不带**这条机制，所以在那边测 ⑦ 会 SKIP。
