@@ -4,6 +4,9 @@ extends Node3D
 func _ready() -> void:
 	_enlarge_mount_areas()
 	var args := OS.get_cmdline_user_args()
+	if args.has("--test-quickraise"):
+		_test_quick_raise()
+		return
 	if args.has("--smoke"):
 		_smoke()
 		return
@@ -145,4 +148,47 @@ func _smoke() -> void:
 	var after: String = String(player.get("current_attack"))
 	print("[冒烟] ⑥ 四向攻击: ", ("PASS" if after == "left" else "FAIL"), "  → ", after)
 
+	get_tree().quit()
+
+## 专项验证：收剑期按左键 → 是否真的从"收剑当前帧"切到"举剑中段"
+func _test_quick_raise() -> void:
+	var player: Node3D = get_node_or_null("Player")
+	if player == null:
+		print("[验证] 缺 Player"); get_tree().quit(); return
+	var enemy: Node3D = get_node_or_null("AttackThrust")
+	if enemy != null:
+		enemy.global_position = player.global_position + (-player.global_transform.basis.z) * 1.6
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var tree: AnimationTree = player.get("animation_tree")
+	# 先打一刀进入收剑
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	await get_tree().create_timer(0.45).timeout
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	var waited := 0.0
+	while waited < 3.0 and not bool(player.get("is_recovering")):
+		await get_tree().create_timer(0.02).timeout
+		waited += 0.02
+	var dir := String(player.get("current_attack"))
+	var rec := "attack_" + dir + "_recover"
+	var rec_len: float = float(player.call("_get_anim_length", rec, 0.4))
+	await get_tree().create_timer(rec_len * 0.35).timeout
+	var rec_pos_before = tree.get("parameters/attack_state/%s/current_position" % rec)
+	var p_frac: float = float(rec_pos_before) / rec_len if rec_pos_before != null else -1.0
+	# 按下左键
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	var sm = player.get("attack_sm")
+	var cur_state := String(sm.get_current_node()) if sm != null else "?"
+	var clip_len: float = float(player.call("trimmed_length", sm.get_current_node())) if sm != null else -1.0
+	var raise_len: float = float(player.call("_get_anim_length", "attack_" + dir + "_raise", 0.5))
+	var is_trimmed: bool = cur_state.begins_with("wr_")
+	var expect_len: float = raise_len * (1.0 - float(int(round(lerpf(50.0, 90.0, clampf(p_frac, 0.0, 1.0)) / 10.0)) * 10) / 100.0)
+	print("[验证] 收剑进度 p=%.2f" % p_frac)
+	print("[验证] 当前状态=%s（裁剪片段=%s），片段长 %.3f s，期望 %.3f s（原举剑 %.3f s）"
+		% [cur_state, str(is_trimmed), clip_len, expect_len, raise_len])
+	print("[验证] 举剑真的从中段起播: ", ("PASS" if is_trimmed and absf(clip_len - expect_len) < 0.08 else "FAIL"))
+	_mouse(MOUSE_BUTTON_LEFT, false)
 	get_tree().quit()
