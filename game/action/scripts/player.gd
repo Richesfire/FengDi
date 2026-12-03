@@ -152,7 +152,8 @@ var mount_horse: Node3D = null      # 当前骑的马（group "horse"）
 var _pre_reparent_parent: Node3D = null   # 上马前的父节点（下马时还原）
 var _reparented_to_seat := false
 ## 调试：记录骑乘时每帧的玩家/相机/鞍座坐标（--ridelog）
-var debug_ride_log := false
+var debug_ride_log := OS.is_debug_build()   # 调试版默认记录，正常发布版关闭
+var _ride_log_lines := 0
 var _ride_log_file: FileAccess = null
 var _mount_base_anim: StringName = &"mount"   # 本次使用的上马动画（mount_left/mount_right，旧资源回退 mount）
 var _ride_side: int = 1             # 当前鞍座侧：+1 Seat / -1 SeatRight
@@ -545,6 +546,8 @@ func _dismount():
 	is_dismounting = false
 
 func _log_ride_frame() -> void:
+	if _ride_log_lines > 20000:
+		return
 	if _ride_log_file == null:
 		_ride_log_file = FileAccess.open("user://ridelog.csv", FileAccess.WRITE)
 		if _ride_log_file == null:
@@ -554,6 +557,7 @@ func _log_ride_frame() -> void:
 	if mount_horse != null:
 		seat = mount_horse.get_node_or_null("RideBone/Seat") as Node3D
 	var spd: float = float(mount_horse.get("speed")) if mount_horse != null else 0.0
+	_ride_log_lines += 1
 	_ride_log_file.store_line("%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f" % [
 		Time.get_ticks_usec(),
 		global_position.x, global_position.y, global_position.z,
@@ -876,6 +880,8 @@ func _physics_process(delta: float):
 	# 跟随放在移动之后，避免镜头落后一帧（表现为朝移动反方向偏）
 	_update_camera_follow()
 	_update_camera(delta)
+	if debug_ride_log:
+		_log_ride_frame()
 
 # ============================================================
 func _update_movement(delta: float):

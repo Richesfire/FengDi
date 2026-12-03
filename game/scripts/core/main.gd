@@ -1025,7 +1025,7 @@ func _start_game() -> void:
 	_spawn_horse_beside()
 	if _flags.has("--ridelog") and player != null:
 		player.set("debug_ride_log", true)
-		print("[记录] 骑乘数据写入 user://ridelog.csv（骑一段后退出即可）")
+		print("[记录] 坐标数据写入 user://ridelog.csv（走路/骑乘都记，退出即可）")
 
 	if _debug_soul and player != null:
 		_enter_soul()
