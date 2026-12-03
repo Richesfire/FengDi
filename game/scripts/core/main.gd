@@ -82,6 +82,7 @@ var _env: Environment = null
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
+var _mount_mode_arg := ""   # --mount=bone|root 骑乘挂点模式
 var _debug_soul := false
 var _debug_shot := ""
 var _debug_shot_delay := 3.0
