@@ -243,12 +243,6 @@ func _ready():
 
 	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链。
 
-	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链。
-	# 必须写在脚本里：动作测试场景 action/scenes/main.tscn 里 CameraPivot 是同级节点，且不跑 main.gd。
-	if camera_pivot != null and camera_pivot.get_parent() != self:
-		camera_pivot.reparent(self, false)
-		camera_pivot.position = Vector3(0, 1.6, 0)
-		print("[相机] CameraPivot 已挂到玩家节点下（插值链一致）")
 	cam_target = cam_default_marker.position
 	camera_3d.position = cam_target
 
@@ -464,7 +458,6 @@ func _mount(h: Node3D, side: int = 0):
 	global_position = start_seat.origin
 	global_rotation = Vector3(0.0, start_seat.basis.get_euler().y, 0.0)
 	riding = true                       # 上马动画期间即可控制马
-	_attach_to_seat(h, _ride_side)
 	is_mounting = true
 	_lateral_attack_phase = 0
 	_moving_right = false
@@ -525,7 +518,6 @@ func _dismount():
 	mount_horse.set("rider", null)
 	mount_horse.set("steer_locked", false)
 	# 停在本次下马动画最后一帧的脚部位置，而不是固定横向偏移
-	_detach_from_seat()
 	global_position = _dismount_last_ground_pos()
 	var dismount_yaw: float = global_rotation.y
 	global_rotation = Vector3(0.0, dismount_yaw, 0.0)
@@ -606,8 +598,7 @@ func _update_riding(_delta: float = 0.0):
 		anchor = mount_horse.rider_anchor(_ride_side)
 	# 完整跟随 Seat 骨骼（位置 + 旋转），人物真正绑在马的鞍座骨骼上
 	_ride_anchor = anchor * Transform3D(Basis(), ride_offset)
-	if not _reparented_to_seat:
-		global_transform = _ride_anchor        # 兜底：没挂上骨骼时才手动贴
+	global_transform = _ride_anchor
 	if is_mounting:
 		# 上马动画期间也跟马走；只暂停步态切换
 		if not is_holding_cam:
@@ -1054,10 +1045,7 @@ func _cam_hold_marker_pos() -> Vector3:
 
 func _update_camera(delta: float):
 	if camera_pivot != null:
-		var local_yaw: float = cam_yaw
-		if camera_pivot.get_parent() == self:
-			local_yaw = cam_yaw - rotation.y     # 挂到玩家下：抵消 body yaw，镜头世界朝向仍为 cam_yaw
-		camera_pivot.rotation = Vector3(cam_pitch, local_yaw, 0.0)
+		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 	if cam_returning:
 		# ② 只回归机位：从悬停机位平滑回到默认/骑乘机位（角度不锁，玩家全程可自由控制）
 		var ret_pos: Vector3 = _cam_base_marker_pos()
@@ -1093,10 +1081,7 @@ func _update_camera_follow():
 				var hips_world: Vector3 = skeleton.global_transform * skeleton.get_bone_global_pose(hips).origin
 				base.x = hips_world.x
 				base.z = hips_world.z
-	if camera_pivot.get_parent() == self:
-		camera_pivot.position = Vector3(0, 1.6, 0) + (base - global_position)   # 局部偏移
-	else:
-		camera_pivot.global_position = base + Vector3(0, 1.6, 0)
+	camera_pivot.global_position = base + Vector3(0, 1.6, 0)
 
 func _update_body_facing(delta: float):
 	var angle_diff: float = abs(wrapf(cam_yaw - rotation.y, -PI, PI))
