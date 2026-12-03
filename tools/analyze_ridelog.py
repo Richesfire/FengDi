@@ -7,10 +7,15 @@
 判断：
   1) 帧间隔 —— 抖动大 = 渲染/配置层
   2) 相机相对玩家的向量 —— 正常几乎恒定；逐帧来回摆（方向反转多/长度变化大）= 相机与玩家不同步
-  3) 骑乘时 玩家↔鞍座 距离 —— 应恒定；跳 = 骑手挂接不稳
+  3) 骑乘时 玩家<->鞍座 距离 —— 应恒定；跳 = 骑手挂接不稳
 """
 import os
 import sys
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
 
 
 def default_csv() -> str:
@@ -70,7 +75,7 @@ def analyze(label: str, rows) -> None:
 
     rel = [(r[4] - r[1], r[5] - r[2], r[6] - r[3]) for r in rows]
     lens = [(v[0] ** 2 + v[1] ** 2 + v[2] ** 2) ** 0.5 for v in rel[1:]]
-    stats("相机↔玩家 距离(m)", lens)
+    stats("相机<->玩家 距离(m)", lens)
     print("  相机相对向量的方向反转次数: %d（正常应接近 0）" % reversals(rel[1:]))
 
     seat = []
@@ -79,7 +84,7 @@ def analyze(label: str, rows) -> None:
             dx, dy, dz = r[7] - r[1], r[8] - r[2], r[9] - r[3]
             seat.append((dx * dx + dy * dy + dz * dz) ** 0.5)
     if seat:
-        stats("玩家↔鞍座 距离(m)", seat)
+        stats("玩家<->鞍座 距离(m)", seat)
 
 
 def main() -> None:

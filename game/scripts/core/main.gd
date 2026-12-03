@@ -52,6 +52,9 @@ const SOUL_SPEED := 150.0
 var ui_layer: CanvasLayer
 var menu_box: Control
 var hud_minimap: Control
+var _mini_redraw_acc := 0.0
+var _prof_frame := false
+var _t_hud := 0
 var compass: Control
 var _compass_yaw := 1e9
 var _compass_tex: GradientTexture2D
@@ -1041,7 +1044,9 @@ func _start_game() -> void:
 	tmr.timeout.connect(_save_game)
 	add_child(tmr)
 
+	var _t0 := Time.get_ticks_usec()
 	_update_hud()
+	_t_hud = Time.get_ticks_usec() - _t0
 	_update_sun()
 	_hide_boot()
 	# 开局直接接管鼠标，不用再点一下
@@ -1361,7 +1366,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_exit_soul()
 	var tsp := _spawn_position()
 	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
+	var _t0 := Time.get_ticks_usec()
 	_update_hud()
+	_t_hud = Time.get_ticks_usec() - _t0
 	_update_sun()
 	toast("行 %d 公里，历时 %s 日" % [int(round(dist_km)), _cn(int(round(days)))])
 	print("[旅行] -> %.2f, %.2f（%.0f 公里，%.1f 日）" % [ll.x, ll.y, dist_km, days])
@@ -3560,6 +3567,9 @@ func _clock_text() -> String:
 
 
 func _process(delta: float) -> void:
+	if _flags.has("--proftime") and delta > 0.025:
+		print("[proftime] 帧 %.1f ms | HUD %.1f ms | fps %.0f"
+				% [delta * 1000.0, _t_hud / 1000.0, 1.0 / maxf(delta, 0.001)])
 	# 主菜单里鼠标必须可见（IAS 的 player.gd 在 _ready 里会把鼠标捕获走）
 	if state == St.MENU and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -3606,13 +3616,17 @@ func _process(delta: float) -> void:
 	if _clock_acc < 0.25:
 		return
 	_clock_acc = 0.0
+	var _t0 := Time.get_ticks_usec()
 	_update_hud()
+	_t_hud = Time.get_ticks_usec() - _t0
 	_update_sun()
-	if hud_minimap != null and player != null:
+	_mini_redraw_acc += delta
+	if hud_minimap != null and player != null and _mini_redraw_acc >= 0.125:
 		var pp := Vector2(player.global_position.x, player.global_position.z)
 		if pp.distance_to(_mini_pos) > 12.0 or absf(player.rotation.y - _mini_yaw) > 0.08:
 			_mini_pos = pp
 			_mini_yaw = player.rotation.y
+			_mini_redraw_acc = 0.0
 			hud_minimap.queue_redraw()
 	_flash = maxf(_flash - delta * 1.8, 0.0)
 	_maybe_recenter()
