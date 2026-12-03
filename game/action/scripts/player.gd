@@ -151,6 +151,8 @@ var riding: bool = false            # 是否正在骑乘
 var mount_horse: Node3D = null      # 当前骑的马（group "horse"）
 var _pre_reparent_parent: Node3D = null   # 上马前的父节点（下马时还原）
 var _reparented_to_seat := false
+## 骑乘挂点模式："bone" = 挂到鞍座骨骼（业界做法，零采样）；"root" = 每帧按马根 yaw 贴
+var mount_mode := "bone"
 ## 调试：记录骑乘时每帧的玩家/相机/鞍座坐标（--ridelog）
 var debug_ride_log := OS.is_debug_build()   # 调试版默认记录，正常发布版关闭
 var _ride_log_lines := 0
@@ -458,6 +460,8 @@ func _mount(h: Node3D, side: int = 0):
 	global_position = start_seat.origin
 	global_rotation = Vector3(0.0, start_seat.basis.get_euler().y, 0.0)
 	riding = true                       # 上马动画期间即可控制马
+	if mount_mode == "bone":
+		_attach_to_seat(h, _ride_side)
 	is_mounting = true
 	_lateral_attack_phase = 0
 	_moving_right = false
@@ -518,6 +522,7 @@ func _dismount():
 	mount_horse.set("rider", null)
 	mount_horse.set("steer_locked", false)
 	# 停在本次下马动画最后一帧的脚部位置，而不是固定横向偏移
+	_detach_from_seat()
 	global_position = _dismount_last_ground_pos()
 	var dismount_yaw: float = global_rotation.y
 	global_rotation = Vector3(0.0, dismount_yaw, 0.0)
@@ -600,12 +605,15 @@ func _update_riding(_delta: float = 0.0):
 	# 位置 / 俯仰 / 侧倾：全部来自鞍座骨骼（所以有起伏、上下坡、转弯压弯）
 	# 朝向：马的根 yaw + 25% 骨骼 yaw（保留一点"身体跟随"的肉感，但不会被动画扭回去）
 	var seat_xf: Transform3D = anchor * Transform3D(Basis(), ride_offset)
-	var horse_yaw: float = mount_horse.global_rotation.y
-	var seat_e: Vector3 = anchor.basis.get_euler()
-	var yaw_delta: float = wrapf(seat_e.y - horse_yaw, -PI, PI)
-	var rider_basis := Basis.from_euler(Vector3(seat_e.x, horse_yaw + yaw_delta * 0.25, seat_e.z))
-	_ride_anchor = Transform3D(rider_basis, seat_xf.origin)
-	global_transform = _ride_anchor
+	_ride_anchor = seat_xf
+	if not _reparented_to_seat:
+		# 兜底（挂点失败时）：用马的根 yaw + 骨骼 pitch/roll，避免被骨骼 yaw 扭
+		var horse_yaw: float = mount_horse.global_rotation.y
+		var seat_e: Vector3 = anchor.basis.get_euler()
+		var yaw_delta: float = wrapf(seat_e.y - horse_yaw, -PI, PI)
+		global_transform = Transform3D(
+			Basis.from_euler(Vector3(seat_e.x, horse_yaw + yaw_delta * 0.25, seat_e.z)),
+			seat_xf.origin)
 	if is_mounting:
 		# 上马动画期间也跟马走；只暂停步态切换
 		if not is_holding_cam:
