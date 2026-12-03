@@ -241,6 +241,14 @@ func _ready():
 		print("[player] body_blend 节点 = ", blend_node)
 	_setup_spring_bones()
 
+	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链。
+
+	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链。
+	# 必须写在脚本里：动作测试场景 action/scenes/main.tscn 里 CameraPivot 是同级节点，且不跑 main.gd。
+	if camera_pivot != null and camera_pivot.get_parent() != self:
+		camera_pivot.reparent(self, false)
+		camera_pivot.position = Vector3(0, 1.6, 0)
+		print("[相机] CameraPivot 已挂到玩家节点下（插值链一致）")
 	cam_target = cam_default_marker.position
 	camera_3d.position = cam_target
 
