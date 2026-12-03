@@ -245,6 +245,11 @@ func _ready():
 
 	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链。
 
+	# 相机是表现层：由 _process 每帧直接写变换，关掉它们自身的物理插值
+	if camera_pivot != null:
+		camera_pivot.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if camera_3d != null:
+		camera_3d.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cam_target = cam_default_marker.position
 	camera_3d.position = cam_target
 
@@ -263,11 +268,9 @@ func _process(delta: float):
 			last_anim_state = "idle_weapon"
 		if attack_sm:
 			attack_sm.start(&"idle_weapon")
-	# 骑乘：在动画/骨骼更新之后贴鞍座 + 跟相机（消除一帧滞后）
-	if riding:
-		_update_riding(delta)
-		_update_camera_follow()
-		_update_camera(delta)
+	# 相机：表现层，只在渲染帧里更新，且用"插值后的"变换
+	_update_camera_follow()
+	_update_camera(delta)
 
 	# 上马/下马动画：全身交给 move 层（关遮罩、上身混合归零），播完自动恢复
 	if is_mounting or is_dismounting:
@@ -897,17 +900,12 @@ func _physics_process(delta: float):
 	if riding:
 		velocity = Vector3.ZERO
 		_update_riding(delta)
-		_update_camera_follow()
-		_update_camera(delta)
 		if debug_ride_log:
 			_log_ride_frame()
 		return
 	_update_movement(delta)
 	_update_body_facing(delta)
 	move_and_slide()
-	# 跟随放在移动之后，避免镜头落后一帧（表现为朝移动反方向偏）
-	_update_camera_follow()
-	_update_camera(delta)
 	if debug_ride_log:
 		_log_ride_frame()
 
@@ -1101,9 +1099,11 @@ func _update_camera(delta: float):
 		camera_3d.v_offset = 0.0
 
 func _update_camera_follow():
-	var base: Vector3 = global_position
+	# 用"这一帧真正渲染出来的"位置：物理插值开启时，global_position 还是物理步的值，
+	# 直接拿它跟相机会差一个插值相位 → 转弯时抖。get_global_transform_interpolated() 才是画面上的位置。
+	var base: Vector3 = get_global_transform_interpolated().origin if is_inside_tree() else global_position
 	if riding:
-		base = _ride_anchor.origin
+		base = _ride_anchor.origin if not _reparented_to_seat else base
 		if skeleton:
 			var hips: int = skeleton.find_bone("Hips")
 			if hips >= 0:
