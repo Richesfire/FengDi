@@ -148,3 +148,17 @@ godot --path game res://scenes/sandbox/action_sandbox.tscn -- --smoke
 
 > 新机制（收剑打断）只存在于世界侧玩家壳 `scenes/player/world_player.tscn`；
 > IAS 原版场景里的玩家是原版脚本，**不带**这条机制，所以在那边测 ⑦ 会 SKIP。
+
+### 验证不再碰你的编辑器（2026-12-03）
+
+以前我为了验证会在**同一个工程目录**里启动第二个 Godot 跑 `--import`，会和编辑器抢 `.godot` 缓存，
+逼你关编辑器。现在改用验证副本：
+
+```bat
+python tools\verify.py            :: 同步副本 + 导入 + 启动检查
+python tools\verify.py --smoke    :: 副本里跑动作冒烟
+```
+
+- 副本在 `%TEMP%\fengdi_verify`，只镜像代码（排除 `.godot`），`game/data` 用目录联接（不复制 1.18 GB）
+- 所有 `--import` / 场景运行都在副本里，**你的工程目录不会有第二个 Godot 实例**
+- 编辑器可以一直开着
