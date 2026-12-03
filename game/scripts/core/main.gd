@@ -949,10 +949,7 @@ func _start_game() -> void:
 		add_child(player)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
-	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链（否则相机每物理帧"拷"玩家位置，相位差一帧 → 抖）
-	if cam_pivot != null and cam_pivot.get_parent() != player:
-		cam_pivot.reparent(player, false)
-		cam_pivot.position = Vector3(0, 1.6, 0)
+	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
 	var sp := _spawn_position()
 	player.global_position = Vector3(sp.x, sp.y, sp.z)
 	
