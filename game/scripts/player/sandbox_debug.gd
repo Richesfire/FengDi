@@ -51,8 +51,8 @@ func _key(code: int, down: bool) -> void:
 
 
 func _smoke() -> void:
-	var player: Node3D = get_node_or_null("Player")
-	var enemy: Node3D = get_node_or_null("AttackThrust")
+	var player: Node3D = find_child("Player", true, false) as Node3D
+	var enemy: Node3D = find_child("AttackThrust", true, false) as Node3D
 	if player == null or enemy == null:
 		print("[冒烟] 缺 Player 或 AttackThrust")
 		get_tree().quit()
@@ -81,7 +81,7 @@ func _smoke() -> void:
 	print("[冒烟] ② 格挡: ", ("PASS" if blocking else "FAIL"), "  is_blocking=", blocking)
 
 	# ③ 上马
-	var horse: Node3D = get_node_or_null("Horse")
+	var horse: Node3D = find_child("Horse", true, false) as Node3D
 	if horse != null:
 		player.global_position = horse.global_position + Vector3(0.0, 0.0, 1.2)
 		for _i in 8:
@@ -111,6 +111,12 @@ func _smoke() -> void:
 	else:
 		print("[冒烟] ③ 上马: FAIL（场景没有 Horse）")
 
+	# ⑦ 收剑期按左键 → 立刻举剑（中段）。（原版玩家没这条机制，跳过）
+	if not player.has_method("_quick_raise_from_recover"):
+		print("[冒烟] ⑦ 收剑打断: SKIP（当前玩家是 IAS 原版；新机制用 --quickraise-test 在世界里测）")
+		await get_tree().create_timer(0.05).timeout
+		get_tree().quit()
+		return
 	# ⑦ 收剑期按左键 → 立刻举剑（中段），松手能挥出
 	_mouse(MOUSE_BUTTON_LEFT, true)
 	await get_tree().create_timer(0.45).timeout
@@ -152,10 +158,10 @@ func _smoke() -> void:
 
 ## 专项验证：收剑期按左键 → 是否真的从"收剑当前帧"切到"举剑中段"
 func _test_quick_raise() -> void:
-	var player: Node3D = get_node_or_null("Player")
+	var player: Node3D = find_child("Player", true, false) as Node3D
 	if player == null:
 		print("[验证] 缺 Player"); get_tree().quit(); return
-	var enemy: Node3D = get_node_or_null("AttackThrust")
+	var enemy: Node3D = find_child("AttackThrust", true, false) as Node3D
 	if enemy != null:
 		enemy.global_position = player.global_position + (-player.global_transform.basis.z) * 1.6
 	await get_tree().physics_frame

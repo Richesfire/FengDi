@@ -381,6 +381,42 @@ func _spawn_horse_beside() -> void:
 
 ## 出生点：地形中心若落在某座城的平台内，就落在城台中心（有碰撞），否则落在地形上。
 ## 只决定"放哪里"，之后完全交给物理（重力/碰撞），不做逐帧吸附。
+## 新机制验证（世界里跑）：收剑期按左键 → 举剑是否真的从中段起播
+func _debug_quickraise_test() -> void:
+	await get_tree().create_timer(1.0).timeout
+	var tree: AnimationTree = player.get("animation_tree")
+	var press := func(down: bool) -> void:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		Input.parse_input_event(ev)
+	# 先打一刀进收剑
+	press.call(true)
+	await get_tree().create_timer(0.45).timeout
+	press.call(false)
+	var waited := 0.0
+	while waited < 3.0 and not bool(player.get("is_recovering")):
+		await get_tree().create_timer(0.02).timeout
+		waited += 0.02
+	var dir := String(player.get("current_attack"))
+	var rec := "attack_" + dir + "_recover"
+	var rec_len: float = float(player.call("_get_anim_length", rec, 0.4))
+	await get_tree().create_timer(rec_len * 0.35).timeout
+	press.call(true)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	var sm = player.get("attack_sm")
+	var state := String(sm.get_current_node()) if sm != null else "?"
+	var clip_len: float = float(player.call("trimmed_length", sm.get_current_node())) if sm != null else -1.0
+	var raise_len: float = float(player.call("_get_anim_length", "attack_" + dir + "_raise", 0.5))
+	print("[验证⑦] 当前状态=%s 片段长=%.3f（原举剑 %.3f）→ %s"
+		% [state, clip_len, raise_len, ("PASS" if state.begins_with("wr_") and clip_len < raise_len else "FAIL")])
+	press.call(false)
+	await get_tree().create_timer(0.3).timeout
+	get_tree().quit()
+
+
 func _spawn_position() -> Vector3:
 	var plat: Dictionary = CityScript.platform_at(terrain.center_lon, terrain.center_lat)
 	if plat.is_empty():
@@ -1019,6 +1055,8 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _flags.has("--quickraise-test"):
+		_debug_quickraise_test()
 
 	if _debug_soul and player != null:
 		_enter_soul()
