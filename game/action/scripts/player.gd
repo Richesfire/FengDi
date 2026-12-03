@@ -108,6 +108,8 @@ const ATTACK_DIR_NAMES = {
 }
 
 # 骑乘左右劈：攻击状态机里的状态名 → 骑乘专用动画名（地面动作用 "s_" + 状态名）
+## 骑乘专用攻击动画：目前**没有**（IAS 原版的表也是空的），骑乘攻击复用地面动画。
+## 将来 glb 里真有 s_attack_*_ride_* 之类的动画，把 "状态名": &"动画名" 填进来即可。
 const RIDE_ATTACK_SWAP := {}
 var _attack_anim_nodes: Dictionary = {}
 var _attack_sm_node: AnimationNodeStateMachine = null
@@ -670,7 +672,9 @@ func _set_ride_attack_anims(use_ride: bool) -> void:
 	for state in _attack_anim_nodes:
 		var node: AnimationNodeAnimation = _attack_anim_nodes[state]
 		var anim: StringName = StringName("s_" + String(state))
-		if use_ride:
+		if use_ride and RIDE_ATTACK_SWAP.has(state):
+			# 表是空的（IAS 原版也没有专用骑乘攻击动画）→ 复用地面动画；
+			# 这里必须 has() 保护，否则接上攻击节点后会抛 Invalid access。
 			var ride_anim: StringName = RIDE_ATTACK_SWAP[state]
 			if ap == null or ap.has_animation(ride_anim):
 				anim = ride_anim
