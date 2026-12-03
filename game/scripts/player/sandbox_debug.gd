@@ -113,7 +113,7 @@ func _smoke() -> void:
 
 	# ⑦ 收剑期按左键 → 立刻举剑（中段）。（原版玩家没这条机制，跳过）
 	if not player.has_method("_quick_raise_from_recover"):
-		print("[冒烟] ⑦ 收剑打断: SKIP（当前玩家是 IAS 原版；新机制用 --quickraise-test 在世界里测）")
+		print("[冒烟] ⑦ 收剑打断: SKIP（原版触发机制：收剑期要按住到结束才接下一刀）")
 		await get_tree().create_timer(0.05).timeout
 		get_tree().quit()
 		return
