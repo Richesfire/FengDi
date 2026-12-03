@@ -313,8 +313,22 @@ func _process(delta: float):
 # ============================================================
 # 上下半身分层的骨骼遮罩已配在 player.tscn 的 body_blend(Blend2) 节点上（见编辑筛选轨道）
 # ============================================================
+## F8：切换骑乘挂点模式（bone = 挂鞍座骨骼；root = 每帧按马根 yaw 贴）
+func _toggle_mount_mode() -> void:
+	mount_mode = "root" if mount_mode == "bone" else "bone"
+	if riding and mount_horse != null:
+		if mount_mode == "bone":
+			_attach_to_seat(mount_horse, _ride_side)
+		else:
+			_detach_from_seat()
+	print("[挂点] 切换为 ", mount_mode)
+
+
 func _input(event: InputEvent):
 	# 下马动画期间人物不受控，但镜头仍然可以转
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_F8:
+		_toggle_mount_mode()
+		return
 	if is_dismounting:
 		if event is InputEventMouseMotion:
 			cam_yaw += -event.relative.x * 0.002
