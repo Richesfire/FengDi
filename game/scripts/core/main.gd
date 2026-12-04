@@ -1010,6 +1010,11 @@ func _debug_menutest() -> void:
 				"PASS" if absf(h1 - h0) < 0.01 and absf(h2 - 270.0) < 0.5 else "FAIL",
 				"  人物转h=", h1, "  相机90°→h=", h2)
 
+	# 存档迁移：旧档（无 v）能被补上版本号
+	var mig: Dictionary = _migrate_save({"lon": 1.0, "lat": 2.0}, 0)
+	print("[菜单] 存档迁移: ", "PASS" if int(mig.get("v", -1)) == SAVE_VERSION and mig.has("lon") else "FAIL",
+			"  v=", mig.get("v"))
+
 	# 主菜单打开设置：菜单背景仍在
 	settings_menu.visible = false
 	state = St.MENU
@@ -3595,6 +3600,7 @@ func _poll_map_thread() -> void:
 
 ## ---------------- 存档 ----------------
 const SAVE_PATH := "user://save.json"
+const SAVE_VERSION := 1   # 存档格式版本；字段有增减就 +1，并在 _migrate_save 里补迁移
 
 
 func _save_game() -> void:
@@ -3605,6 +3611,7 @@ func _save_game() -> void:
 	if not player.is_inside_tree():
 		return
 	var d := {
+		"v": SAVE_VERSION,
 		"lon": terrain.center_lon,
 		"lat": terrain.center_lat,
 		"t": clock_min,
@@ -3629,7 +3636,25 @@ func _load_game() -> Dictionary:
 	var txt := f.get_as_text()
 	f.close()
 	var js: Variant = JSON.parse_string(txt)
-	return js if js != null else {}
+	if typeof(js) != TYPE_DICTIONARY:
+		return {}
+	var d: Dictionary = js
+	var v: int = int(d.get("v", 0))
+	if v > SAVE_VERSION:
+		print("[存档] 版本 %d 比本程序(%d)新，忽略该存档" % [v, SAVE_VERSION])
+		return {}
+	if v < SAVE_VERSION:
+		d = _migrate_save(d, v)
+		print("[存档] 已从 v%d 迁移到 v%d" % [v, SAVE_VERSION])
+	return d
+
+
+## 旧存档迁移：加字段/改语义都在这里补
+func _migrate_save(d: Dictionary, from_v: int) -> Dictionary:
+	var out := d.duplicate(true)
+	# v0 → v1：只是加版本号，字段没变
+	out["v"] = SAVE_VERSION
+	return out
 
 
 func _notification(what: int) -> void:

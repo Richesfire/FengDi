@@ -179,3 +179,24 @@ tools/          仓库级工具：get_data.py、verify.py、clean_after_kill.py
 ```
 
 验证只在副本里跑：`python tools\verify.py --smoke`（不抢你编辑器的 `.godot`）。
+
+---
+
+## 流程与工具（2026-12-04 整理）
+
+| 场景 | 用什么 |
+| --- | --- |
+| 开游戏（默认） | `Play.bat` 或 `tools\play_default.bat` |
+| 开游戏（关雾，排查用） | `tools\play_nofog.bat` |
+| 分析骑乘/抖动数据 | `tools\analyze_ridelog.bat` |
+| 本机验证（不碰你的 `.godot`） | `python tools\verify.py`、`--smoke`、`--gate` |
+| 同步动作系统 | `python tools\sync_action.py`（差异白名单见 `docs\动作系统差异.md`） |
+
+**推送闸门**：`.git\hooks\pre-push` → `tools\test\push_gate.ps1` → `python tools\verify.py --gate`。
+它在 `%TEMP%\fengdi_verify` 的副本里跑六项 headless 测试，**不会和你开着的编辑器抢 `.godot`**。
+
+新机器要手动装钩子：
+
+```bat
+copy tools\test\pre-push .git\hooks\pre-push
+```
