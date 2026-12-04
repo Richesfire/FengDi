@@ -1,4 +1,6 @@
 extends SceneTree
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 量测：定居点（都/城）footprint 内是否压到水面 / 低于海平面。
 ## 用法：godot --headless --path game --script res://tools/probe_city_water.gd
 
@@ -7,7 +9,7 @@ const TG := preload("res://scripts/world/terrain_gen.gd")
 
 func _init() -> void:
 	TG.ensure_loaded()
-	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
 	var js: Variant = JSON.parse_string(f.get_as_text())
 	f.close()
 	var rows: Array = js.get("settlements", [])

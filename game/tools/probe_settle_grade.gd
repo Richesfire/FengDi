@@ -1,4 +1,6 @@
 extends SceneTree
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 量测：定居点（都/城）城台高度 vs 压平后的地形高度。
 ## 用法：godot --headless --path game --script res://tools/probe_settle_grade.gd
 ##
@@ -10,7 +12,7 @@ const TG := preload("res://scripts/world/terrain_gen.gd")
 
 func _init() -> void:
 	TG.ensure_loaded()
-	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
 	if f == null:
 		print("打不开 settlements.json")
 		quit()

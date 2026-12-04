@@ -6,11 +6,13 @@
 ## 因为水位就是这条地形本身算出来的，河道天然贴合地形，不会再悬空或成墙。
 extends RefCounted
 
-const RIVERS := "res://data/generated/rivers.bin"
+const GP := preload("res://scripts/core/game_paths.gd")
+
+static var RIVERS: String = GP.d("generated/rivers.bin")
 ## 水位缓存：66129 段 × 2 个端点。现算一次要 105 s（每段 6 次地形求值），
 ## 而水位只是"河网几何 + 确定性地形函数"的纯函数，跟地形中心无关 —— 算一次存盘即可。
 ## 版本号改了就重烘（地形函数或河网换了都要改）。
-const LEVELS_RES := "res://data/generated/river_levels.bin"
+static var LEVELS_RES: String = GP.d("generated/river_levels.bin")
 const LEVELS_USER := "user://river_levels.bin"
 const LEVELS_MAGIC := "RVLV"
 const LEVELS_VER := 3       # v3：水位采样窗放大到 ±2.7 倍半宽、再降 1.5 m（v2 是 ±1.1 倍、降 0.5 m）

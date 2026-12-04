@@ -1,4 +1,6 @@
 extends Node3D
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 主控：主菜单 → 游戏；小地图 + TAB 十字 + 大地图 + 世界时间
 
 const TG := preload("res://scripts/world/terrain_gen.gd")
@@ -510,7 +512,7 @@ func _build_ui() -> void:
 	menu_box.add_child(band)
 
 	var title := Label.new()
-	title.text = "秦 末  ·  二〇九 B C"
+	title.text = "锋　　镝"
 	title.add_theme_font_size_override("font_size", 58)
 	title.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
 	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
@@ -520,7 +522,7 @@ func _build_ui() -> void:
 	menu_box.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "长寿之人　·　关中咸阳，渭水之北"
+	sub.text = "秦末 · 二〇九 B C　｜　长寿之人　·　关中咸阳，渭水之北"
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(0.66, 0.58, 0.42))
 	sub.position = Vector2(146, 246)
@@ -1973,7 +1975,7 @@ func _ensure_settlements() -> void:
 	if _settle_loaded:
 		return
 	_settle_loaded = true
-	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
 	if f == null:
 		return
 	var d: Variant = JSON.parse_string(f.get_as_text())
@@ -2170,7 +2172,7 @@ func _draw_hydro_layer() -> void:
 
 ## 读离线河流数据 rivers.bin（RVBN 格式，见 tools/map/prepare_rivers.py）
 func _load_rivers_bin() -> bool:
-	var path := "res://data/generated/rivers.bin"
+	var path := GP.d("generated/rivers.bin")
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return false
@@ -2207,7 +2209,7 @@ func _ensure_hydro() -> void:
 	# 地图和 3D 共用同一份，启动也不用再跑几百毫秒的处理。
 	if _load_rivers_bin():
 		return
-	var f := FileAccess.open("res://data/raw/hydro.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("raw/hydro.json"), FileAccess.READ)
 	if f == null:
 		return
 	var d: Variant = JSON.parse_string(f.get_as_text())
@@ -3463,11 +3465,11 @@ func _setup_map_shader() -> void:
 	# 优先用半分辨率（16MB），没有就退回 8192（64MB）
 	var w := 4096
 	var h := 2048
-	var f := FileAccess.open("res://data/raw/dem_map_lo.bin", FileAccess.READ)
+	var f := FileAccess.open(GP.d("raw/dem_map_lo.bin"), FileAccess.READ)
 	if f == null:
 		w = 8192
 		h = 4096
-		f = FileAccess.open("res://data/raw/dem_map.bin", FileAccess.READ)
+		f = FileAccess.open(GP.d("raw/dem_map.bin"), FileAccess.READ)
 	if f == null:
 		print("[地图] 缺少高程纹理，退回烘焙纹理")
 		return
@@ -3494,7 +3496,7 @@ func _setup_map_shader() -> void:
 	_map_mat.set_shader_parameter("dem_size", Vector2(float(w), float(h)))
 	_map_mat.set_shader_parameter("noise_tex", nt)
 	# 地貌编号贴图（预烘焙，调用游戏自己的 landform_kind）
-	var lf_f := FileAccess.open("res://data/generated/landform_id.bin", FileAccess.READ)
+	var lf_f := FileAccess.open(GP.d("generated/landform_id.bin"), FileAccess.READ)
 	if lf_f != null:
 		var lb := lf_f.get_buffer(lf_f.get_length())
 		lf_f.close()
@@ -3522,7 +3524,7 @@ func _setup_map_shader() -> void:
 					Image.create_from_data(32, 1, false, Image.FORMAT_RGB8, pal)))
 	# 舆图符号层已经取消（用户要求 2D 地图纯色）。landform_db 里的 SYMBOL_* 表暂时留着不用。
 	# 离线底图：高程配色 + Hillshade（build_map_layers.py 生成）
-	var cf := FileAccess.open("res://data/generated/map_color.bin", FileAccess.READ)
+	var cf := FileAccess.open(GP.d("generated/map_color.bin"), FileAccess.READ)
 	if cf != null:
 		var cb := cf.get_buffer(cf.get_length())
 		cf.close()
@@ -3530,7 +3532,7 @@ func _setup_map_shader() -> void:
 		cimg.generate_mipmaps()
 		_map_mat.set_shader_parameter("color_tex", ImageTexture.create_from_image(cimg))
 		print("[地图] 配色底图 %d MB" % int(cb.size() / 1048576))
-	var sf := FileAccess.open("res://data/generated/map_shade.bin", FileAccess.READ)
+	var sf := FileAccess.open(GP.d("generated/map_shade.bin"), FileAccess.READ)
 	if sf != null:
 		var sb := sf.get_buffer(sf.get_length())
 		sf.close()
@@ -3839,7 +3841,7 @@ func _ensure_hint_index() -> void:
 	if _hint_ready:
 		return
 	_hint_ready = true
-	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
 	if f == null:
 		return
 	var js: Variant = JSON.parse_string(f.get_as_text())
@@ -4230,7 +4232,7 @@ func _load_vec_terrain() -> void:
 	if _vec_loaded:
 		return
 	_vec_loaded = true
-	var path := "res://data/generated/terrain_contours.bin"
+	var path := GP.d("generated/terrain_contours.bin")
 	if not FileAccess.file_exists(path):
 		print("[矢量] 没有数据：", path)
 		return
@@ -4440,7 +4442,7 @@ func _load_lines() -> void:
 	if _line_loaded:
 		return
 	_line_loaded = true
-	var path := "res://data/generated/map_contour.bin"
+	var path := GP.d("generated/map_contour.bin")
 	if not FileAccess.file_exists(path):
 		return
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -4624,7 +4626,7 @@ var _settle_by_name := {}
 var _last_panel := ""      # 上一次点开的聚落名（持久化到 user://）
 const LAST_PANEL_CFG := "user://last_panel.cfg"
 var _settle_mtime: int = -1
-const SETTLE_CFG := "res://data/generated/settlements.json"
+var SETTLE_CFG: String = GP.d("generated/settlements.json")
 
 
 func _load_settlements() -> void:
@@ -4658,7 +4660,7 @@ func _load_settlements() -> void:
 		_s_id.append(str(row.get("id", "")))
 	# "大邑"：Pleiades types 里带 fortified-settlement / acropolis / port 的
 	_west_major.clear()
-	var wf := FileAccess.open("res://data/raw/places_west.json", FileAccess.READ)
+	var wf := FileAccess.open(GP.d("raw/places_west.json"), FileAccess.READ)
 	if wf != null:
 		var wjs: Variant = JSON.parse_string(wf.get_as_text())
 		wf.close()
@@ -4691,7 +4693,7 @@ func _load_settlements() -> void:
 	# 县治/邑的出现倍数：优先用 data/raw/settle_need.json（按 GeoNames 人口 + 地理分块轮转生成），
 	# 没有该文件时退回哈希分位
 	_county_need.clear()
-	var nf := FileAccess.open("res://data/raw/settle_need.json", FileAccess.READ)
+	var nf := FileAccess.open(GP.d("raw/settle_need.json"), FileAccess.READ)
 	if nf != null:
 		var njs: Variant = JSON.parse_string(nf.get_as_text())
 		nf.close()
@@ -4829,7 +4831,7 @@ func _load_west() -> void:
 	if _west_loaded:
 		return
 	_west_loaded = true
-	var f := FileAccess.open("res://data/raw/places_west.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("raw/places_west.json"), FileAccess.READ)
 	if f == null:
 		return
 	var js: Variant = JSON.parse_string(f.get_as_text())

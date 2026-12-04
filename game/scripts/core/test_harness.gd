@@ -1,4 +1,6 @@
 extends Node
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 自检 / 基准 / 诊断（2026-11-16 从 main.gd 拆出来，约 690 行）。
 ##
 ## 不是独立场景：main.gd 在 `_th()` 里建一个实例挂成子节点，把 `m` 指回自己，
@@ -515,7 +517,7 @@ func _city_test() -> void:
 	# —— 全部「都/城」的地形平整回归（245 座，不是只有 16 座手工城）——
 	var settle_bad := 0
 	var settle_worst: Array = []
-	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
 	if f != null:
 		var js: Variant = JSON.parse_string(f.get_as_text())
 		f.close()
