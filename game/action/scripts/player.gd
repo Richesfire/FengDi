@@ -154,7 +154,7 @@ var _reparented_to_seat := false
 ## 骑乘挂点模式："bone" = 挂到鞍座骨骼（业界做法，零采样）；"root" = 每帧按马根 yaw 贴
 var mount_mode := "bone"
 ## 调试：记录骑乘时每帧的玩家/相机/鞍座坐标（--ridelog）
-var debug_ride_log := OS.is_debug_build()   # 调试版默认记录，正常发布版关闭
+var debug_ride_log := false   # 只在 --ridelog 时记录（抖动排查已结束）
 var _ride_log_lines := 0
 var _ride_log_file: FileAccess = null
 var _mount_base_anim: StringName = &"mount"   # 本次使用的上马动画（mount_left/mount_right，旧资源回退 mount）
