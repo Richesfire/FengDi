@@ -536,16 +536,6 @@ func _on_weapon_swept(area: Area3D, _hit_point: Vector3, _impact_speed: float, _
 			if player.has_method("on_weapon_clash"):
 				player.on_weapon_clash(dir)
 
-func try_block_incoming(attack_dir: String, serial: int) -> String:
-	if not is_blocking:
-		return ""
-	if serial == _last_blocked_player_serial:
-		return ""
-	if not _block_direction_matches(attack_dir):
-		return ""
-	_last_blocked_player_serial = serial
-	return _block_dir
-
 func _spawn_block_spark(hit_point: Vector3, hit_normal: Vector3) -> void:
 	if get_tree().current_scene == null:
 		return
@@ -586,6 +576,16 @@ func _spawn_block_spark(hit_point: Vector3, hit_normal: Vector3) -> void:
 	await get_tree().create_timer(0.6).timeout
 	if is_instance_valid(particles):
 		particles.queue_free()
+
+func try_block_incoming(attack_dir: String, serial: int) -> String:
+	if not is_blocking:
+		return ""
+	if serial == _last_blocked_player_serial:
+		return ""
+	if not _block_direction_matches(attack_dir):
+		return ""
+	_last_blocked_player_serial = serial
+	return _block_dir
 
 func _on_weapon_area_entered(area: Area3D) -> void:
 	if _is_player_weapon(area):
