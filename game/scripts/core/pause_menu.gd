@@ -1,11 +1,13 @@
 extends Control
-## 游戏内暂停菜单：ESC 打开，含 继续 / 设置 / 返回主菜单 / 退出
-## process_mode = ALWAYS：即使 get_tree().paused = true 也能响应输入。
+## 游戏内暂停菜单：ESC 打开，屏幕正中；含 继续 / 设置 / 返回主菜单 / 退出
+## process_mode = ALWAYS：get_tree().paused = true 时仍能响应。
 
 signal resume_requested
 signal settings_requested
 signal menu_requested
 signal quit_requested
+
+var _panel: PanelContainer
 
 
 func _ready() -> void:
@@ -13,47 +15,55 @@ func _ready() -> void:
 
 
 func _build() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
 
+	# 全屏遮罩
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.02, 0.02, 0.62)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.015, 0.01, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(340, 0)
-	add_child(panel)
+	# 居中容器 → 面板永远在屏幕正中
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.custom_minimum_size = Vector2(360, 0)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.11, 0.09, 0.07, 0.97)
-	sb.border_color = Color(0.45, 0.36, 0.22)
+	sb.bg_color = Color(0.10, 0.085, 0.065, 0.985)
+	sb.border_color = Color(0.50, 0.40, 0.24)
 	sb.set_border_width_all(2)
-	panel.add_theme_stylebox_override("panel", sb)
+	_panel.add_theme_stylebox_override("panel", sb)
+	center.add_child(_panel)
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
-	v.set("theme_override_constants/margin_left", 26)
-	panel.add_child(v)
+	_panel.add_child(v)
 
 	var t := Label.new()
 	t.text = "暂　停"
-	t.add_theme_font_size_override("font_size", 28)
-	t.add_theme_color_override("font_color", Color(0.92, 0.84, 0.64))
+	t.add_theme_font_size_override("font_size", 30)
+	t.add_theme_color_override("font_color", Color(0.95, 0.87, 0.66))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 6)
-	v.add_child(gap)
+	var line := ColorRect.new()
+	line.color = Color(0.50, 0.40, 0.24, 0.85)
+	line.custom_minimum_size = Vector2(0, 2)
+	v.add_child(line)
 
 	for item in [["继 续 游 戏", resume_requested], ["设　　置", settings_requested],
 			["返回主菜单", menu_requested], ["退 出 游 戏", quit_requested]]:
 		var b := Button.new()
 		b.text = item[0]
-		b.custom_minimum_size = Vector2(0, 46)
-		b.add_theme_font_size_override("font_size", 19)
+		b.custom_minimum_size = Vector2(0, 48)
+		b.add_theme_font_size_override("font_size", 20)
 		_style(b)
 		var sig: Signal = item[1]
 		b.pressed.connect(func() -> void: sig.emit())
@@ -62,7 +72,7 @@ func _build() -> void:
 	var hint := Label.new()
 	hint.text = "ESC 返回游戏"
 	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
+	hint.add_theme_color_override("font_color", Color(0.58, 0.53, 0.44))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 
@@ -72,12 +82,13 @@ func _style(b: Button) -> void:
 	n.bg_color = Color(0.20, 0.16, 0.11, 0.96)
 	n.border_color = Color(0.46, 0.37, 0.22)
 	n.set_border_width_all(1)
+	n.set_corner_radius_all(2)
 	b.add_theme_stylebox_override("normal", n)
-	var hov := n.duplicate() as StyleBoxFlat
-	hov.bg_color = Color(0.42, 0.24, 0.15, 0.98)
-	hov.border_color = Color(0.72, 0.58, 0.32)
-	b.add_theme_stylebox_override("hover", hov)
-	b.add_theme_stylebox_override("pressed", hov)
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.42, 0.24, 0.15, 0.98)
+	h.border_color = Color(0.72, 0.58, 0.32)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", h)
 	b.add_theme_color_override("font_color", Color(0.92, 0.86, 0.70))
 
 
