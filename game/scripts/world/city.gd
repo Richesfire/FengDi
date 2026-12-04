@@ -165,26 +165,26 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 定居点里的都/城还没参与，先按最高点放，避免扎进山坡
 	# 城台：以中心高程为准；如果 footprint 里有明显高处，最多抬到"最高点 − 2.5 m"，
 	# 挡土墙封顶 2.5 m —— 这样站在城外能看到整面墙身，而不是一堵土台
+	var kit := Kit.kit_of(str(s["faction"]))
+	var tier := Kit.tier_scale(str(s["kind"]))
+	var half := float(tier["half"])
+
+	# 城台高度：地形已经在 footprint 内被压平（settlement_blend），
+	# 这里只在**平台范围内**采样，取高差做挡土墙，不再用 1500 m 的远采样（那是旧裙墙 60 m 的来源）
 	var h := TG.height_ll(lon, lat, 0.0)
 	var h_min := h
 	var h_max := h
 	var mdeg_lon := 111320.0 * cos(deg_to_rad(lat))
 	for i in 5:
 		for j in 5:
-			var qx := (float(i) - 2.0) * 0.25 * 1500.0
-			var qz := (float(j) - 2.0) * 0.25 * 1500.0
+			var qx := (float(i) - 2.0) * 0.5 * half
+			var qz := (float(j) - 2.0) * 0.5 * half
 			var qh := TG.height_ll(lon + qx / mdeg_lon, lat - qz / 110540.0, 0.0)
 			h_max = maxf(h_max, qh)
 			h_min = minf(h_min, qh)
-	# 台面必须高过城内任何一点的原始地形，否则绿地形会从城里顶出来；
-	# 挡土墙仍封顶 3 m，不至于把墙身挡住
-	h = maxf(h, h_max + 0.3)
-	# 裙边 = 城台顶到"footprint 内最低地面"的落差 + 2 m，不封顶（封顶会露缝 → 看起来浮空）
-	var skirt := clampf(h - h_min + 2.0, 0.0, 60.0)
-
-	var kit := Kit.kit_of(str(s["faction"]))
-	var tier := Kit.tier_scale(str(s["kind"]))
-	var half := float(tier["half"])
+	h = maxf(h, h_max + 0.2)
+	# 挡土墙：压平后只剩很小的高差，封顶 3 m
+	var skirt := clampf(h - h_min + 0.8, 0.0, 3.0)
 	var wall_h := float(kit["wall_h"]) * float(tier["wall_scale"])
 	platforms.append({"lon": lon, "lat": lat, "half": half, "h": h})
 	var wall_t := float(kit["wall_t"])
