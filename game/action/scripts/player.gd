@@ -1,4 +1,4 @@
-﻿extends CharacterBody3D
+extends CharacterBody3D
 
 # ============================================================
 # 玩家控制器 —— 上半身(战斗) / 下半身(移动) 分层状态机
@@ -108,8 +108,6 @@ const ATTACK_DIR_NAMES = {
 }
 
 # 骑乘左右劈：攻击状态机里的状态名 → 骑乘专用动画名（地面动作用 "s_" + 状态名）
-## 骑乘专用攻击动画：目前**没有**（IAS 原版的表也是空的），骑乘攻击复用地面动画。
-## 将来 glb 里真有 s_attack_*_ride_* 之类的动画，把 "状态名": &"动画名" 填进来即可。
 const RIDE_ATTACK_SWAP := {}
 var _attack_anim_nodes: Dictionary = {}
 var _attack_sm_node: AnimationNodeStateMachine = null
@@ -149,14 +147,6 @@ var has_weapon: bool = true
 # ---------- 骑乘 ----------
 var riding: bool = false            # 是否正在骑乘
 var mount_horse: Node3D = null      # 当前骑的马（group "horse"）
-var _pre_reparent_parent: Node3D = null   # 上马前的父节点（下马时还原）
-var _reparented_to_seat := false
-## 骑乘挂点模式："bone" = 挂到鞍座骨骼（业界做法，零采样）；"root" = 每帧按马根 yaw 贴
-var mount_mode := "bone"
-## 调试：记录骑乘时每帧的玩家/相机/鞍座坐标（--ridelog）
-var debug_ride_log := false   # 只在 --ridelog 时记录（抖动排查已结束）
-var _ride_log_lines := 0
-var _ride_log_file: FileAccess = null
 var _mount_base_anim: StringName = &"mount"   # 本次使用的上马动画（mount_left/mount_right，旧资源回退 mount）
 var _ride_side: int = 1             # 当前鞍座侧：+1 Seat / -1 SeatRight
 var _ride_state_nodes: Dictionary = {}   # 右侧骑乘切到镜像 Hips 的 ride_*
@@ -209,8 +199,6 @@ func _ready():
 		weapon_area.swept_weapon.connect(_on_weapon_swept)
 	_weapon_socket = get_node_or_null("CharacterRig/character/ren/Skeleton3D/WeaponSocket") as Node3D
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
-	process_priority = 100
 
 	if animation_tree:
 		move_sm = animation_tree.get("parameters/move_state/playback")
@@ -243,13 +231,6 @@ func _ready():
 		print("[player] body_blend 节点 = ", blend_node)
 	_setup_spring_bones()
 
-	# 相机枢轴挂到玩家下面：和玩家共用同一条物理插值链。
-
-	# 相机是表现层：由 _process 每帧直接写变换，关掉它们自身的物理插值
-	if camera_pivot != null:
-		camera_pivot.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	if camera_3d != null:
-		camera_3d.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cam_target = cam_default_marker.position
 	camera_3d.position = cam_target
 
@@ -268,10 +249,6 @@ func _process(delta: float):
 			last_anim_state = "idle_weapon"
 		if attack_sm:
 			attack_sm.start(&"idle_weapon")
-	# 相机：表现层，只在渲染帧里更新，且用"插值后的"变换
-	_update_camera_follow()
-	_update_camera(delta)
-
 	# 上马/下马动画：全身交给 move 层（关遮罩、上身混合归零），播完自动恢复
 	if is_mounting or is_dismounting:
 		combat_upper_blend = 0.0
@@ -316,34 +293,20 @@ func _process(delta: float):
 # ============================================================
 # 上下半身分层的骨骼遮罩已配在 player.tscn 的 body_blend(Blend2) 节点上（见编辑筛选轨道）
 # ============================================================
-## F8：切换骑乘挂点模式（bone = 挂鞍座骨骼；root = 每帧按马根 yaw 贴）
-func _toggle_mount_mode() -> void:
-	mount_mode = "root" if mount_mode == "bone" else "bone"
-	if riding and mount_horse != null:
-		if mount_mode == "bone":
-			_attach_to_seat(mount_horse, _ride_side)
-		else:
-			_detach_from_seat()
-	print("[挂点] 切换为 ", mount_mode)
-
-
 func _input(event: InputEvent):
 	# 下马动画期间人物不受控，但镜头仍然可以转
-	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_F8:
-		_toggle_mount_mode()
-		return
 	if is_dismounting:
 		if event is InputEventMouseMotion:
 			cam_yaw += -event.relative.x * 0.002
 			cam_pitch += -event.relative.y * 0.002
 			cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
-			return
+			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
+		return
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		else:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	# 骑乘时要在"马的动画/骨骼更新之后"再贴鞍座，否则会用到上一帧的鞍座位置 → 高速抖动
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
@@ -373,6 +336,7 @@ func _input(event: InputEvent):
 			# 视角也秒切回按住前，这样前进方向不变（往北走还是往北走）
 			cam_yaw = saved_cam_yaw
 			cam_pitch = saved_cam_pitch
+			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 		if is_holding_cam:
 			cam_target = _cam_hold_marker_pos()
 		else:
@@ -382,6 +346,7 @@ func _input(event: InputEvent):
 		cam_yaw += -event.relative.x * 0.002
 		cam_pitch += -event.relative.y * 0.002
 		cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 
 		# 攻击方向判定用的位移记录：对每帧鼠标位移做指数平滑（0.8 = 跟手程度，越大越跟手、越小越"重"）
 		# 注意这是持续累积的平滑值（不限定时间窗），按下左键时读它来定方向
@@ -476,8 +441,6 @@ func _mount(h: Node3D, side: int = 0):
 	global_position = start_seat.origin
 	global_rotation = Vector3(0.0, start_seat.basis.get_euler().y, 0.0)
 	riding = true                       # 上马动画期间即可控制马
-	if mount_mode == "bone":
-		_attach_to_seat(h, _ride_side)
 	is_mounting = true
 	_lateral_attack_phase = 0
 	_moving_right = false
@@ -538,7 +501,6 @@ func _dismount():
 	mount_horse.set("rider", null)
 	mount_horse.set("steer_locked", false)
 	# 停在本次下马动画最后一帧的脚部位置，而不是固定横向偏移
-	_detach_from_seat()
 	global_position = _dismount_last_ground_pos()
 	var dismount_yaw: float = global_rotation.y
 	global_rotation = Vector3(0.0, dismount_yaw, 0.0)
@@ -566,49 +528,6 @@ func _dismount():
 		skeleton.clear_bones_global_pose_override()
 	is_dismounting = false
 
-func _log_ride_frame() -> void:
-	if _ride_log_lines > 20000:
-		return
-	if _ride_log_file == null:
-		_ride_log_file = FileAccess.open("user://ridelog.csv", FileAccess.WRITE)
-		if _ride_log_file == null:
-			return
-		_ride_log_file.store_line("usec,px,py,pz,cx,cy,cz,sx,sy,sz,speed")
-	var seat: Node3D = null
-	if mount_horse != null:
-		seat = mount_horse.get_node_or_null("RideBone/Seat") as Node3D
-	var spd: float = float(mount_horse.get("speed")) if mount_horse != null else 0.0
-	_ride_log_lines += 1
-	_ride_log_file.store_line("%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f" % [
-		Time.get_ticks_usec(),
-		global_position.x, global_position.y, global_position.z,
-		camera_3d.global_position.x, camera_3d.global_position.y, camera_3d.global_position.z,
-		seat.global_position.x if seat else 0.0, seat.global_position.y if seat else 0.0,
-		seat.global_position.z if seat else 0.0, spd])
-
-
-## 挂到鞍座骨骼下：让引擎做跟随，避免"物理帧读渲染帧骨骼"的一帧错位
-func _attach_to_seat(h: Node3D, side: int) -> void:
-	var seat := h.get_node_or_null("RideBone/SeatRight" if side < 0 else "RideBone/Seat") as Node3D
-	if seat == null or _reparented_to_seat:
-		return
-	_pre_reparent_parent = get_parent() as Node3D
-	reparent(seat, false)
-	transform = Transform3D(Basis(), ride_offset)
-	_reparented_to_seat = true
-	print("[骑乘] 骑手已挂到鞍座骨骼：", seat.name)
-
-
-func _detach_from_seat() -> void:
-	if not _reparented_to_seat:
-		return
-	var gx := global_transform
-	reparent(_pre_reparent_parent, false)
-	global_transform = gx
-	_reparented_to_seat = false
-	print("[骑乘] 骑手已脱离鞍座骨骼")
-
-
 func _update_riding(_delta: float = 0.0):
 	if mount_horse == null:
 		riding = false
@@ -617,19 +536,9 @@ func _update_riding(_delta: float = 0.0):
 	var anchor: Transform3D = mount_horse.global_transform
 	if mount_horse.has_method("rider_anchor"):
 		anchor = mount_horse.rider_anchor(_ride_side)
-	# —— 骑砍式挂点 ——
-	# 位置 / 俯仰 / 侧倾：全部来自鞍座骨骼（所以有起伏、上下坡、转弯压弯）
-	# 朝向：马的根 yaw + 25% 骨骼 yaw（保留一点"身体跟随"的肉感，但不会被动画扭回去）
-	var seat_xf: Transform3D = anchor * Transform3D(Basis(), ride_offset)
-	_ride_anchor = seat_xf
-	if not _reparented_to_seat:
-		# 兜底（挂点失败时）：用马的根 yaw + 骨骼 pitch/roll，避免被骨骼 yaw 扭
-		var horse_yaw: float = mount_horse.global_rotation.y
-		var seat_e: Vector3 = anchor.basis.get_euler()
-		var yaw_delta: float = wrapf(seat_e.y - horse_yaw, -PI, PI)
-		global_transform = Transform3D(
-			Basis.from_euler(Vector3(seat_e.x, horse_yaw + yaw_delta * 0.25, seat_e.z)),
-			seat_xf.origin)
+	# 完整跟随 Seat 骨骼（位置 + 旋转），人物真正绑在马的鞍座骨骼上
+	_ride_anchor = anchor * Transform3D(Basis(), ride_offset)
+	global_transform = _ride_anchor            # 刚性贴锚点；拖尾交给骨骼/动画
 	if is_mounting:
 		# 上马动画期间也跟马走；只暂停步态切换
 		if not is_holding_cam:
@@ -762,8 +671,7 @@ func _set_ride_attack_anims(use_ride: bool) -> void:
 		var node: AnimationNodeAnimation = _attack_anim_nodes[state]
 		var anim: StringName = StringName("s_" + String(state))
 		if use_ride and RIDE_ATTACK_SWAP.has(state):
-			# 表是空的（IAS 原版也没有专用骑乘攻击动画）→ 复用地面动画；
-			# 这里必须 has() 保护，否则接上攻击节点后会抛 Invalid access。
+			# 表为空（IAS 原版也没有专用骑乘攻击动画）→ 复用地面动画；无此保护会抛越界
 			var ride_anim: StringName = RIDE_ATTACK_SWAP[state]
 			if ap == null or ap.has_animation(ride_anim):
 				anim = ride_anim
@@ -897,16 +805,16 @@ func _physics_process(delta: float):
 	if _hit_stun > 0.0:
 		_hit_stun = maxf(_hit_stun - delta, 0.0)
 	if riding:
-		velocity = Vector3.ZERO
 		_update_riding(delta)
-		if debug_ride_log:
-			_log_ride_frame()
+		_update_camera_follow()
+		_update_camera(delta)
 		return
 	_update_movement(delta)
 	_update_body_facing(delta)
 	move_and_slide()
-	if debug_ride_log:
-		_log_ride_frame()
+	# 跟随放在移动之后，避免镜头落后一帧（表现为朝移动反方向偏）
+	_update_camera_follow()
+	_update_camera(delta)
 
 # ============================================================
 func _update_movement(delta: float):
@@ -1070,8 +978,6 @@ func _cam_hold_marker_pos() -> Vector3:
 	return cam_hold_marker.position
 
 func _update_camera(delta: float):
-	if camera_pivot != null:
-		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 	if cam_returning:
 		# ② 只回归机位：从悬停机位平滑回到默认/骑乘机位（角度不锁，玩家全程可自由控制）
 		var ret_pos: Vector3 = _cam_base_marker_pos()
@@ -1080,10 +986,7 @@ func _update_camera(delta: float):
 			camera_3d.position = ret_pos
 			cam_returning = false
 	else:
-		if riding:
-			camera_3d.position = cam_target        # 骑乘：直跟，消除转弯时的甩动
-		else:
-			camera_3d.position = camera_3d.position.lerp(cam_target, cam_transition_speed * delta)
+		camera_3d.position = camera_3d.position.lerp(cam_target, cam_transition_speed * delta)
 	# ③ 回归那段不锁身体；只有按住 ~ 时才锁
 	cam_lock = is_holding_cam
 	var target_fov: float = 25.0 if Input.is_key_pressed(KEY_SHIFT) else default_fov
@@ -1098,11 +1001,9 @@ func _update_camera(delta: float):
 		camera_3d.v_offset = 0.0
 
 func _update_camera_follow():
-	# 用"这一帧真正渲染出来的"位置：物理插值开启时，global_position 还是物理步的值，
-	# 直接拿它跟相机会差一个插值相位 → 转弯时抖。get_global_transform_interpolated() 才是画面上的位置。
-	var base: Vector3 = get_global_transform_interpolated().origin if is_inside_tree() else global_position
+	var base: Vector3 = global_position
 	if riding:
-		base = _ride_anchor.origin if not _reparented_to_seat else base
+		base = _ride_anchor.origin
 		if skeleton:
 			var hips: int = skeleton.find_bone("Hips")
 			if hips >= 0:

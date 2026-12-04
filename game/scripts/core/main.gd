@@ -82,7 +82,6 @@ var _env: Environment = null
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
-var _mount_mode_arg := ""   # --mount=bone|root 骑乘挂点模式
 var _debug_soul := false
 var _debug_shot := ""
 var _debug_shot_delay := 3.0
@@ -1024,12 +1023,6 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
-	if _mount_mode_arg != "" and player != null:
-		player.set("mount_mode", _mount_mode_arg)
-		print("[诊断] 骑乘挂点模式 = ", _mount_mode_arg)
-	if _flags.has("--ridelog") and player != null:
-		player.set("debug_ride_log", true)
-		print("[记录] 坐标数据写入 user://ridelog.csv（走路/骑乘都记，退出即可）")
 
 	if _debug_soul and player != null:
 		_enter_soul()
