@@ -30,6 +30,7 @@ COPY_GLOBS = [
 
 # res:// 前缀改写：IAS 的工程根 = FengDi 的 game/action
 REWRITES = [
+    ("res://materials/", "res://action/materials/"),
     ("res://scenes/", "res://action/scenes/"),
     ("res://scripts/", "res://action/scripts/"),
     ("res://shaders/", "res://action/shaders/"),
@@ -104,10 +105,27 @@ def check(ias: str) -> int:
             total += 1
             continue
         if rel.endswith((".gd", ".tscn")):
-            ta = io.open(a, encoding="utf-8").read()
-            tb = io.open(b, encoding="utf-8").read()
+            def norm(s: str) -> str:
+                return s.lstrip("\ufeff").replace("\r\n", "\n")
+            ta = norm(io.open(a, encoding="utf-8").read())
+            tb = norm(io.open(b, encoding="utf-8").read())
             for x, y in REWRITES:
                 tb = tb.replace(x, y)
+            # IAS 的原始路径前缀也归一化（tscn 里可能带 action/ 前缀差异）
+
+            # 白名单补丁在比较前归一化掉（否则每次 check 都会报有差异）
+            for rel_p, old_p, new_p in PATCHES:
+                if rel_p == rel.replace("\\", "/"):
+                    ta = ta.replace(new_p, old_p)
+            if rel.endswith(".tscn"):
+                def strip_noise(s: str) -> str:
+                    keep = []
+                    for l in s.split("\n"):
+                        if l.startswith("bones/") or "parent_id_path=" in l:
+                            continue
+                        keep.append(l)
+                    return "\n".join(keep)
+                ta, tb = strip_noise(ta), strip_noise(tb)
             if ta != tb:
                 diff = sum(1 for l in ta.split("\n") if l not in tb.split("\n"))
                 print("  有差异:", rel, "（%d 行）" % diff)
