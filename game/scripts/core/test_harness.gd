@@ -338,6 +338,7 @@ func _seam_test() -> void:
 		var lat: float = pr[2]
 		print("  %-20s 最终 %.0f m  权重 %.2f"
 				% [pr[0], Gen.height_ll(lon, lat, 0.0), Gen.overlay_weight(lon, lat)])
+
 	print("==============================")
 	get_tree().quit()
 
@@ -511,6 +512,46 @@ func _city_test() -> void:
 			if Gen.city_blend(ll2.x, ll2.y).x > 0.3:
 				blocked += 1
 		print("    城内抽样 400 点中权重>0.3：%d（植被在这些点被跳过）" % blocked)
+	# —— 全部「都/城」的地形平整回归（245 座，不是只有 16 座手工城）——
+	var settle_bad := 0
+	var settle_worst: Array = []
+	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	if f != null:
+		var js: Variant = JSON.parse_string(f.get_as_text())
+		f.close()
+		var rows: Array = js.get("settlements", []) if typeof(js) == TYPE_DICTIONARY else []
+		for s2 in rows:
+			var kind := String(s2.get("kind", ""))
+			if kind != "都" and kind != "城":
+				continue
+			var slon := float(s2.get("lon", 0.0))
+			var slat := float(s2.get("lat", 0.0))
+			var half := 760.0 if kind == "都" else 420.0
+			var mdeg := 111320.0 * cos(deg_to_rad(slat))
+			var smn := 1e9
+			var smx := -1e9
+			var corner := 0.0
+			for i in 5:
+				for j in 5:
+					var qx: float = (float(i) - 2.0) * 0.5 * half
+					var qz: float = (float(j) - 2.0) * 0.5 * half
+					var qh: float = Gen.height_ll(slon + qx / mdeg, slat - qz / 110540.0, 0.0)
+					smn = minf(smn, qh)
+					smx = maxf(smx, qh)
+			var h_plat := maxf(Gen.height_ll(slon, slat, 0.0), smx + 0.2)
+			for sx: float in [-1.0, 1.0]:
+				for sz: float in [-1.0, 1.0]:
+					var gh: float = Gen.height_ll(slon + sx * half * 1.01 / mdeg,
+							slat - sz * half * 1.01 / 110540.0, 0.0)
+					corner = maxf(corner, gh - h_plat)
+			var skirt := clampf(h_plat - smn + 0.8, 0.0, 3.0)
+			if (smx - smn) > 0.6 or corner > 0.6 or skirt > 3.2:
+				settle_bad += 1
+				settle_worst.append("%s 内高差%.2f 顶出%.2f 裙墙%.1f" % [s2.get("name", ""), smx - smn, corner, skirt])
+		print("定居点平整（都/城 245）：超差 %d 座 → %s" % [settle_bad, "OK" if settle_bad == 0 else "FAIL"])
+		for w2 in settle_worst.slice(0, 3):
+			print("    ", w2)
+
 	print("==============================")
 	get_tree().quit()
 
