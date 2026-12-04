@@ -52,7 +52,6 @@ const SOUL_SPEED := 150.0
 var ui_layer: CanvasLayer
 var menu_box: Control
 var hud_minimap: Control
-var _mini_redraw_acc := 0.0
 var _prof_frame := false
 var _t_hud := 0
 var compass: Control
@@ -3779,14 +3778,12 @@ func _process(delta: float) -> void:
 	_update_hud()
 	_t_hud = Time.get_ticks_usec() - _t0
 	_update_sun()
-	_mini_redraw_acc += delta
-	if hud_minimap != null and player != null and _mini_redraw_acc >= 0.125:
+	if hud_minimap != null and player != null:
 		var pp := Vector2(player.global_position.x, player.global_position.z)
 		var my: float = _cam_yaw()
 		if pp.distance_to(_mini_pos) > 12.0 or absf(my - _mini_yaw) > 0.08:
 			_mini_pos = pp
 			_mini_yaw = my
-			_mini_redraw_acc = 0.0
 			hud_minimap.queue_redraw()
 	_flash = maxf(_flash - delta * 1.8, 0.0)
 	_maybe_recenter()
