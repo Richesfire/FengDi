@@ -144,3 +144,46 @@ mklink /J "game\data" "D:\已有数据\game\data"   :: 复用已有数据（本�
 
 > 想省磁盘也可以继续用联接：`mklink /J game\data <已有数据目录>`，
 > 但要接受两个后果：资源管理器有角标；源目录不能删/挪。
+
+---
+
+## 导出 exe（2026-12-04 补）
+
+**为什么导出的 exe 地图是白的**：导出预设是 `export_filter="all_resources"`，它只导出**导入资源**
+（`.png/.tres/.tscn/.gd`）。地图数据（`data/**/*.bin`、`*.json`）是运行时用 `FileAccess` 读的，
+不在 `include_filter` 里就**不会进 exe** → 编辑器里正常、导出后读不到。
+
+`game/export_presets.cfg` 现在包含：
+
+```
+include_filter="data/raw/*.bin, data/raw/*.json, data/generated/*.bin,
+                data/generated/*.json, data/*.json, data/*.bin"
+```
+
+### 导出前自检
+
+```bat
+python tools\check_export_data.py          :: 列出"脚本引用了但不会被打包"的文件
+python tools\check_export_data.py --strict :: 有缺失时退出码 1
+```
+
+### 体积预期
+
+`binary_format/embed_pck=true`（单 exe，数据全塞进去），导出后约 **560 MB**：
+
+| 文件 | 大小 |
+| --- | --- |
+| `dem2k.bin`（2.4 km 底图） | 256 MB |
+| `map_color.bin` | 96 MB |
+| `dem_map.bin` | 64 MB |
+| `map_contour.bin` | 57 MB |
+| `map_shade.bin` / `landform_id.bin` | 各 32 MB |
+| `dem_map_lo.bin` | 16 MB |
+| json / rivers | ~5 MB |
+
+想要小体积，需要改成「数据放 exe 同级目录、用 `OS.get_executable_path()` 读」的方案（未做）。
+
+### 导出模板
+
+本机 `%APPDATA%\Godot\export_templates` **尚未安装** → 编辑器里点"导出"会提示下载。
+在 Godot 编辑器：`编辑器 → 管理导出模板 → 下载并安装`（版本必须与 4.7.2 一致）。
