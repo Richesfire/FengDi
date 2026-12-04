@@ -893,8 +893,6 @@ func _build_ui() -> void:
 
 
 	_build_menus()
-	if _debug_shotmenu != "":
-		_debug_shot_menu(_debug_shotmenu)
 
 
 ## 设置面板 + 暂停菜单（主菜单/游戏内共用）
