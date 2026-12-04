@@ -40,3 +40,6 @@ game/data/generated/*.bak.json
 # Godot 从 glb 抽出的贴图副本（导入期生成，glb 已引用 data/textures 的原图）
 game/assets/city/*_cn_city_atlas.png
 game/assets/trees/*_bark_leaf_atlas.png
+
+# 导出产物
+dist/
