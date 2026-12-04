@@ -903,7 +903,7 @@ func _build_menus() -> void:
 	settings_menu.setup(null)
 	settings_menu.closed.connect(func() -> void:
 		if state == St.MENU:
-			menu_box.visible = true
+			menu_box.visible = true      # 菜单里只是压暗，返回时确保可见
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif get_tree().paused:
 			pause_menu.visible = true          # 从暂停里进设置 → 回来还是暂停菜单
@@ -921,7 +921,9 @@ func _build_menus() -> void:
 
 
 func _open_settings() -> void:
-	menu_box.visible = false
+	# 在菜单里打开设置：保留主菜单做背景（设置页自带全屏压暗）
+	if state != St.MENU:
+		menu_box.visible = false
 	if pause_menu != null and pause_menu.visible:
 		pause_menu.visible = false
 	settings_menu.setup(player if state == St.GAME else null)
@@ -984,7 +986,28 @@ func _debug_menutest() -> void:
 	print("[菜单] 继续游戏: ", "PASS" if (not get_tree().paused) else "FAIL",
 			"  paused=", get_tree().paused)
 
-	# 菜单里的设置按钮（state=MENU 时也能开）
+	# 方位尺/小地图跟相机而不是人物
+	if cam_pivot != null and player != null:
+		cam_pivot.rotation.y = 1.234
+		var cy: float = _cam_yaw()
+		var old_body: float = float(player.rotation.y)
+		player.rotation.y = old_body + 1.0
+		var cy2: float = _cam_yaw()
+		player.rotation.y = old_body
+		print("[菜单] 方位跟相机: ", "PASS" if absf(cy - 1.234) < 0.001 and absf(cy2 - 1.234) < 0.001 else "FAIL",
+				"  相机=", cy, "  人物转后=", cy2)
+
+	# 主菜单打开设置：菜单背景仍在
+	settings_menu.visible = false
+	state = St.MENU
+	menu_box.visible = true
+	_open_settings()
+	await get_tree().process_frame
+	print("[菜单] 设置保留菜单背景: ", "PASS" if menu_box.visible and settings_menu.visible else "FAIL",
+			"  menu_box=", menu_box.visible, " settings=", settings_menu.visible)
+	settings_menu.visible = false
+	state = St.GAME
+
 	get_tree().quit()
 
 
@@ -1519,6 +1542,15 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 
 # ---------------- 绘制 ----------------
 ## 方位条：以正北为 0，顺时针。视野约 ±110°
+## 当前相机朝向（方位尺/小地图都跟它，而不是人物模型朝向）
+func _cam_yaw() -> float:
+	if cam_pivot != null:
+		return cam_pivot.rotation.y
+	if player != null:
+		return float(player.rotation.y)
+	return 0.0
+
+
 func _draw_compass() -> void:
 	if player == null:
 		return
@@ -2550,19 +2582,8 @@ func _draw_minimap() -> void:
 	hud_minimap.draw_rect(fr.grow(-1.4), Color(0.78, 0.66, 0.36, 0.85), false, 1.4)
 	hud_minimap.draw_rect(fr.grow(-4.2), Color(0.16, 0.13, 0.09, 0.95), false, 1.6)
 
-	# 四方位刻度：方框四边中点各一道短刻线（不再写字）
-	var half := R + 2.0
-	for k in 4:
-		var a := TAU * float(k) / 4.0 - PI * 0.5
-		var dir := Vector2(cos(a), sin(a))
-		# 贴到方框边上的点
-		var t := minf(half / maxf(absf(dir.x), 0.001), half / maxf(absf(dir.y), 0.001))
-		var inner := c + dir * (t - 9.0)
-		var outer := c + dir * (t + 4.0)
-		hud_minimap.draw_line(inner, outer, Color(0.86, 0.74, 0.42, 0.9), 1.8)
-
 	# 玩家：朝北固定的箭头（北朝上，箭头随视角转）
-	var yawv: float = float(player.rotation.y) if player != null else 0.0
+	var yawv: float = _cam_yaw()
 	var f := Vector2(-sin(yawv), -cos(yawv))
 	var r := Vector2(-f.y, f.x)
 	var tip := c + f * 10.0
@@ -3745,8 +3766,9 @@ func _process(delta: float) -> void:
 		return
 	if compass != null and player != null:
 		compass.visible = not map_open      # 3D 世界显示方位标，地图里隐藏
-		if absf(player.rotation.y - _compass_yaw) > 0.0004:
-			_compass_yaw = player.rotation.y
+		var cy: float = _cam_yaw()
+		if absf(cy - _compass_yaw) > 0.0004:
+			_compass_yaw = cy
 			compass.queue_redraw()
 	clock_min += delta * TIME_SCALE
 	_clock_acc += delta
@@ -3760,9 +3782,10 @@ func _process(delta: float) -> void:
 	_mini_redraw_acc += delta
 	if hud_minimap != null and player != null and _mini_redraw_acc >= 0.125:
 		var pp := Vector2(player.global_position.x, player.global_position.z)
-		if pp.distance_to(_mini_pos) > 12.0 or absf(player.rotation.y - _mini_yaw) > 0.08:
+		var my: float = _cam_yaw()
+		if pp.distance_to(_mini_pos) > 12.0 or absf(my - _mini_yaw) > 0.08:
 			_mini_pos = pp
-			_mini_yaw = player.rotation.y
+			_mini_yaw = my
 			_mini_redraw_acc = 0.0
 			hud_minimap.queue_redraw()
 	_flash = maxf(_flash - delta * 1.8, 0.0)

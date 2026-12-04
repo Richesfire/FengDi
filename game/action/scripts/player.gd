@@ -47,6 +47,7 @@ var _moving_left: bool = false    # 当前移动方向是否偏屏幕左（用�
 @export var jump_interval: float = 1.5  # 两次跳跃之间的间隔
 @export var body_rotation_speed: float = 3
 @export var clash_stall_time: float = 0.25
+@export var combo_mid_start_ratio: float = 0.25
 @export var spine_bone_name: String = "Spine"
 @export var chest_bone_name: String = "Chest"
 
@@ -114,6 +115,7 @@ var _attack_sm_node: AnimationNodeStateMachine = null
 var _release_pending: bool = false
 var _charging_combo: bool = false
 var _charging_combo_from: String = ""
+var _charge_clip: String = ""
 var _charge_start_msec: int = 0
 var _combo_recover_transitions: Array[AnimationNodeStateMachineTransition] = []
 var _combo_raise_transitions: Array[AnimationNodeStateMachineTransition] = []   # 状态名 → AnimationNodeAnimation（运行时切换地面/骑乘动画）
@@ -140,15 +142,6 @@ var frozen_move_yaw: float = 0.0
 var head_world_yaw: float = 0.0
 var is_walking: bool = false
 var default_fov: float = 75.0
-## 设置面板可调（由 main 的 settings_menu 调用 set_gameplay 写入）
-var mouse_sens: float = 1.0
-var invert_y: bool = false
-
-
-func set_gameplay(fov_v: float, sens: float, invert: bool) -> void:
-	default_fov = clampf(fov_v, 40.0, 110.0)
-	mouse_sens = clampf(sens, 0.05, 5.0)
-	invert_y = invert
 var last_anim_state: String = ""
 var initialized: bool = false
 var has_weapon: bool = true
@@ -306,12 +299,16 @@ func _input(event: InputEvent):
 	# 下马动画期间人物不受控，但镜头仍然可以转
 	if is_dismounting:
 		if event is InputEventMouseMotion:
-			cam_yaw += -event.relative.x * 0.002 * mouse_sens
-			cam_pitch += -event.relative.y * 0.002 * mouse_sens * (-1.0 if invert_y else 1.0)
+			cam_yaw += -event.relative.x * 0.002
+			cam_pitch += -event.relative.y * 0.002
 			cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 		return
-	# ESC 交给主场景的暂停菜单处理（这里不再切换鼠标，避免两边各切一次）
+	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		else:
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
@@ -348,8 +345,8 @@ func _input(event: InputEvent):
 			cam_target = _cam_base_marker_pos()
 
 	if event is InputEventMouseMotion:
-		cam_yaw += -event.relative.x * 0.002 * mouse_sens
-		cam_pitch += -event.relative.y * 0.002 * mouse_sens * (-1.0 if invert_y else 1.0)
+		cam_yaw += -event.relative.x * 0.002
+		cam_pitch += -event.relative.y * 0.002
 		cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 
@@ -366,7 +363,8 @@ func _input(event: InputEvent):
 				pass
 			# 收剑/格挡收招期间按下左键 → 立刻打断收招、接举剑
 			elif is_recovering:
-				_attack_after_recover = true
+				if not _start_combo_mid_from_recover():
+					_attack_after_recover = true
 			# 挥砍中按左键 → 缓冲下一刀
 			elif is_attacking:
 				attack_buffered = true
@@ -645,7 +643,51 @@ func _setup_combo_raises() -> void:
 			_add_combo_transition(combo_state, &"hit_weapon", 0.15)
 			_add_combo_transition(combo_state, &"death", 0.15)
 			_add_combo_transition(combo_state, &"idle_weapon", 0.15)
+			var mid_anim_name: String = "s_attack_combo_raise_%s_to_%s_mid" % [from_dir, to_dir]
+			var mid_state: StringName = StringName("attack_combo_raise_%s_to_%s_mid" % [from_dir, to_dir])
+			if _make_mid_animation(mid_anim_name):
+				var mid_node := AnimationNodeAnimation.new()
+				mid_node.animation = StringName(mid_anim_name)
+				_attack_sm_node.add_node(mid_state, mid_node, Vector2(1500, 900 + idx * 110))
+				_add_combo_transition(StringName("attack_" + from_dir + "_recover"), mid_state, 0.15)
+				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_swing"), 0.15)
+				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_raise"), 0.15)
+				for block_dir in ["up", "down", "left", "right"]:
+					_add_combo_transition(mid_state, StringName("block_" + block_dir), 0.15)
+				_add_combo_transition(mid_state, &"hit_weapon", 0.15)
+				_add_combo_transition(mid_state, &"death", 0.15)
+				_add_combo_transition(mid_state, &"idle_weapon", 0.15)
 			idx += 1
+
+func _make_mid_animation(anim_name: String) -> bool:
+	if animation_tree == null or animation_tree.anim_player == NodePath(""):
+		return false
+	var ap: AnimationPlayer = animation_tree.get_node_or_null(animation_tree.anim_player) as AnimationPlayer
+	if ap == null:
+		return false
+	if ap.has_animation(anim_name):
+		return true
+	var src_name: String = anim_name.trim_suffix("_mid")
+	if not ap.has_animation(src_name):
+		return false
+	var src: Animation = ap.get_animation(src_name)
+	if src == null:
+		return false
+	var mid: float = src.length * clampf(combo_mid_start_ratio, 0.0, 0.95)
+	var out: Animation = src.duplicate(true)
+	for t in out.get_track_count():
+		var count: int = out.track_get_key_count(t)
+		for k in range(count - 1, -1, -1):
+			if out.track_get_key_time(t, k) < mid:
+				out.track_remove_key(t, k)
+		for k in out.track_get_key_count(t):
+			out.track_set_key_time(t, k, out.track_get_key_time(t, k) - mid)
+	out.length = maxf(src.length - mid, 0.001)
+	var libs: Array[StringName] = ap.get_animation_library_list()
+	if libs.is_empty():
+		return false
+	ap.get_animation_library(libs[0]).add_animation(anim_name, out)
+	return true
 
 func _disable_block_auto_transitions() -> void:
 	if _attack_sm_node == null:
@@ -676,7 +718,7 @@ func _set_ride_attack_anims(use_ride: bool) -> void:
 		var node: AnimationNodeAnimation = _attack_anim_nodes[state]
 		var anim: StringName = StringName("s_" + String(state))
 		if use_ride and RIDE_ATTACK_SWAP.has(state):
-			# 表为空（IAS 原版也没有专用骑乘攻击动画）→ 复用地面动画；无此保护会抛越界
+			# 表为空（IAS 原版也没有专用骑乘攻击动画）→ 复用地面动画；无此保护会越界
 			var ride_anim: StringName = RIDE_ATTACK_SWAP[state]
 			if ap == null or ap.has_animation(ride_anim):
 				anim = ride_anim
@@ -1206,6 +1248,44 @@ func _set_combo_transition_time(_attack_name: String) -> void:
 	for tr in _combo_recover_transitions:
 		tr.xfade_time = blend_time
 
+func _start_combo_mid_from_recover() -> bool:
+	if attack_sm == null or _attack_sm_node == null:
+		return false
+	var cur: String = String(attack_sm.get_current_node())
+	if not cur.begins_with("attack_") or not cur.ends_with("_recover"):
+		return false
+	var from_attack: String = current_attack
+	if from_attack == "":
+		return false
+	if mouse_move_delta.length() > 2.0:
+		attack_dir = _judge_mouse_dir(mouse_move_delta)
+	var next_attack: String = ATTACK_DIR_NAMES[attack_dir]
+	var mid_state_name: String = "attack_combo_raise_%s_to_%s_mid" % [from_attack, next_attack]
+	if not _attack_sm_node.has_node(StringName(mid_state_name)):
+		return false
+	var mid_anim_name: String = "s_" + mid_state_name
+	if _get_anim_length(mid_anim_name, 0.0) <= 0.0:
+		return false
+	recover_gen += 1
+	is_recovering = false
+	is_block_recovering = false
+	attack_buffered = false
+	_attack_after_recover = false
+	is_charging = true
+	_charging_combo = true
+	_charging_combo_from = from_attack
+	current_attack = next_attack
+	_charge_clip = mid_anim_name
+	_charge_start_msec = Time.get_ticks_msec()
+	_release_pending = false
+	can_attack = true
+	attack_started_moving = is_moving
+	raise_pitch_from = aim_pitch
+	raise_pitch_dur = maxf(_get_anim_length(mid_anim_name, 0.3), 0.001)
+	raise_pitch_t = 0.0
+	attack_sm.travel(StringName(mid_state_name))
+	return true
+
 func _begin_charge(forced_name: String = "", combo: bool = false, hard_start: bool = false):
 	if is_attacking:
 		return
@@ -1240,6 +1320,7 @@ func _begin_charge(forced_name: String = "", combo: bool = false, hard_start: bo
 		if _charging_combo
 		else "attack_" + current_attack + "_raise"
 	)
+	_charge_clip = raise_clip
 	raise_pitch_from = aim_pitch
 	raise_pitch_dur = maxf(_get_anim_length(raise_clip, 0.3), 0.001)
 	raise_pitch_t = 0.0
@@ -1258,11 +1339,13 @@ func _release_attack():
 	if not is_charging or _release_pending or is_blocking or health <= 0.0:
 		return
 	_release_pending = true
-	var raise_clip: String = (
-		"attack_combo_raise_%s_to_%s" % [_charging_combo_from, current_attack]
-		if _charging_combo
-		else "attack_" + current_attack + "_raise"
-	)
+	var raise_clip: String = _charge_clip
+	if raise_clip == "":
+		raise_clip = (
+			"attack_combo_raise_%s_to_%s" % [_charging_combo_from, current_attack]
+			if _charging_combo
+			else "attack_" + current_attack + "_raise"
+		)
 	var raise_len: float = _get_anim_length(raise_clip, 0.5)
 	var elapsed: float = float(Time.get_ticks_msec() - _charge_start_msec) / 1000.0
 	var wait: float = maxf(raise_len - elapsed, 0.0)
@@ -1275,6 +1358,7 @@ func _release_attack():
 	_release_pending = false
 	_charging_combo = false
 	_charging_combo_from = ""
+	_charge_clip = ""
 	_do_attack_by_name(current_attack)
 
 # 把鼠标位移判成 4 个攻击方向（以对角线 45° 为分界）：
