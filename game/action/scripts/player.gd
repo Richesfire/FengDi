@@ -140,6 +140,15 @@ var frozen_move_yaw: float = 0.0
 var head_world_yaw: float = 0.0
 var is_walking: bool = false
 var default_fov: float = 75.0
+## 设置面板可调（由 main 的 settings_menu 调用 set_gameplay 写入）
+var mouse_sens: float = 1.0
+var invert_y: bool = false
+
+
+func set_gameplay(fov_v: float, sens: float, invert: bool) -> void:
+	default_fov = clampf(fov_v, 40.0, 110.0)
+	mouse_sens = clampf(sens, 0.05, 5.0)
+	invert_y = invert
 var last_anim_state: String = ""
 var initialized: bool = false
 var has_weapon: bool = true
@@ -297,16 +306,12 @@ func _input(event: InputEvent):
 	# 下马动画期间人物不受控，但镜头仍然可以转
 	if is_dismounting:
 		if event is InputEventMouseMotion:
-			cam_yaw += -event.relative.x * 0.002
-			cam_pitch += -event.relative.y * 0.002
+			cam_yaw += -event.relative.x * 0.002 * mouse_sens
+			cam_pitch += -event.relative.y * 0.002 * mouse_sens * (-1.0 if invert_y else 1.0)
 			cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 		return
-	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
-		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		else:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	# ESC 交给主场景的暂停菜单处理（这里不再切换鼠标，避免两边各切一次）
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
@@ -343,8 +348,8 @@ func _input(event: InputEvent):
 			cam_target = _cam_base_marker_pos()
 
 	if event is InputEventMouseMotion:
-		cam_yaw += -event.relative.x * 0.002
-		cam_pitch += -event.relative.y * 0.002
+		cam_yaw += -event.relative.x * 0.002 * mouse_sens
+		cam_pitch += -event.relative.y * 0.002 * mouse_sens * (-1.0 if invert_y else 1.0)
 		cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
 

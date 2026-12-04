@@ -113,6 +113,8 @@ var _traveling := false
 var boot_layer: CanvasLayer
 var boot_label: Label
 var boot_bar: Control
+var settings_menu: Control
+var pause_menu: Control
 var _boot_progress := 0.0
 var _boot_spin := 0.0
 var _recentering := false
@@ -537,11 +539,22 @@ func _build_ui() -> void:
 	btn.pressed.connect(_start_game)
 	menu_box.add_child(btn)
 
+	var setbtn := Button.new()
+	setbtn.text = "设　　置"
+	setbtn.add_theme_font_size_override("font_size", 22)
+	setbtn.add_theme_color_override("font_color", Color(0.92, 0.86, 0.70))
+	setbtn.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.80))
+	setbtn.position = Vector2(146, 386)
+	setbtn.size = Vector2(240, 46)
+	_style_button(setbtn)
+	setbtn.pressed.connect(_open_settings)
+	menu_box.add_child(setbtn)
+
 	var hint := Label.new()
 	hint.text = "WASD 行走　·　左键挥砍　·　右键格挡　·　TAB 轮盘　·　M 地图"
 	hint.add_theme_font_size_override("font_size", 15)
 	hint.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
-	hint.position = Vector2(146, 398)
+	hint.position = Vector2(146, 448)
 	menu_box.add_child(hint)
 
 	var ver := Label.new()
@@ -879,6 +892,81 @@ func _build_ui() -> void:
 		city_labels.append(lb)
 
 
+	_build_menus()
+
+
+## 设置面板 + 暂停菜单（主菜单/游戏内共用）
+func _build_menus() -> void:
+	settings_menu = load("res://scripts/core/settings_menu.gd").new()
+	settings_menu.name = "SettingsMenu"
+	ui_layer.add_child(settings_menu)
+	settings_menu.setup(null)
+	settings_menu.closed.connect(func() -> void:
+		if state == St.MENU:
+			menu_box.visible = true
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
+
+	pause_menu = load("res://scripts/core/pause_menu.gd").new()
+	pause_menu.name = "PauseMenu"
+	ui_layer.add_child(pause_menu)
+	pause_menu.resume_requested.connect(_resume_game)
+	pause_menu.settings_requested.connect(_open_settings)
+	pause_menu.menu_requested.connect(_back_to_menu)
+	pause_menu.quit_requested.connect(func() -> void: get_tree().quit())
+
+
+func _open_settings() -> void:
+	menu_box.visible = false
+	settings_menu.setup(player if state == St.GAME else null)
+	settings_menu.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## 菜单自检：ESC 打开暂停 → 设置面板能建起来 → 继续游戏恢复
+func _debug_menutest() -> void:
+	await get_tree().create_timer(1.2).timeout
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.pressed = true
+	Input.parse_input_event(key)
+	await get_tree().create_timer(0.2).timeout
+	var paused_ok: bool = get_tree().paused and pause_menu.visible
+	print("[菜单] ESC → 暂停: ", "PASS" if paused_ok else "FAIL",
+			"  paused=", get_tree().paused, " visible=", pause_menu.visible)
+
+	_open_settings()
+	await get_tree().create_timer(0.1).timeout
+	var set_ok: bool = settings_menu.visible and settings_menu.get_child_count() > 0
+	print("[菜单] 设置面板: ", "PASS" if set_ok else "FAIL", "  子节点=", settings_menu.get_child_count())
+	settings_menu.visible = false
+
+	_resume_game()
+	await get_tree().create_timer(0.2).timeout
+	print("[菜单] 继续游戏: ", "PASS" if (not get_tree().paused) else "FAIL",
+			"  paused=", get_tree().paused)
+
+	# 菜单里的设置按钮（state=MENU 时也能开）
+	get_tree().quit()
+
+
+func _open_pause() -> void:
+	if state != St.GAME:
+		return
+	pause_menu.open()
+
+
+func _resume_game() -> void:
+	pause_menu.close()
+
+
+func _back_to_menu() -> void:
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
 func _style_button(b: Button) -> void:
 	var n := StyleBoxFlat.new()
 	n.bg_color = Color(0.17, 0.14, 0.10, 0.94)
@@ -943,6 +1031,7 @@ func _start_game() -> void:
 	_boot_set(0.98)
 	await get_tree().process_frame
 
+	settings_menu.setup(player if player != null else null)
 	player = get_node_or_null("Player")
 	if player == null:
 		player = load("res://action/scenes/player.tscn").instantiate()
@@ -1023,6 +1112,8 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _flags.has("--menutest"):
+		_debug_menutest()
 
 	if _debug_soul and player != null:
 		_enter_soul()
@@ -1050,6 +1141,16 @@ func _start_game() -> void:
 
 # ---------------- 输入 ----------------
 func _input(e: InputEvent) -> void:
+	# ESC：游戏内打开暂停菜单（暂停后由 pause_menu 自己处理 ESC 恢复）
+	if state == St.GAME and e is InputEventKey:
+		var pk := e as InputEventKey
+		if pk.pressed and not pk.echo and pk.keycode == KEY_ESCAPE \
+				and not pause_menu.visible and not settings_menu.visible \
+				and not sheet_open and not map_open and not _soul:
+			_open_pause()
+			get_viewport().set_input_as_handled()
+			return
+
 	if state != St.GAME:
 		return
 	# 左键：鼠标可见且没有界面/地图/灵魂观察时，收回捕获（否则转不了视角）
