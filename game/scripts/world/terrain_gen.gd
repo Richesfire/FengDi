@@ -482,6 +482,90 @@ static func world_settlements() -> Array:
 	return _world
 
 
+
+# =====================================================================
+#  定居点地形平整（都/城）
+#  —— 与 city_blend 同构，但覆盖 settlements.json 里所有「都/城」，用网格索引加速
+# =====================================================================
+const GRADE_BLEND_M := 260.0     # 城台边缘向自然地形过渡的距离（米）
+const GRADE_CELL := 0.02         # 空间网格（度，约 2 km）
+
+static var _grade: Array = []
+static var _grade_cells: Dictionary = {}
+static var _grade_ready := false
+
+
+static func _grade_key(lon: float, lat: float) -> Vector2i:
+	return Vector2i(int(floor(lon / GRADE_CELL)), int(floor(lat / GRADE_CELL)))
+
+
+static func _ensure_grade() -> void:
+	if _grade_ready:
+		return
+	_grade_ready = true
+	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	if f == null:
+		return
+	var js: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(js) != TYPE_DICTIONARY:
+		return
+	var rows: Array = js.get("settlements", [])
+	var n := 0
+	for s in rows:
+		var kind := String(s.get("kind", ""))
+		if kind != "都" and kind != "城":
+			continue
+		var lon := float(s.get("lon", 0.0))
+		var lat := float(s.get("lat", 0.0))
+		if lon == 0.0 and lat == 0.0:
+			continue
+		var half := 760.0 if kind == "都" else 420.0
+		# 目标高程：用宏高程（含手工城压平），不要再走 height_ll（会递归）
+		var cb := city_blend(lon, lat)
+		var h := _macro(lon, lat, cb)
+		var idx := _grade.size()
+		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
+				"cos": cos(deg_to_rad(lat)), "lim": half + GRADE_BLEND_M})
+		var key := _grade_key(lon, lat)
+		for dx in range(-2, 3):
+			for dy in range(-2, 3):
+				var k := key + Vector2i(dx, dy)
+				if not _grade_cells.has(k):
+					_grade_cells[k] = PackedInt32Array()
+				var arr: PackedInt32Array = _grade_cells[k]
+				arr.append(idx)
+				_grade_cells[k] = arr
+		n += 1
+	if n > 0:
+		print("[地形] 定居点平整 %d 座（都/城）" % n)
+
+
+## 返回 (权重 0..1, 目标高程)
+static func settlement_blend(lon: float, lat: float) -> Vector2:
+	_ensure_grade()
+	var k := _grade_key(lon, lat)
+	if not _grade_cells.has(k):
+		return Vector2.ZERO
+	var best_w := 0.0
+	var best_h := 0.0
+	for idx in (_grade_cells[k] as PackedInt32Array):
+		var g: Dictionary = _grade[idx]
+		# 米制平方距离（避免每点 sqrt / cos）
+		var dx: float = (lon - float(g["lon"])) * 111320.0 * float(g["cos"])
+		var dy: float = (lat - float(g["lat"])) * 110540.0
+		# 城台是方形：用切比雪夫距离，保证四角也在压平区内
+		var d: float = maxf(absf(dx), absf(dy))
+		if d >= float(g["lim"]):
+			continue
+		var r: float = float(g["half"])
+		var w: float = 1.0 - smoothstep(r, r + GRADE_BLEND_M, d)
+		if w > best_w:
+			best_w = w
+			best_h = float(g["h"])
+	return Vector2(best_w, best_h)
+
+
 ## 城市权重与手工高程：x = 权重（1=完全手工地面），y = 手工高程
 ## 城镇遮罩：都/城 的圆域（0.1° 网格索引），植被撒点要跳过
 static var _town_cells: Dictionary = {}
@@ -1680,7 +1764,11 @@ static func _finish_carve(lon: float, lat: float, h: float, spacing: float) -> f
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	var cb := city_blend(lon, lat)
 	var h := _macro(lon, lat, cb)
-	var dscale := 1.0 - cb.x          # 城市内地面保持平整
+	# 定居点（都/城）平整：权重内把地形拉到城台高程，细节同步压掉
+	var sb := settlement_blend(lon, lat)
+	if sb.x > 0.001:
+		h = lerpf(h, sb.y, sb.x)
+	var dscale := (1.0 - cb.x) * (1.0 - sb.x)   # 城市内地面保持平整
 	if dscale <= 0.001:
 		return h
 	if spacing <= 0.0:
