@@ -996,6 +996,20 @@ func _debug_menutest() -> void:
 		print("[菜单] 方位跟相机: ", "PASS" if absf(cy - 1.234) < 0.001 and absf(cy2 - 1.234) < 0.001 else "FAIL",
 				"  相机=", cy, "  人物转后=", cy2)
 
+	# 方位尺朝向 = 相机（不是人物）
+	if cam_pivot != null and player != null:
+		cam_pivot.rotation.y = 0.0
+		var h0: float = _compass_heading()
+		var ob: float = float(player.rotation.y)
+		player.rotation.y = ob + 1.0
+		var h1: float = _compass_heading()
+		player.rotation.y = ob
+		cam_pivot.rotation.y = PI * 0.5
+		var h2: float = _compass_heading()
+		print("[菜单] 方位尺跟相机: ",
+				"PASS" if absf(h1 - h0) < 0.01 and absf(h2 - 270.0) < 0.5 else "FAIL",
+				"  人物转h=", h1, "  相机90°→h=", h2)
+
 	# 主菜单打开设置：菜单背景仍在
 	settings_menu.visible = false
 	state = St.MENU
@@ -1550,6 +1564,11 @@ func _cam_yaw() -> float:
 	return 0.0
 
 
+## 方位尺的朝向（度，0=北，顺时针）——跟相机，不跟人物
+func _compass_heading() -> float:
+	return fposmod(-rad_to_deg(_cam_yaw()), 360.0)
+
+
 func _draw_compass() -> void:
 	if player == null:
 		return
@@ -1558,7 +1577,7 @@ func _draw_compass() -> void:
 	var cx := w * 0.5
 	var cy := h * 0.5
 	var ppd := 2.4          # 像素 / 度
-	var heading := fposmod(-rad_to_deg(player.rotation.y), 360.0)
+	var heading := _compass_heading()
 
 	# 底板（两端渐隐）
 	compass.draw_texture_rect(_compass_tex, Rect2(0, 4, w, h - 4), false)
