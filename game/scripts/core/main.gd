@@ -893,6 +893,8 @@ func _build_ui() -> void:
 
 
 	_build_menus()
+	if _debug_shotmenu != "":
+		_debug_shot_menu(_debug_shotmenu)
 
 
 ## 设置面板 + 暂停菜单（主菜单/游戏内共用）
@@ -905,8 +907,11 @@ func _build_menus() -> void:
 		if state == St.MENU:
 			menu_box.visible = true
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif get_tree().paused:
+			pause_menu.visible = true          # 从暂停里进设置 → 回来还是暂停菜单
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		else:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 
 	pause_menu = load("res://scripts/core/pause_menu.gd").new()
 	pause_menu.name = "PauseMenu"
@@ -919,6 +924,8 @@ func _build_menus() -> void:
 
 func _open_settings() -> void:
 	menu_box.visible = false
+	if pause_menu != null and pause_menu.visible:
+		pause_menu.visible = false
 	settings_menu.setup(player if state == St.GAME else null)
 	settings_menu.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -926,6 +933,9 @@ func _open_settings() -> void:
 
 ## 菜单自检：ESC 打开暂停 → 设置面板能建起来 → 继续游戏恢复
 func _debug_menutest() -> void:
+	get_window().size = Vector2i(1600, 900)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	await get_tree().create_timer(1.2).timeout
 	var key := InputEventKey.new()
 	key.keycode = KEY_ESCAPE
@@ -938,9 +948,38 @@ func _debug_menutest() -> void:
 
 	_open_settings()
 	await get_tree().create_timer(0.1).timeout
-	var set_ok: bool = settings_menu.visible and settings_menu.get_child_count() > 0
-	print("[菜单] 设置面板: ", "PASS" if set_ok else "FAIL", "  子节点=", settings_menu.get_child_count())
+	var vp := get_viewport().get_visible_rect().size
+	var set_ok: bool = settings_menu.visible and settings_menu.size.distance_to(vp) < 2.0
+	print("[菜单] 设置页铺满视口: ", "PASS" if set_ok else "FAIL",
+			"  尺寸=", settings_menu.size, " 视口=", vp)
+	var sc := settings_menu.get_child(1) as CenterContainer
+	var span := sc.get_child(0) as Control
+	var sctr := span.get_global_rect().get_center()
+	if vp.x < 960.0 or vp.y < 660.0:
+		print("[菜单] 设置面板居中: SKIP（headless 视口只有 ", vp, "，面板 ", span.custom_minimum_size, " 放不下）")
+	else:
+		print("[菜单] 设置面板居中: ", "PASS" if sctr.distance_to(vp * 0.5) < 4.0 else "FAIL",
+				"  中心=", sctr, " 期望=", vp * 0.5)
 	settings_menu.visible = false
+
+	var pc := pause_menu.get_child(1) as CenterContainer
+	var ppan := pc.get_child(0) as Control
+	var pctr := ppan.get_global_rect().get_center()
+	if vp.x < 500.0:
+		print("[菜单] 暂停面板居中: SKIP（视口过小）")
+	else:
+		print("[菜单] 暂停面板居中: ", "PASS" if pctr.distance_to(vp * 0.5) < 4.0 else "FAIL",
+				"  中心=", pctr, " 期望=", vp * 0.5)
+
+	# 暂停 → 设置 → 返回：应回到暂停菜单
+	pause_menu.visible = true
+	_open_settings()
+	await get_tree().process_frame
+	settings_menu.visible = false
+	settings_menu.closed.emit()
+	await get_tree().process_frame
+	print("[菜单] 设置→返回(暂停中): ", "PASS" if pause_menu.visible and get_tree().paused else "FAIL",
+			"  pause=", pause_menu.visible, " paused=", get_tree().paused)
 
 	_resume_game()
 	await get_tree().create_timer(0.2).timeout
@@ -958,6 +997,8 @@ func _open_pause() -> void:
 
 
 func _resume_game() -> void:
+	if settings_menu != null:
+		settings_menu.visible = false
 	pause_menu.close()
 
 
@@ -1114,6 +1155,7 @@ func _start_game() -> void:
 	_spawn_horse_beside()
 	if _flags.has("--menutest"):
 		_debug_menutest()
+
 
 	if _debug_soul and player != null:
 		_enter_soul()
