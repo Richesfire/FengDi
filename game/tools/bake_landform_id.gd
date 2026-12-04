@@ -1,10 +1,12 @@
 extends SceneTree
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 烘焙地貌编号贴图：调用游戏自己的 TG.landform_kind，保证地图配色与游戏一致。
 ## 用法：godot --headless --script res://tools/bake_landform_id.gd
 
 const W := 8192
 const H := 4096
-const OUT := "res://data/landform_id.bin"
+const OUT := GP.d("landform_id.bin")
 
 
 func _init() -> void:

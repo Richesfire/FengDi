@@ -1,9 +1,11 @@
 extends Node
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 地貌资源库：优先从 res://data/biomes/*.tres 读取（BiomeProfile），
 ## 读不到时用内置默认值，保证项目在任何时候都能跑。
 ## 三类资源堆：置换贴图 / 地表纹理 / 环境杂物，各自独立。
 
-const DIR := "res://data/biomes"
+static var DIR: String = GP.d("biomes")
 const PROFILE_SCRIPT := "res://scripts/world/biome_profile.gd"
 const LandformDb := preload("res://scripts/world/landform_db.gd")
 

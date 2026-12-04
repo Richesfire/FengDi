@@ -1,4 +1,6 @@
 extends Node3D
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 地形：极坐标 Clipmap + 最终地形（底图 + 山体特征 + 细节噪声）
 ## 所有高度都向 terrain_gen.gd 取，渲染/碰撞/植被/小地图是同一套数据。
 
@@ -289,7 +291,7 @@ func _load_hydro() -> void:
 	if _hydro_loaded:
 		return
 	_hydro_loaded = true
-	var f := FileAccess.open("res://data/raw/hydro.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("raw/hydro.json"), FileAccess.READ)
 	if f == null:
 		return
 	var js: Variant = JSON.parse_string(f.get_as_text())
@@ -551,7 +553,7 @@ func _make_atlas() -> ImageTexture:
 	if _atlas_tex != null:
 		return _atlas_tex
 	# 优先加载 CC0 真实贴图图集（data/textures/ground_atlas.png）
-	var real: Image = Image.load_from_file("res://data/textures/ground_atlas.png")
+	var real: Image = Image.load_from_file(GP.d("textures/ground_atlas.png"))
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
 		_atlas_tex = ImageTexture.create_from_image(real)
@@ -698,7 +700,7 @@ func _mat() -> ShaderMaterial:
 	m.shader = load("res://shaders/terrain.gdshader")
 	m.set_shader_parameter("ground_atlas", _make_atlas())
 	m.set_shader_parameter("kind_tex", _kind_table())
-	var nrm: Image = Image.load_from_file("res://data/textures/ground_normal.png")
+	var nrm: Image = Image.load_from_file(GP.d("textures/ground_normal.png"))
 	if nrm != null and not nrm.is_empty():
 		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
 	m.set_shader_parameter("tex_scale", 0.075)
@@ -877,16 +879,16 @@ func _grass_sheet_for_climate() -> String:
 	var m := TG.moist_at(center_lon, center_lat)
 	var lat := center_lat
 	if m < 0.45:
-		return "res://data/textures/grass_sheet_arid.png"
+		return GP.d("textures/grass_sheet_arid.png")
 	if lat < 32.0 and m > 0.55:
-		return "res://data/textures/grass_sheet_south.png"
-	return "res://data/textures/grass_sheet.png"
+		return GP.d("textures/grass_sheet_south.png")
+	return GP.d("textures/grass_sheet.png")
 
 
 func _make_grass_tex(path: String = "") -> ImageTexture:
 	if _grass_tex != null:
 		return _grass_tex
-	var real_path := path if path != "" else "res://data/textures/grass_sheet.png"
+	var real_path := path if path != "" else GP.d("textures/grass_sheet.png")
 	var real: Image = Image.load_from_file(real_path)
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
@@ -1471,7 +1473,7 @@ func _tree_mat() -> StandardMaterial3D:
 
 ## 树的反照率贴图：甘的共享图集优先，没有就退回程序生成的
 func _tree_albedo() -> Texture2D:
-	var path := "res://data/textures/bark_leaf_atlas.png"
+	var path := GP.d("textures/bark_leaf_atlas.png")
 	if FileAccess.file_exists(path):
 		var img: Image = Image.load_from_file(path)
 		if img != null and not img.is_empty():
@@ -1482,7 +1484,7 @@ func _tree_albedo() -> Texture2D:
 func _make_tree_tex() -> ImageTexture:
 	if _tree_tex != null:
 		return _tree_tex
-	var real: Image = Image.load_from_file("res://data/textures/tree_atlas.png")
+	var real: Image = Image.load_from_file(GP.d("textures/tree_atlas.png"))
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
 		_tree_tex = ImageTexture.create_from_image(real)

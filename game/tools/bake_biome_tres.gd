@@ -1,4 +1,6 @@
 extends SceneTree
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 一次性工具：把内置配置写成 .tres
 ##   godot --headless --path ias --script res://tools/bake_biome_tres.gd
 ##
@@ -14,7 +16,7 @@ extends SceneTree
 func _init() -> void:
 	var Lib = load("res://scripts/world/biome_library.gd")
 	var PS = load("res://scripts/world/biome_profile.gd")
-	DirAccess.make_dir_recursive_absolute("res://data/biomes")
+	DirAccess.make_dir_recursive_absolute(GP.d("biomes"))
 	var by_id := {}
 	for d in Lib.DEFAULTS:
 		by_id[d["id"]] = d
@@ -49,7 +51,7 @@ func _init() -> void:
 		p.shrub = float(d["shrub"])
 		p.rock = float(d["rock"])
 		p.tree = float(d["tree"])
-		var path := "res://data/biomes/%02d_%s.tres" % [k, pc]
+		var path := GP.d("biomes/%02d_%s.tres") % [k, pc]
 		keep[path.get_file()] = true
 		var err := ResourceSaver.save(p, path)
 		if err == OK:
@@ -57,7 +59,7 @@ func _init() -> void:
 		else:
 			print("[工具] 保存失败 ", path, " err=", err)
 	# 清掉不属于这套编号的老文件（重名批次留下的）
-	var d2 := DirAccess.open("res://data/biomes")
+	var d2 := DirAccess.open(GP.d("biomes"))
 	if d2 != null:
 		for f in d2.get_files():
 			if not f.ends_with(".tres") or keep.has(f):

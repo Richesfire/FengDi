@@ -1,5 +1,7 @@
 class_name City
 extends Node3D
+
+const GP := preload("res://scripts/core/game_paths.gd")
 ## 定居点 3D：按「文化配件包 + 等级尺度 + 随机种子」组合出城墙/城门/街巷/院落/宫署。
 ##
 ## 设计（用户 2026-11-29 定）：
@@ -109,7 +111,7 @@ static func _load_settlements() -> Array:
 	if _setts_loaded:
 		return _setts
 	_setts_loaded = true
-	var f := FileAccess.open("res://data/generated/settlements.json", FileAccess.READ)
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
 	if f == null:
 		return _setts
 	var js: Variant = JSON.parse_string(f.get_as_text())

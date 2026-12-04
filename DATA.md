@@ -147,43 +147,41 @@ mklink /J "game\data" "D:\已有数据\game\data"   :: 复用已有数据（本�
 
 ---
 
-## 导出 exe（2026-12-04 补）
+---
 
-**为什么导出的 exe 地图是白的**：导出预设是 `export_filter="all_resources"`，它只导出**导入资源**
-（`.png/.tres/.tscn/.gd`）。地图数据（`data/**/*.bin`、`*.json`）是运行时用 `FileAccess` 读的，
-不在 `include_filter` 里就**不会进 exe** → 编辑器里正常、导出后读不到。
+## 导出（小体积 exe，2026-12-04 定稿：游戏名「锋镝」）
 
-`game/export_presets.cfg` 现在包含：
+**方案：exe 不含数据，数据放 exe 同级目录。**
 
-```
-include_filter="data/raw/*.bin, data/raw/*.json, data/generated/*.bin,
-                data/generated/*.json, data/*.json, data/*.bin"
-```
+- `game/export_presets.cfg`：`exclude_filter="data/*"`（数据不进 pck）
+- 运行时 `scripts/core/game_paths.gd` 负责解析：
+  - 编辑器里 → `res://data/...`
+  - 导出后 → **exe 同级 `data/`**
+- 代码里不再写死 `res://data/...`，统一写 `GP.d("raw/dem2k.bin")`
 
-### 导出前自检
+### 发布步骤
+
+1. 编辑器 → 导出（预设已指向 `dist/锋镝/锋镝.exe`）
+2. `python tools\prepare_dist.py` —— 把 `game/data` 拷到 `dist/锋镝/data`
+3. 整个 `dist/锋镝/` 目录一起发（exe + data）
+
+### 自检
 
 ```bat
-python tools\check_export_data.py          :: 列出"脚本引用了但不会被打包"的文件
-python tools\check_export_data.py --strict :: 有缺失时退出码 1
+python tools\check_export_data.py          :: 引用是否齐全 / data 是否排除出包
+python tools\check_export_data.py --strict
 ```
 
-### 体积预期
+### 体积
 
-`binary_format/embed_pck=true`（单 exe，数据全塞进去），导出后约 **560 MB**：
-
-| 文件 | 大小 |
+| 部分 | 大小 |
 | --- | --- |
-| `dem2k.bin`（2.4 km 底图） | 256 MB |
-| `map_color.bin` | 96 MB |
-| `dem_map.bin` | 64 MB |
-| `map_contour.bin` | 57 MB |
-| `map_shade.bin` / `landform_id.bin` | 各 32 MB |
-| `dem_map_lo.bin` | 16 MB |
-| json / rivers | ~5 MB |
+| exe（含场景/脚本/模型/贴图） | 约 40~80 MB |
+| `data/`（地形/地图/配置） | 约 560 MB |
 
-想要小体积，需要改成「数据放 exe 同级目录、用 `OS.get_executable_path()` 读」的方案（未做）。
+> 想再小就得压数据本身（`dem2k.bin` 256 MB 是最大头，可改成按需分块/降精度）。
 
-### 导出模板
+### 图标
 
-本机 `%APPDATA%\Godot\export_templates` **尚未安装** → 编辑器里点"导出"会提示下载。
-在 Godot 编辑器：`编辑器 → 管理导出模板 → 下载并安装`（版本必须与 4.7.2 一致）。
+`game/assets/ui/icon.png`（原 `game/FengDi.png`），
+已写入 `project.godot` 的 `config/icon` 与导出预设的 `application/icon`。
