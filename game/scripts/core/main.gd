@@ -3234,10 +3234,12 @@ func _setup_world() -> void:
 	env.ambient_light_color = Color(0.70, 0.75, 0.82)
 	env.ambient_light_energy = 1.25
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.fog_enabled = true
+	env.fog_enabled = not _flags.has("--no-fog")
 	env.fog_light_color = Color(0.76, 0.80, 0.86)
 	env.fog_density = 0.000012
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if _flags.has("--no-fog"):
+		print("[诊断] 雾已关闭")
 	we.environment = env
 	add_child(we)
 
