@@ -932,6 +932,77 @@ func _open_settings() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## 连续快速旅行压力测试：每次落地都应站在地形上、地形网格存在
+func _debug_travel_torture() -> void:
+	await get_tree().create_timer(1.0).timeout
+	var pts := [Vector2(108.7, 34.33), Vector2(114.0, 36.2), Vector2(103.8, 36.0),
+			Vector2(121.5, 31.2), Vector2(116.4, 39.9), Vector2(110.0, 30.0)]
+	var fails := 0
+	for i in pts.size():
+		await _travel_ll(pts[i])
+		await get_tree().create_timer(0.3).timeout
+		var mesh_ok: bool = terrain.get("_mesh") != null
+		var ll: Vector2 = terrain.lonlat_of(player.global_position.x, player.global_position.z)
+		var gh: float = TG.height_ll(ll.x, ll.y, 0.0)
+		var dy: float = player.global_position.y - gh
+		var ok: bool = mesh_ok and absf(dy) < 6.0
+		if not ok:
+			fails += 1
+		print("[旅行压测] 第 %d 站 %.2f,%.2f  地形网格=%s  离地高差=%.1f m  → %s"
+				% [i + 1, pts[i].x, pts[i].y, str(mesh_ok), dy, "OK" if ok else "FAIL"])
+	# 再来一轮：旅行到具体城址（走"从地名前往"的分支，会触发贴海吸附 + 城内落点）
+	var city_pts: Array = []
+	var cf := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
+	if cf != null:
+		var cjs: Variant = JSON.parse_string(cf.get_as_text())
+		cf.close()
+		if typeof(cjs) == TYPE_DICTIONARY:
+			for c in cjs.get("settlements", []):
+				var k2 := String(c.get("kind", ""))
+				if (k2 == "都" or k2 == "城") and city_pts.size() < 6:
+					city_pts.append(Vector2(float(c["lon"]), float(c["lat"])))
+	for i in city_pts.size():
+		await _travel_ll(city_pts[i], true)
+		await get_tree().create_timer(0.3).timeout
+		var mesh_ok2: bool = terrain.get("_mesh") != null
+		var ll2: Vector2 = terrain.lonlat_of(player.global_position.x, player.global_position.z)
+		var gh2: float = TG.height_ll(ll2.x, ll2.y, 0.0)
+		var dy2: float = player.global_position.y - gh2
+		var ok2: bool = mesh_ok2 and absf(dy2) < 8.0
+		if not ok2:
+			fails += 1
+		print("[旅行压测·城] 第 %d 站 %.2f,%.2f  网格=%s  高差=%.1f m  平台数=%d  → %s"
+				% [i + 1, city_pts[i].x, city_pts[i].y, str(mesh_ok2), dy2,
+				CityScript.platforms.size(), "OK" if ok2 else "FAIL"])
+	# 第三轮：骑马旅行（人会被马钳住，曾经就是这里出虚空）
+	var horse: Node3D = get_node_or_null("Horse") as Node3D
+	if horse == null:
+		for n in get_children():
+			if String(n.name).begins_with("Horse"):
+				horse = n as Node3D
+				break
+	if horse != null and player.has_method("_mount"):
+		player.call("_mount", horse, 0)
+		await get_tree().create_timer(0.6).timeout
+		var mounts := [Vector2(112.9, 28.2), Vector2(117.2, 39.1), Vector2(104.1, 30.6)]
+		for i in mounts.size():
+			await _travel_ll(mounts[i])
+			await get_tree().create_timer(0.4).timeout
+			var mesh_ok3: bool = terrain.get("_mesh") != null
+			var ll3: Vector2 = terrain.lonlat_of(player.global_position.x, player.global_position.z)
+			var gh3: float = TG.height_ll(ll3.x, ll3.y, 0.0)
+			var dy3: float = player.global_position.y - gh3
+			var hoff: float = (horse.global_position - player.global_position).length()
+			var ok3: bool = mesh_ok3 and absf(dy3) < 8.0 and hoff < 5.0
+			if not ok3:
+				fails += 1
+			print("[旅行压测·骑乘] 第 %d 站 网格=%s 高差=%.1f m 人马距=%.1f m → %s"
+					% [i + 1, str(mesh_ok3), dy3, hoff, "OK" if ok3 else "FAIL"])
+
+	print("[旅行压测] 结果：%s（失败 %d / %d）" % ["全部通过" if fails == 0 else "有失败项", fails, pts.size() + city_pts.size()])
+	get_tree().quit()
+
+
 ## 菜单自检：ESC 打开暂停 → 设置面板能建起来 → 继续游戏恢复
 func _debug_menutest() -> void:
 	get_window().size = Vector2i(1600, 900)
@@ -1194,6 +1265,9 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _flags.has("--traveltorture"):
+		_debug_travel_torture()
+
 	if _flags.has("--menutest"):
 		_debug_menutest()
 
@@ -1537,13 +1611,20 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	terrain.center_lon = dest.x
 	terrain.center_lat = dest.y
 	await terrain.build(_on_build_progress)
+
+	# 先落地（骑乘时连马一起搬），再做植被 —— 否则植被一旦出错，玩家会被留在旧世界
+	_exit_soul()
+	var tsp := _spawn_position()
+	var mount: Node3D = player.get("mount_horse")
+	if bool(player.get("riding")) and mount != null:
+		mount.global_position = Vector3(tsp.x + 1.5, tsp.y + 0.1, tsp.z + 1.5)
+	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
+	_traveling = false
+
 	_boot_text("正在布置植被……")
 	_boot_set(0.9)
 	await get_tree().process_frame
 	await terrain._build_vegetation(_on_build_progress)
-	_exit_soul()
-	var tsp := _spawn_position()
-	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
 	var _t0 := Time.get_ticks_usec()
 	_update_hud()
 	_t_hud = Time.get_ticks_usec() - _t0
@@ -1553,7 +1634,6 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 
 	# 跨区域旅行：旧区域的敌兵不保留
 	_mini_pos = Vector2(1e9, 1e9)
-	_traveling = false
 
 	_hide_boot()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -3728,11 +3808,15 @@ func _do_recenter(px: float, pz: float) -> void:
 func _rescue() -> void:
 	if player == null or terrain == null:
 		return
+	var off := Vector2(player.global_position.x, player.global_position.z).length()
 	var gh: float = terrain.height_xyz(player.global_position.x, player.global_position.z)
-	if player.global_position.y < gh - 40.0:
+	if player.global_position.y < gh - 40.0 or off > terrain.R_MAX * 0.92:
 		var rsp2 := _spawn_position()
+		var mount: Node3D = player.get("mount_horse")
+		if bool(player.get("riding")) and mount != null:
+			mount.global_position = Vector3(rsp2.x + 1.5, rsp2.y + 0.1, rsp2.z + 1.5)
 		player.global_position = Vector3(rsp2.x, rsp2.y, rsp2.z)
-		print("[救回] 玩家回到地面")
+		print("[救回] 玩家回到地面（偏移 %.0f m）" % off)
 
 
 # =====================================================================

@@ -140,6 +140,7 @@ static func _load_settlements() -> Array:
 
 
 func rebuild(clon: float, clat: float) -> void:
+	platforms.clear()          # 换区域重建时清掉旧城台登记（否则会跨区域累加）
 	for c in get_children():
 		c.queue_free()
 	_mats.clear()
@@ -353,8 +354,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		var fd := 70.0 + _rng.randf() * 90.0
 		var fh := TG.height_ll(lon + (fx - x) / (111320.0 * cos(deg_to_rad(lat))), lat - (fz - z) / 110540.0, 0.0)
 		_add_box(Vector3(fx, fh + 0.05, fz), Vector3(fw, 0.12, fd), field, false)
-	# 南门外的路
-	_add_box(Vector3(x, h + 0.1, z + half * 1.35), Vector3(18.0, 0.1, half * 0.9), road_mat, false)
+	# 南门外的路不再建几何：由 terrain.gdshader 的 gate 引道画在纹理上
 
 
 ## 外向方向 → 绕 Y 的朝向角（+Z 为 0）
