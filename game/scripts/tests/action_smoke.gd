@@ -107,7 +107,11 @@ func _smoke() -> void:
 		_key(KEY_F, false)
 		await get_tree().create_timer(3.0).timeout
 		var riding2: bool = bool(player.get("riding"))
-		print("[冒烟] ⑤ 下马: ", ("PASS" if not riding2 else "FAIL"), "  riding=", riding2)
+		var horse_pos: Vector3 = horse.global_position if horse != null else Vector3.ZERO
+		var dismount_gap: float = player.global_position.distance_to(horse_pos) if horse != null else 0.0
+		var dismount_ok: bool = (not riding2) and dismount_gap < 8.0 and player.global_position.y > -50.0
+		print("[冒烟] ⑤ 下马: ", ("PASS" if dismount_ok else "FAIL"),
+			"  riding=", riding2, " 离马=", snappedf(dismount_gap, 0.1), " m  y=", snappedf(player.global_position.y, 0.1))
 	else:
 		print("[冒烟] ③ 上马: FAIL（场景没有 Horse）")
 

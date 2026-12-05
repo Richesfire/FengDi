@@ -3812,6 +3812,16 @@ func _rescue() -> void:
 	var off := Vector2(player.global_position.x, player.global_position.z).length()
 	var gh: float = terrain.height_xyz(player.global_position.x, player.global_position.z)
 	if player.global_position.y < gh - 40.0 or off > terrain.R_MAX * 0.92:
+		if off <= terrain.R_MAX * 0.92:
+			# 只是陷进地里/掉到低处：就地抬到地面，别再传回出生城
+			var p2 := player.global_position
+			p2.y = gh + 0.6
+			player.global_position = p2
+			var mount0: Node3D = player.get("mount_horse")
+			if bool(player.get("riding")) and mount0 != null:
+				mount0.global_position = p2
+			print("[救回] 抬到地面（偏移 %.0f m，高差 %.0f m）" % [off, gh - player.global_position.y])
+			return
 		var rsp2 := _spawn_position()
 		var mount: Node3D = player.get("mount_horse")
 		if bool(player.get("riding")) and mount != null:
