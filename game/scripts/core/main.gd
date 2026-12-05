@@ -49,6 +49,7 @@ var _soul := false
 var look_locked := false
 var _soul_pos := Vector3.ZERO
 var _soul_pitch := 0.0
+var _soul_yaw := 0.0
 const SOUL_SPEED := 150.0
 
 var ui_layer: CanvasLayer
@@ -115,6 +116,7 @@ var boot_layer: CanvasLayer
 var boot_label: Label
 var boot_bar: Control
 var settings_menu: Control
+var wait_menu: Control
 var pause_menu: Control
 var _boot_progress := 0.0
 var _boot_spin := 0.0
@@ -292,8 +294,14 @@ func _enter_soul() -> void:
 	_soul = true
 	if _cam != null:
 		_cam.top_level = true
+		_cam.current = true
 		_soul_pos = _cam.global_position
+		_soul_pitch = 0.0
+		_soul_yaw = float(player.get("cam_yaw")) if player.get("cam_yaw") != null else player.rotation.y
+	# 玩家整套处理都停掉：否则 IAS 的相机跟随会在 _process 里覆盖灵魂相机
 	player.set_physics_process(false)
+	player.set_process(false)
+	player.set_process_input(false)
 	print("[世界] 灵魂观察")
 
 
@@ -303,7 +311,10 @@ func _exit_soul() -> void:
 	_soul = false
 	if _cam != null:
 		_cam.top_level = false
+	player.set_process(true)
+	player.set_process_input(true)
 	player.set_physics_process(true)
+	_soul_pitch = 0.0
 	print("[世界] 回到身体")
 
 
@@ -317,7 +328,7 @@ func _soul_fly(delta: float) -> void:
 	if Input.is_action_pressed("soul_down"):
 		dir.y -= 1.0
 	var sp := SOUL_SPEED * (4.0 if Input.is_action_pressed("sprint") else 1.0)
-	var yaw_s := player.rotation.y if player != null else 0.0
+	var yaw_s: float = _soul_yaw
 	var b := Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ)
 	_soul_pos += b * dir.normalized() * sp * delta
 	_cam.global_transform = Transform3D(
@@ -915,10 +926,55 @@ func _build_menus() -> void:
 	pause_menu = load("res://scripts/core/pause_menu.gd").new()
 	pause_menu.name = "PauseMenu"
 	ui_layer.add_child(pause_menu)
+	wait_menu = load("res://scripts/core/wait_menu.gd").new()
+	wait_menu.name = "WaitMenu"
+	ui_layer.add_child(wait_menu)
+	wait_menu.wait_requested.connect(_do_wait)
+	wait_menu.closed.connect(func() -> void:
+		if player != null:
+			player.set_process_input(true)
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+
 	pause_menu.resume_requested.connect(_resume_game)
 	pause_menu.settings_requested.connect(_open_settings)
 	pause_menu.menu_requested.connect(_back_to_menu)
 	pause_menu.quit_requested.connect(func() -> void: get_tree().quit())
+
+
+## 附近有没有活着的敌兵（等不到天亮那种）
+func _enemies_near() -> bool:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not is_instance_valid(e):
+			continue
+		if e.has_method("is_dead") and bool(e.call("is_dead")):
+			continue
+		if e.global_position.distance_to(player.global_position) < 30.0:
+			return true
+	return false
+
+
+func _open_wait() -> void:
+	if player == null or _soul or map_open or sheet_open:
+		return
+	if wait_menu.visible:
+		return
+	if _enemies_near():
+		toast("附近有敌人，无法等待")
+		return
+	player.set_process_input(false)
+	wait_menu.open("当前：%s　·　选一个时长" % _clock_text())
+
+
+func _do_wait(hours: int) -> void:
+	if player != null:
+		player.set_process_input(true)
+	clock_min += float(hours) * 60.0
+	_update_sun()
+	_update_hud()
+	if hud_minimap != null:
+		hud_minimap.queue_redraw()
+	toast("等待 %d 小时" % hours)
+	print("[等待] +%d 小时 → %s" % [hours, _clock_text()])
 
 
 func _open_settings() -> void:
@@ -930,6 +986,49 @@ func _open_settings() -> void:
 	settings_menu.setup(player if state == St.GAME else null)
 	settings_menu.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## 等待功能自检：T 打开 → 选 6 小时 → 时间应 +360 分钟
+func _debug_wait_test() -> void:
+	await get_tree().create_timer(1.0).timeout
+	var key := InputEventKey.new()
+	key.keycode = KEY_T
+	key.pressed = true
+	Input.parse_input_event(key)
+	await get_tree().create_timer(0.2).timeout
+	var opened: bool = wait_menu.visible
+	var t0: float = clock_min
+	_do_wait(6)
+	await get_tree().create_timer(0.1).timeout
+	var adv: float = clock_min - t0
+	print("[等待] 面板=%s  +%.0f 分钟（应 360）→ %s"
+			% [str(opened), adv, "PASS" if opened and absf(adv - 360.0) < 1.0 else "FAIL"])
+	get_tree().quit()
+
+
+## 灵魂模式自检：进入 → 前进/转视角 → 相机应移动、玩家不动 → 退出恢复
+func _debug_soul_test() -> void:
+	await get_tree().create_timer(1.0).timeout
+	var p0: Vector3 = player.global_position
+	_enter_soul()
+	await get_tree().create_timer(0.1).timeout
+	var c0: Vector3 = _cam.global_position
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(120, 0)
+	Input.parse_input_event(mm)
+	Input.action_press("move_forward")
+	await get_tree().create_timer(0.8).timeout
+	Input.action_release("move_forward")
+	var c1: Vector3 = _cam.global_position
+	var moved_cam: float = c0.distance_to(c1)
+	var moved_player: float = p0.distance_to(player.global_position)
+	print("[灵魂] 相机位移 %.1f m，玩家位移 %.2f m → %s"
+			% [moved_cam, moved_player, "PASS" if moved_cam > 3.0 and moved_player < 0.5 else "FAIL"])
+	_exit_soul()
+	await get_tree().create_timer(0.2).timeout
+	var ok_exit: bool = not _soul and not _cam.top_level and player.is_physics_processing()
+	print("[灵魂] 退出恢复 → ", "PASS" if ok_exit else "FAIL")
+	get_tree().quit()
 
 
 ## 连续快速旅行压力测试：每次落地都应站在地形上、地形网格存在
@@ -1265,6 +1364,10 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _flags.has("--waittest"):
+		_debug_wait_test()
+	if _flags.has("--soultest"):
+		_debug_soul_test()
 	if _flags.has("--traveltorture"):
 		_debug_travel_torture()
 
@@ -1298,6 +1401,16 @@ func _start_game() -> void:
 
 # ---------------- 输入 ----------------
 func _input(e: InputEvent) -> void:
+	# T：原地等待（上古卷轴式）
+	if state == St.GAME and e is InputEventKey:
+		var tk := e as InputEventKey
+		if tk.pressed and not tk.echo and tk.keycode == KEY_T \
+				and not pause_menu.visible and not settings_menu.visible \
+				and not wait_menu.visible and not sheet_open and not map_open and not _soul:
+			_open_wait()
+			get_viewport().set_input_as_handled()
+			return
+
 	# ESC：游戏内打开暂停菜单（暂停后由 pause_menu 自己处理 ESC 恢复）
 	if state == St.GAME and e is InputEventKey:
 		var pk := e as InputEventKey
@@ -1310,6 +1423,12 @@ func _input(e: InputEvent) -> void:
 
 	if state != St.GAME:
 		return
+
+	if _soul and e is InputEventMouseMotion:
+		_soul_yaw -= e.relative.x * 0.002
+		_soul_pitch = clampf(_soul_pitch - e.relative.y * 0.002, -1.4, 1.4)
+		return
+
 	# 左键：鼠标可见且没有界面/地图/灵魂观察时，收回捕获（否则转不了视角）
 	if e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
 			and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT \
@@ -3896,6 +4015,9 @@ func _process(delta: float) -> void:
 	if boot_bar != null:
 		_boot_spin += delta * 3.4
 		boot_bar.queue_redraw()
+	if _soul:
+		_soul_fly(delta)
+		return
 	_poll_map_thread()
 	_detail_tick(delta)
 	_pan_probe(delta)
