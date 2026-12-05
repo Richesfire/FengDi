@@ -323,11 +323,12 @@ func _soul_fly(delta: float) -> void:
 		return
 	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := Vector3(iv.x, 0.0, iv.y)
-	if Input.is_action_pressed("soul_up"):
+	if Input.is_key_pressed(KEY_SPACE):
 		dir.y += 1.0
-	if Input.is_action_pressed("soul_down"):
+	if Input.is_key_pressed(KEY_Z):
 		dir.y -= 1.0
-	var sp := SOUL_SPEED * (4.0 if Input.is_action_pressed("sprint") else 1.0)
+	var fast := Input.is_key_pressed(KEY_SHIFT)
+	var sp := SOUL_SPEED * (4.0 if fast else 1.0)
 	var yaw_s: float = _soul_yaw
 	var b := Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ)
 	_soul_pos += b * dir.normalized() * sp * delta
@@ -1484,8 +1485,10 @@ func _input(e: InputEvent) -> void:
 					_open_sheet("bag")
 			tab_cross.queue_redraw()
 		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
-			# 灵魂观察模式改到退格键（以前挂在 TAB 轮盘的上箭头）
-			if player != null and not _soul:
+			# 退格：进/出灵魂观察
+			if _soul:
+				_exit_soul()
+			elif player != null:
 				_enter_soul()
 		elif k.keycode == KEY_ESCAPE and k.pressed:
 			# 鼠标捕获的开关由 IAS 的 player.gd 负责（它自己处理 ESC）；
