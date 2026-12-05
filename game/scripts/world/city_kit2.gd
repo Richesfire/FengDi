@@ -467,24 +467,36 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var pal_d := 520.0
 
 	# —— 宫城 ——
-	_wall_rect(x, pal_z, pal_w, pal_d, "cn_wall_a", 16.0,
-			[[0, 0.0, 13.0], [1, 0.0, 5.0], [2, 0.0, 5.0], [3, 0.0, 5.0]])
+	_wall_rect(x, pal_z, pal_w, pal_d, "cn_palace_wall", 16.0,
+			[[0, 0.0, 13.0], [1, 0.0, 5.0], [2, 0.0, 5.0], [3, 0.0, 5.0]], "cn_palace_corner")
 	var gy: float = _ground_y(x, pal_z + pal_d * 0.5)
 	_place("cn_gate", Vector3(x, gy, pal_z + pal_d * 0.5), 0.0)
-	# 宫城其余三面开门（东/西/北），不是只有南门
 	_place("cn_yard_gate", Vector3(x, _ground_y(x, pal_z - pal_d * 0.5), pal_z - pal_d * 0.5), PI)
 	_place("cn_yard_gate", Vector3(x - pal_w * 0.5, _ground_y(x - pal_w * 0.5, pal_z), pal_z), -PI * 0.5)
 	_place("cn_yard_gate", Vector3(x + pal_w * 0.5, _ground_y(x + pal_w * 0.5, pal_z), pal_z), PI * 0.5)
-	# 正殿（放大）+ 后寝 + 官署 + 阙
-	var hz: float = pal_z - pal_d * 0.05
-	_lp_scaled(x, hz, 0.0, "cn_hall", 3.0, 0.0, 0.0)
-	_lp_scaled(x - 70.0, hz - 90.0, 0.0, "cn_hall", 2.0, 0.0, 0.0)
-	_lp_scaled(x + 70.0, hz - 90.0, 0.0, "cn_hall", 2.0, 0.0, 0.0)
-	_lp_scaled(x, pal_z - pal_d * 0.32, 0.0, "cn_hall", 2.5, 0.0, 0.0)
-	_place("cn_yamen", Vector3(x - 150.0, _ground_y(x - 150.0, hz), hz), 0.0)
-	_place("cn_yamen", Vector3(x + 150.0, _ground_y(x + 150.0, hz), hz), 0.0)
+	# 阙楼：宫门两侧
 	for sx: float in [-1.0, 1.0]:
-		_lp_scaled(x + sx * 80.0, pal_z + pal_d * 0.46, 0.0, "cn_paifang", 2.0, 0.0, 0.0)
+		var qx: float = x + sx * 26.0
+		_place("cn_que", Vector3(qx, _ground_y(qx, pal_z + pal_d * 0.5 + 6.0), pal_z + pal_d * 0.5 + 6.0), 0.0)
+	# 正殿（专用件）
+	var hz: float = pal_z - pal_d * 0.02
+	_place("cn_palace_hall", Vector3(x, _ground_y(x, hz), hz), 0.0)
+	# 后寝：小一号（缩放 0.75）
+	_lp_scaled(x, pal_z - pal_d * 0.30, 0.0, "cn_palace_hall", 0.75, 0.0, 0.0)
+	# 廊庑：正殿前东西两列
+	for sx: float in [-1.0, 1.0]:
+		for k in 7:
+			var czz: float = pal_z + pal_d * 0.10 + 6.0 * float(k)
+			var cxx: float = x + sx * (pal_w * 0.5 - 40.0)
+			_place("cn_corridor", Vector3(cxx, _ground_y(cxx, czz), czz), PI * 0.5)
+	# 官署
+	_place("cn_yamen", Vector3(x - 190.0, _ground_y(x - 190.0, hz), hz), 0.0)
+	_place("cn_yamen", Vector3(x + 190.0, _ground_y(x + 190.0, hz), hz), 0.0)
+	# 登城马道：城门内侧（南门）
+	for sx: float in [-1.0, 1.0]:
+		var rx: float = x + sx * (road_w * 0.5 + 18.0)
+		var rz: float = z + half - 30.0
+		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), -sx * PI * 0.5)
 
 	# —— 御道：宫门到南门，两侧列灯柱/阙 ——
 	var gate_z: float = pal_z + pal_d * 0.5
@@ -496,6 +508,12 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var px: float = x + sx3 * (road_w * 0.5 + 7.0)
 			_place("cn_shop", Vector3(px, _ground_y(px, kz), kz), -sx3 * PI * 0.5)
 		kz += 16.0
+	# 武库/仓
+	for sx: float in [-1.0, 1.0]:
+		var ax2: float = x + sx * half * 0.30
+		var az2: float = z - half * 0.55
+		_place("cn_armory", Vector3(ax2, _ground_y(ax2, az2), az2), 0.0)
+
 	# 阙：沿御道每 120 m 一对（放在店铺外侧）
 	var qz: float = gate_z
 	while qz < south_z:
@@ -511,7 +529,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var cx: float = x + sx * mx
 		_wall_rect(cx, mz, 300.0, 300.0, "cn_yard_wall", 6.0)
 		var g0: float = _ground_y(cx, mz)
-		_place("cn_yard_gate", Vector3(cx, g0, mz + 150.0), 0.0)
+		_place("cn_market_tower", Vector3(cx, g0, mz + 150.0), 0.0)
 		for i in 3:
 			for j in 3:
 				var px: float = cx - 90.0 + 90.0 * float(i)
@@ -569,8 +587,8 @@ func _market_tint(cx: float, cz: float, half_size: float) -> void:
 func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> void:
 	_wards.append([cx, cz, size])
 	# 坊墙（土墙）+ 四面门
-	_wall_rect(cx, cz, size, size, "cn_yard_wall", 6.0,
-			[[0, 0.0, 3.0], [1, 0.0, 3.0], [2, 0.0, 3.0], [3, 0.0, 3.0]])
+	_wall_rect(cx, cz, size, size, "cn_ward_wall", 6.0,
+			[[0, 0.0, 3.0], [1, 0.0, 3.0], [2, 0.0, 3.0], [3, 0.0, 3.0]], "cn_ward_corner")
 	var gy: float = _ground_y(cx, cz)
 	_place("cn_ward_gate", Vector3(cx, _ground_y(cx, cz + size * 0.5), cz + size * 0.5), 0.0)
 	_place("cn_ward_gate", Vector3(cx, _ground_y(cx, cz - size * 0.5), cz - size * 0.5), PI)
@@ -598,7 +616,7 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 
 ## 墙圈；openings = [[侧(0=南1=北2=西3=东), 沿墙中心偏移, 半宽], ...] 用于开门洞
 func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float,
-		openings: Array = []) -> void:
+		openings: Array = [], corner_nm: String = "cn_yard_corner") -> void:
 	var hw := w * 0.5
 	var hd := d * 0.5
 	var nx: int = maxi(1, int(round(w / seg)))
@@ -625,7 +643,7 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 				cyaw2 = -PI * 0.5
 			elif sx2 < 0.0 and sz2 > 0.0:
 				cyaw2 = PI * 0.5
-			_place("cn_yard_corner", Vector3(cx + sx2 * hw, _ground_y(cx + sx2 * hw, cz + sz2 * hd), cz + sz2 * hd), cyaw2)
+			_place(corner_nm, Vector3(cx + sx2 * hw, _ground_y(cx + sx2 * hw, cz + sz2 * hd), cz + sz2 * hd), cyaw2)
 
 
 func _in_opening(openings: Array, side: int, along: float) -> bool:
@@ -667,8 +685,8 @@ func _compound(cx: float, cz: float, w: float, d: float, yaw: float, with_gate: 
 
 
 func _yamen(cx: float, cz: float, h: float) -> void:
-	_compound(cx, cz, 32.0, 22.0, 0.0, true, 2)
-	_place("cn_yamen_s", Vector3(cx, h, cz + 2.0), 0.0)
+	_compound(cx, cz, 40.0, 30.0, 0.0, true, 3)
+	_place("cn_office_hall", Vector3(cx, h, cz - 2.0), 0.0)
 
 
 func _market_plaza(cx: float, cz: float, h: float, w: float, d: float, _rng: RandomNumberGenerator) -> void:
@@ -867,6 +885,7 @@ func _fields_quad(cx: float, cz: float, w: float, d: float, clon: float, clat: f
 
 func _well(cx: float, cz: float, h: float) -> void:
 	_place("cn_well", Vector3(cx, h, cz), 0.0)
+	_place("cn_well_pavilion", Vector3(cx, h, cz), 0.0)
 
 
 func _lantern(cx: float, cz: float, h: float) -> void:
