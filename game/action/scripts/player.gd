@@ -480,8 +480,23 @@ func _dismount_last_ground_pos() -> Vector3:
 			count += 1
 		if count > 0:
 			var feet: Vector3 = sum / float(count)
-			return Vector3(feet.x, 0.0, feet.z)
-	return Vector3(global_position.x, 0.0, global_position.z)
+			return Vector3(feet.x, feet.y, feet.z)
+	return Vector3(global_position.x, global_position.y, global_position.z)
+
+
+## 从给定高度向下打射线找地面；打不到就返回基准高度
+func _ground_y_at(x: float, z: float, fallback_y: float) -> float:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return fallback_y
+	var from := Vector3(x, fallback_y + 30.0, z)
+	var to := Vector3(x, fallback_y - 400.0, z)
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.exclude = [get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return fallback_y
+	return float(hit["position"].y) + 0.05
 
 func _dismount():
 	if mount_horse == null:
@@ -503,8 +518,12 @@ func _dismount():
 	mount_horse.set("has_rider", false)
 	mount_horse.set("rider", null)
 	mount_horse.set("steer_locked", false)
-	# 停在本次下马动画最后一帧的脚部位置，而不是固定横向偏移
-	global_position = _dismount_last_ground_pos()
+	# 停在本次下马动画最后一帧的脚部位置；y 用向下射线求地面（以前写死 0 → 高山上会掉到海平面，
+	# 再被 _rescue 拽回出生城，表现就是"下马闪现回上马地点"）
+	var land := _dismount_last_ground_pos()
+	var base_y: float = mount_horse.global_position.y if mount_horse != null else land.y
+	land.y = _ground_y_at(land.x, land.z, base_y)
+	global_position = land
 	var dismount_yaw: float = global_rotation.y
 	global_rotation = Vector3(0.0, dismount_yaw, 0.0)
 	velocity = Vector3.ZERO
