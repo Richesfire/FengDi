@@ -202,6 +202,7 @@ func _moat_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3)
 
 
 func _build_one(s: Dictionary, clon: float, clat: float) -> void:
+	var sample_city: bool = String(s.get("name", "")) == "咸阳"   # 样板块：先只做咸阳
 	var lon := float(s["lon"])
 	var lat := float(s["lat"])
 	var x := (lon - clon) * 111320.0 * cos(deg_to_rad(clat))
@@ -337,6 +338,12 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 
 	# —— 护城河水面（地形下挖在 terrain_gen.moat_carve 里做）——
 	_build_moat_water(x, z, half, h)
+
+	if sample_city:
+		var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
+		add_child(kit2)
+		kit2.build(s, x, z, half, h)
+		return
 
 	# —— 街道：不建几何，由地形着色器按世界坐标画（见 terrain.gdshader 的 road_*）——
 	var road_w := 20.0 if str(s["kind"]) == "都" else 14.0

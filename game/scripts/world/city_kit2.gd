@@ -1,0 +1,265 @@
+extends Node3D
+## 城池内部组装（第 2 代 · 样板块）
+##
+## 只负责“城内摆什么”：院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱。
+## 城墙、城门、护城河、道路纹理仍归 city.gd / terrain 管。
+##
+## 尺寸全部按甘 2026-12-05 的「主体尺寸表」：
+##   yard_wall 6.00×0.40×2.60(顶2.74) | yard_gate 4.00×0.40×3.60 | hall 12×8, 台明 0.3, 檐4.0/脊6.2
+##   paifang 6.00×0.50×6.50 | temple 12×9(Z10.8) | workshop 8×6 | barracks 24×8 | fence 4.00×1.40 | lantern 0.6×3.70
+##
+## 拼接规则：院墙沿 X 每段正好 6.00；院落正面 = 院门 4.00 + 3 段院墙 = 22.00；
+## 侧面 = 3 段 = 18.00；背面 = 3 段 + 栅栏 4.00 = 22.00。院落整体 22 × 18。
+
+const CITY_DIR := "res://assets/city/"
+
+const WALL_LEN := 6.0
+const GATE_W := 4.0
+const YARD_W := 22.0
+const YARD_D := 18.0
+
+var _mesh_cache: Dictionary = {}
+var _body: StaticBody3D
+
+
+func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
+	_body = StaticBody3D.new()
+	add_child(_body)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(city.get("id", str(city.get("name", ""))))) + 9173
+	var is_du := String(city.get("kind", "城")) == "都"
+	var road_w := 20.0 if is_du else 14.0
+
+	# 主街 / 环路占位（与地形着色器一致）
+	var cross_margin := road_w * 0.5 + YARD_W * 0.5 + 2.0
+	var ring_r := half * 0.80
+	var ring_margin := 7.0 + YARD_D * 0.5 + 2.0
+
+	# 宫城（北半中央，240×240）
+	var palace_c := z - half * 0.42
+	_palace(x, palace_c, h)
+
+	# 十字主街两侧的街区（先精建 8 个）
+	var span := half * 0.88
+	var pitch := 40.0
+	var per := int(span * 2.0 / pitch)
+	var center_i := int(per / 2)
+	var cand: Array = []
+	for ix in per:
+		for iz in per:
+			var bx: float = x - span + pitch * (float(ix) + 0.5)
+			var bz: float = z - span + pitch * (float(iz) + 0.5)
+			var dx: float = absf(bx - x)
+			var dz: float = absf(bz - z)
+			# 十字主街 + 环路 + 宫城 全部避开
+			if dx < cross_margin and dz > YARD_D:
+				continue
+			if dz < cross_margin and dx > YARD_W:
+				continue
+			if absf(Vector2(dx, dz).length() - ring_r) < ring_margin:
+				continue
+			if absf(bx - x) < 150.0 and absf(bz - palace_c) < 150.0:
+				continue
+			cand.append({"x": bx, "z": bz, "d": dx + dz, "i": ix, "k": iz})
+	cand.sort_custom(func(a, b): return a["d"] < b["d"])
+	var built := 0
+	for c in cand:
+		if built >= 8:
+			break
+		_courtyard(c["x"], c["z"], h, 0.0, rng, is_du)
+		built += 1
+	print("[城池] 院落 %d 个（咸阳样板）" % built)
+
+	# 市集：主街旁 3 处（用市场 + 粮仓 + 作坊）
+	_market(x + road_w * 0.5 + 22.0, z, h, 0.0)
+	_market(x - road_w * 0.5 - 22.0, z, h, 0.0)
+	_market(x, z + road_w * 0.5 + 40.0, h, PI * 0.5)
+
+	# 军营 + 校场（东南角）
+	var bx := x + half * 0.45
+	var bz := z + half * 0.42
+	_barracks(bx, bz, h, rng)
+
+	# 祠堂 2 座
+	_temple(x - half * 0.42, z + half * 0.30, h, 0.0)
+	_temple(x + half * 0.40, z - half * 0.36, h, PI)
+
+	# 牌坊 2 座：主街南北口
+	_paifang(x, z + half * 0.62, h, 0.0)
+	_paifang(x, z - half * 0.62, h, 0.0)
+
+	# 水井：沿主街 8 处
+	for k in 8:
+		var side := 1.0 if k % 2 == 0 else -1.0
+		var wx := x + side * (road_w * 0.5 + 6.0)
+		var wz := z - half * 0.55 + half * 1.1 * float(k / 2) / 3.0
+		_well(wx, wz, h)
+
+	# 灯柱：主街两侧每 40 m 一根
+	var n_lan := int(half * 1.6 / 40.0)
+	for k in n_lan:
+		var lz := z - half * 0.8 + 40.0 * float(k)
+		_lantern(x + road_w * 0.5 + 3.0, lz, h)
+		_lantern(x - road_w * 0.5 - 3.0, lz, h)
+
+
+# ---------------------------------------------------------------- 单元
+func _courtyard(cx: float, cz: float, h: float, yaw: float, rng: RandomNumberGenerator, is_du: bool) -> void:
+	# 22 × 18，正面朝 +Z（街），背面用 3 段墙 + 栅栏
+	var hw := YARD_W * 0.5
+	var hd := YARD_D * 0.5
+	# 正面（+Z）：门 4 + 左右各 9
+	_gate(cx, cz + hd, h, yaw)
+	for sx: float in [-1.0, 1.0]:
+		for k in 3:
+			var off: float = GATE_W * 0.5 + WALL_LEN * (float(k) + 0.5)
+			_wall(cx + sx * off, cz + hd, h, 0.0)
+	# 背面（-Z）：3 段 + 栅栏 4
+	for k in 3:
+		_wall(cx + (float(k) - 1.0) * WALL_LEN, cz - hd, h, 0.0)
+	_fence(cx + 1.5 * WALL_LEN, cz - hd, h, 0.0)
+	# 两侧（±X）
+	for sx: float in [-1.0, 1.0]:
+		for k in 3:
+			_wall(cx + sx * hw, cz + (float(k) - 1.0) * WALL_LEN, h, PI * 0.5)
+	# 正堂：靠后，台明 12×8 居中
+	var hall_z := cz - hd + 4.0 + 4.0
+	if rng.randf() < 0.18 and not is_du:
+		_house(cx, hall_z, h, 0.0, rng)
+	else:
+		_hall(cx, hall_z, h, 0.0)
+
+
+func _hall(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_hall", Vector3(cx, h, cz), yaw)
+	_collider(Vector3(cx, h + 2.2, cz), Vector3(12.0, 4.4, 8.0), yaw)
+
+
+func _house(cx: float, cz: float, h: float, yaw: float, rng: RandomNumberGenerator) -> void:
+	var names := ["cn_house_a", "cn_house_b", "cn_house_c"]
+	var nm: String = names[rng.randi_range(0, 2)]
+	_place(nm, Vector3(cx, h, cz), yaw)
+	_collider(Vector3(cx, h + 2.0, cz), Vector3(8.0, 4.0, 7.0), yaw)
+
+
+func _wall(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_yard_wall", Vector3(cx, h, cz), yaw)
+
+
+func _gate(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_yard_gate", Vector3(cx, h, cz), yaw)
+	# 门洞两侧各留 0.8 m 走人：只给门框加碰撞
+	_collider(Vector3(cx - 1.9, h + 1.8, cz), Vector3(0.4, 3.6, 0.5), yaw)
+	_collider(Vector3(cx + 1.9, h + 1.8, cz), Vector3(0.4, 3.6, 0.5), yaw)
+
+
+func _fence(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_fence", Vector3(cx, h, cz), yaw)
+
+
+func _well(cx: float, cz: float, h: float) -> void:
+	_place("cn_well", Vector3(cx, h, cz), 0.0)
+
+
+func _lantern(cx: float, cz: float, h: float) -> void:
+	_place("cn_lantern", Vector3(cx, h, cz), 0.0)
+
+
+func _paifang(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_paifang", Vector3(cx, h, cz), yaw)
+	_collider(Vector3(cx - 2.9, h + 3.0, cz), Vector3(0.6, 6.0, 0.6), yaw)
+	_collider(Vector3(cx + 2.9, h + 3.0, cz), Vector3(0.6, 6.0, 0.6), yaw)
+
+
+func _temple(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_temple", Vector3(cx, h, cz), yaw)
+	_collider(Vector3(cx, h + 2.6, cz), Vector3(12.0, 5.2, 9.0), yaw)
+
+
+func _market(cx: float, cz: float, h: float, yaw: float) -> void:
+	_place("cn_market", Vector3(cx, h, cz), yaw)
+	_place("cn_granary", Vector3(cx + 10.0, h, cz + 8.0), yaw)
+	_place("cn_workshop", Vector3(cx - 9.0, h, cz + 7.0), 0.0)
+	_collider(Vector3(cx, h + 1.8, cz), Vector3(12.0, 3.6, 9.0), yaw)
+
+
+func _barracks(cx: float, cz: float, h: float, _rng: RandomNumberGenerator) -> void:
+	# 校场：60×100 空地，四周栅栏；营房 4 排（24×8）
+	for k in 4:
+		var bz := cz - 30.0 + 20.0 * float(k)
+		_place("cn_barracks", Vector3(cx, h, bz), PI * 0.5)
+		_collider(Vector3(cx, h + 1.8, bz), Vector3(8.0, 3.6, 24.0), 0.0)
+	for k in 6:
+		var fz := cz - 45.0 + 18.0 * float(k)
+		_place("cn_fence", Vector3(cx - 32.0, h, fz), PI * 0.5)
+		_place("cn_fence", Vector3(cx + 32.0, h, fz), PI * 0.5)
+
+
+func _palace(cx: float, cz: float, h: float) -> void:
+	# 宫城：大院落（44×36）：正面门 + 四面墙 + 正堂 + 两侧厢房
+	var hw := 22.0
+	var hd := 18.0
+	_gate(cx, cz + hd, h, 0.0)
+	for sx: float in [-1.0, 1.0]:
+		for k in 3:
+			var off: float = GATE_W * 0.5 + WALL_LEN * (float(k) + 0.5)
+			_wall(cx + sx * off, cz + hd, h, 0.0)
+		for k in 5:
+			_wall(cx + sx * hw, cz + (float(k) - 2.0) * WALL_LEN, h, PI * 0.5)
+	for k in 7:
+		_wall(cx + (float(k) - 3.0) * WALL_LEN, cz - hd, h, 0.0)
+	_hall(cx, cz - hd + 8.0, h, 0.0)
+	_place("cn_yamen", Vector3(cx + 14.0, h, cz - hd + 10.0), 0.0)
+	_place("cn_yamen", Vector3(cx - 14.0, h, cz - hd + 10.0), 0.0)
+
+
+# ---------------------------------------------------------------- 摆放
+func _place(name: String, pos: Vector3, yaw: float) -> void:
+	var mesh: Mesh = _mesh(name)
+	if mesh == null:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(mi)
+	mi.global_position = pos
+	mi.rotation.y = yaw
+
+
+func _mesh(name: String) -> Mesh:
+	if _mesh_cache.has(name):
+		return _mesh_cache[name]
+	var path := CITY_DIR + name + ".glb"
+	if not ResourceLoader.exists(path):
+		_mesh_cache[name] = null
+		return null
+	var ps: PackedScene = load(path)
+	if ps == null:
+		_mesh_cache[name] = null
+		return null
+	var inst := ps.instantiate()
+	var mi := _find_mesh(inst)
+	var m: Mesh = mi.mesh if mi != null else null
+	inst.free()
+	_mesh_cache[name] = m
+	return m
+
+
+func _find_mesh(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		return n as MeshInstance3D
+	for c in n.get_children():
+		var r := _find_mesh(c)
+		if r != null:
+			return r
+	return null
+
+
+func _collider(pos: Vector3, size: Vector3, yaw: float) -> void:
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	cs.shape = box
+	cs.position = pos
+	cs.rotation.y = yaw
+	_body.add_child(cs)
