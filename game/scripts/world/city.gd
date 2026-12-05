@@ -205,20 +205,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var ground_mat := _mat("ground", gc.darkened(0.16), 1.0)
 	var palace_mat := _mat("palace", kit["palace_color"], 0.9)
 
-	# —— 地基：整块土台（顺带盖住坡地，避免城内地面穿出）——
-	_add_box(Vector3(x, h - 2.0 - skirt * 0.5, z),
-			Vector3(half * 2.06, 4.2 + skirt, half * 2.06), ground_mat, false)
-	_add_box(Vector3(x, h + 0.06, z), Vector3(half * 2.02, 0.12, half * 2.02), ground_mat, true)
-
-	# —— 挡土墙：只在城台略高于地形时补一圈（最多 2.5 m）——
-	if skirt > 0.3:
-		var sk := Vector3(half * 2.06, skirt, 5.0)
-		_add_box(Vector3(x, h - skirt * 0.5, z - half * 1.03), sk, wall_mat, false)
-		_add_box(Vector3(x, h - skirt * 0.5, z + half * 1.03), sk, wall_mat, false)
-		_add_box(Vector3(x - half * 1.03, h - skirt * 0.5, z),
-				Vector3(5.0, skirt, half * 2.06), wall_mat, false)
-		_add_box(Vector3(x + half * 1.03, h - skirt * 0.5, z),
-				Vector3(5.0, skirt, half * 2.06), wall_mat, false)
+	# 不做平台/挡土墙：城内地面就是压平后的地形，城墙向下延伸埋进地里
+	const WALL_EMBED := 6.0
+	var box_wall_h := wall_h + WALL_EMBED
+	var box_wall_y := h + (wall_h - WALL_EMBED) * 0.5
 
 	# —— 城墙：四面，南/北（或仅南）留门洞 ——
 	var gates := int(kit["gates"])
@@ -236,7 +226,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		var dir: Vector3 = sd["dir"]
 		var has_gate := (si == 1) or (gates >= 2 and si == 0)
 		if wall_mesh != null:
-			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h)
+			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h - 2.0)
 			si += 1
 			continue
 		var cx := x + dir.x * half
@@ -244,10 +234,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		if sd["axis"] == "x":
 			if has_gate:
 				var seg := (half * 2.0 - gate_w) * 0.5
-				_add_box(Vector3(cx - (gate_w * 0.5 + seg * 0.5), h + wall_h * 0.5, cz),
-						Vector3(seg, wall_h, wall_t), wall_mat, true)
-				_add_box(Vector3(cx + (gate_w * 0.5 + seg * 0.5), h + wall_h * 0.5, cz),
-						Vector3(seg, wall_h, wall_t), wall_mat, true)
+				_add_box(Vector3(cx - (gate_w * 0.5 + seg * 0.5), box_wall_y, cz),
+						Vector3(seg, box_wall_h, wall_t), wall_mat, true)
+				_add_box(Vector3(cx + (gate_w * 0.5 + seg * 0.5), box_wall_y, cz),
+						Vector3(seg, box_wall_h, wall_t), wall_mat, true)
 				# 门楼：跨在门洞上方
 				_add_box(Vector3(cx, h + wall_h + 3.0, cz), Vector3(gate_w + 14.0, 7.0, wall_t + 8.0),
 						palace_mat, true)
@@ -259,10 +249,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 				_add_box(Vector3(cx + gate_w * 0.5 + 3.0, h + wall_h * 0.42, cz),
 						Vector3(6.0, wall_h * 0.84, wall_t + 6.0), palace_mat, true)
 			else:
-				_add_box(Vector3(cx, h + wall_h * 0.5, cz), Vector3(half * 2.0, wall_h, wall_t),
+				_add_box(Vector3(cx, box_wall_y, cz), Vector3(half * 2.0, box_wall_h, wall_t),
 						wall_mat, true)
 		else:
-			_add_box(Vector3(cx, h + wall_h * 0.5, cz), Vector3(wall_t, wall_h, half * 2.0),
+			_add_box(Vector3(cx, box_wall_y, cz), Vector3(wall_t, box_wall_h, half * 2.0),
 					wall_mat, true)
 		si += 1
 
@@ -281,7 +271,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 					cyaw = PI
 				elif sx < 0.0 and sz > 0.0:
 					cyaw = PI * 1.5
-				_place_module(corner_mesh, Vector3(x + sx * half, h, z + sz * half), cyaw,
+				_place_module(corner_mesh, Vector3(x + sx * half, h - 2.0, z + sz * half), cyaw,
 						wall_h / 11.5)
 				var tower_mesh: Mesh = _mod("cn_tower")
 				if tower_mesh != null:
@@ -302,17 +292,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
 
-	# —— 街道：十字主街 + 环路 ——
+	# —— 街道：不建几何，由地形着色器按世界坐标画（见 terrain.gdshader 的 road_*）——
 	var road_w := 20.0 if str(s["kind"]) == "都" else 14.0
-	_add_box(Vector3(x, h + 0.14, z), Vector3(road_w, 0.1, half * 1.98), road_mat, false)
-	_add_box(Vector3(x, h + 0.14, z), Vector3(half * 1.98, 0.1, road_w), road_mat, false)
-	var ring := half * 0.80
-	for d in [Vector3(0, 0, -1), Vector3(0, 0, 1)]:
-		_add_box(Vector3(x + d.x * ring, h + 0.14, z + d.z * ring),
-				Vector3(road_w * 0.7, 0.1, ring * 2.0), road_mat, false)
-	for d in [Vector3(-1, 0, 0), Vector3(1, 0, 0)]:
-		_add_box(Vector3(x + d.x * ring, h + 0.14, z + d.z * ring),
-				Vector3(ring * 2.0, 0.1, road_w * 0.7), road_mat, false)
 
 	# —— 街区：按 40 m 均匀网格铺院落 ——
 	var pitch := 40.0
