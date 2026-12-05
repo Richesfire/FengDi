@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPY = os.path.join(tempfile.gettempdir(), "fengdi_verify")
@@ -80,7 +81,15 @@ def mirror():
     real_data = os.path.join(ROOT, "game", "data")
     link = os.path.join(COPY, "game", "data")
     if os.path.isdir(real_data):
-        subprocess.run(["cmd", "/c", "mklink", "/J", link, real_data], capture_output=True)
+        # 目录联接可能因为上一个 Godot 进程还占着句柄而失败：重试一次，仍失败就明确报错
+        for attempt in range(2):
+            if os.path.isdir(link):
+                break
+            subprocess.run(["cmd", "/c", "mklink", "/J", link, real_data], capture_output=True)
+            if not os.path.isdir(link):
+                time.sleep(0.5)
+        if not os.path.isdir(link):
+            sys.exit("副本的 game/data 联接创建失败（可能有 Godot 进程还占着文件），关掉后再试")
     print("副本就绪:", COPY)
 
 
