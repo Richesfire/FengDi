@@ -27,6 +27,10 @@ uniform vec4 road_city_a[8];   // xz=世界中心, z=城 half, w=路宽
 uniform vec4 road_city_b[8];   // x=方形环路半径, y=环路宽, z=城门外引道长度, w=巷道间距(0=无)
 uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
 uniform float road_strength = 0.9;
+uniform int block_count = 0;
+uniform vec4 road_block[6];      // xz=中心, z=半宽, w=半深（建筑区，路要绕开）
+uniform int market_count = 0;
+uniform vec4 market_rect[2];     // 集市广场范围
 uniform vec3 tint_a : source_color = vec3(0.96, 0.98, 0.90);
 uniform vec3 tint_b : source_color = vec3(0.98, 0.95, 0.86);
 
@@ -233,14 +237,38 @@ void fragment() {
 			lane_z *= 1.0 - max(cross_x, cross_z);
 			lane = max(lane, lane_z);
 		}
+		// 建筑区遮罩：院内不画路/巷道（主街也绕开，避免穿宅）
+		float blk = 0.0;
+		for (int b = 0; b < 6; b++) {
+			if (b >= block_count) break;
+			vec4 R = road_block[b];
+			if (abs(wpos.x - R.x) < R.z && abs(wpos.z - R.y) < R.w) blk = 1.0;
+		}
 		float m = max(max(cross_x, cross_z) * in_box, max(ring * in_box, gate));
 		m = max(m, lane);
+		m *= 1.0 - blk;
 		road_m = max(road_m, m);
 	}
 	if (road_m > 0.001) {
 		float rn = texture(noise_tex, wpos.xz * 0.085).r;
 		vec3 rc = road_color * (0.88 + 0.24 * rn);
 		ground = mix(ground, rc, road_m * road_strength);
+	}
+	// 集市：干硬踩实的土（比草地干、比道路亮），大块区域一眼可辨
+	float mk = 0.0;
+	for (int q = 0; q < 2; q++) {
+		if (q >= market_count) break;
+		vec4 M = market_rect[q];
+		vec2 rel = wpos.xz - M.xy;
+		float inside = step(abs(rel.x), M.z) * step(abs(rel.y), M.w);
+		float edge = smoothstep(M.z, M.z * 0.82, abs(rel.x)) * smoothstep(M.w, M.w * 0.82, abs(rel.y));
+		mk = max(mk, inside * edge);
+	}
+	if (mk > 0.001) {
+		float dn = texture(noise_tex, wpos.xz * 0.16).r;
+		vec3 dry = vec3(0.56, 0.50, 0.38) * (0.90 + 0.20 * dn);
+		dry = mix(dry, vec3(0.62, 0.56, 0.44), 0.35);
+		ground = mix(ground, dry, mk * 0.85);
 	}
 
 	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);

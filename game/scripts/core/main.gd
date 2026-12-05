@@ -4946,7 +4946,11 @@ func _settle_icon(kind: String) -> Texture2D:
 	if kind.begins_with("settle_images/") or kind == "default":
 		path = "res://assets/" + (kind if kind.begins_with("settle_images/") else "settle_images/" + kind) + ".png"
 	var tex: Texture2D = null
-	if tex == null and FileAccess.file_exists(path):
+	if path.begins_with("res://"):
+		# 导出后 res:// 里只有导入资源（.ctex），没有源 PNG：必须按资源加载
+		if ResourceLoader.exists(path):
+			tex = load(path) as Texture2D
+	elif FileAccess.file_exists(path):
 		var img := Image.new()
 		if img.load(path) == OK:
 			tex = ImageTexture.create_from_image(img)

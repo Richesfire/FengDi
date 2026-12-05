@@ -26,6 +26,10 @@ var _city_root: Node3D
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
 
 var _water: MeshInstance3D
+var _mat_cache: ShaderMaterial
+var _nrm_cache: ImageTexture
+var _road_blocks: Array = []
+var _road_markets: Array = []
 
 var center_lon := 113.72
 var center_lat := 36.00
@@ -553,7 +557,7 @@ func _make_atlas() -> ImageTexture:
 	if _atlas_tex != null:
 		return _atlas_tex
 	# 优先加载 CC0 真实贴图图集（data/textures/ground_atlas.png）
-	var real: Image = Image.load_from_file(GP.d("textures/ground_atlas.png"))
+	var real: Image = Image.load_from_file(_abs_path(GP.d("textures/ground_atlas.png")))
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
 		_atlas_tex = ImageTexture.create_from_image(real)
@@ -733,7 +737,7 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 		var n: Dictionary = near[i]
 		var half: float = float(n["half"])
 		a_arr.append(Vector4(float(n["x"]), float(n["z"]), half, float(n["road_w"])))
-		b_arr.append(Vector4(half * 0.80, 14.0, 90.0, 0.0))   # 方形环路 / 环路宽 / 引道 / 巷道间距
+		b_arr.append(Vector4(half * 0.80, 14.0, 90.0, 68.0))   # 方形环路 / 环路宽 / 引道 / 巷道间距
 	# 不足 8 个补零
 	while a_arr.size() < 8:
 		a_arr.append(Vector4.ZERO)
@@ -750,14 +754,27 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 	print("[地形] 道路着色 %d 座城（候选 %d，最近 %.0f m）%s" % [cnt, dbg_total, dbg_min, head])
 
 
+## GP.d 在编辑器里返回 res://…，Image.load_from_file 会警告；先转绝对路径
+func _abs_path(rel: String) -> String:
+	if rel.begins_with("res://"):
+		return ProjectSettings.globalize_path(rel)
+	return rel
+
+
 func _mat() -> ShaderMaterial:
+	if _mat_cache != null:
+		_update_road_uniforms(_mat_cache)
+		return _mat_cache
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
 	m.set_shader_parameter("ground_atlas", _make_atlas())
 	m.set_shader_parameter("kind_tex", _kind_table())
-	var nrm: Image = Image.load_from_file(GP.d("textures/ground_normal.png"))
-	if nrm != null and not nrm.is_empty():
-		m.set_shader_parameter("ground_normal", ImageTexture.create_from_image(nrm))
+	if _nrm_cache == null:
+		var nrm: Image = Image.load_from_file(_abs_path(GP.d("textures/ground_normal.png")))
+		if nrm != null and not nrm.is_empty():
+			_nrm_cache = ImageTexture.create_from_image(nrm)
+	if _nrm_cache != null:
+		m.set_shader_parameter("ground_normal", _nrm_cache)
 	m.set_shader_parameter("tex_scale", 0.075)
 	m.set_shader_parameter("atlas_n", 6.0)
 	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
@@ -777,7 +794,39 @@ func _mat() -> ShaderMaterial:
 	# （以前固定 2800 m，阿尔卑斯 2737 m 差一点没雪、西伯利亚/加拿大更不可能有雪）
 	m.set_shader_parameter("snow_line", clampf(4800.0 - 45.0 * absf(center_lat), 600.0, 5200.0))
 	_update_road_uniforms(m)
+	_mat_cache = m
 	return m
+
+
+## 由 city_kit2 调用：把「建筑占比区」和「集市广场」传给着色器，路/巷道绕开它们
+func set_road_blocks(blocks: Array, markets: Array) -> void:
+	_road_blocks = blocks
+	_road_markets = markets
+	if _mat_cache != null:
+		_apply_road_blocks()
+
+
+func _apply_road_blocks() -> void:
+	if _mat_cache == null:
+		return
+	var arr: Array[Vector4] = []
+	for b in _road_blocks:
+		if arr.size() >= 6:
+			break
+		arr.append(Vector4(float(b[0]), float(b[1]), float(b[2]), float(b[3])))
+	while arr.size() < 6:
+		arr.append(Vector4.ZERO)
+	_mat_cache.set_shader_parameter("road_block", arr)
+	_mat_cache.set_shader_parameter("block_count", mini(_road_blocks.size(), 6))
+	var marr: Array[Vector4] = []
+	for mk in _road_markets:
+		if marr.size() >= 2:
+			break
+		marr.append(Vector4(float(mk[0]), float(mk[1]), float(mk[2]), float(mk[3])))
+	while marr.size() < 2:
+		marr.append(Vector4.ZERO)
+	_mat_cache.set_shader_parameter("market_rect", marr)
+	_mat_cache.set_shader_parameter("market_count", mini(_road_markets.size(), 2))
 
 
 ## 只给 COLLIDE_R 内的顶点建碰撞（凹三角网），与渲染顶点完全同一批数据
@@ -959,7 +1008,7 @@ func _make_grass_tex(path: String = "") -> ImageTexture:
 	if _grass_tex != null:
 		return _grass_tex
 	var real_path := path if path != "" else GP.d("textures/grass_sheet.png")
-	var real: Image = Image.load_from_file(real_path)
+	var real: Image = Image.load_from_file(_abs_path(real_path))
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
 		_grass_tex = ImageTexture.create_from_image(real)
@@ -1554,7 +1603,7 @@ func _tree_albedo() -> Texture2D:
 func _make_tree_tex() -> ImageTexture:
 	if _tree_tex != null:
 		return _tree_tex
-	var real: Image = Image.load_from_file(GP.d("textures/tree_atlas.png"))
+	var real: Image = Image.load_from_file(_abs_path(GP.d("textures/tree_atlas.png")))
 	if real != null and not real.is_empty():
 		real.generate_mipmaps()
 		_tree_tex = ImageTexture.create_from_image(real)
