@@ -219,7 +219,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var gates := int(kit["gates"])
 	var wall_mesh: Mesh = _mod("cn_wall_a")
 	var gate_mesh: Mesh = _mod("cn_gate")
-	var gate_w := 26.0
+	var gate_w := 24.0   # 与 cn_gate 实测宽度一致（LOD1 24.0），瓮城内宽也是 24
 	var sides := [
 		{"dir": Vector3(0, 0, -1), "axis": "x"},   # 北
 		{"dir": Vector3(0, 0, 1), "axis": "x"},    # 南
