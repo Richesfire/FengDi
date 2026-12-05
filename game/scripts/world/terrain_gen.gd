@@ -1791,9 +1791,14 @@ static func city_relief(lon: float, lat: float) -> float:
 		var d: float = maxf(absf(dx), absf(dy))
 		if d > half * 0.95:
 			continue
-		var taper: float = smoothstep(half * 0.06, half * 0.20, d) * (1.0 - smoothstep(half * 0.72, half * 0.94, d))
 		var n: float = _fbm(dx / 380.0, dy / 380.0, 911, 3) - 0.5
-		val += n * 2.0 * 3.2 * taper
+		if d < half * 0.94:
+			var taper: float = smoothstep(half * 0.06, half * 0.20, d) * (1.0 - smoothstep(half * 0.72, half * 0.94, d))
+			val += n * 2.0 * 3.2 * taper
+		elif d < half * 1.45:
+			# 城外：从墙根 0 渐入、再到 1.45 倍半径渐出，让城外不是一块平板
+			var t2: float = smoothstep(half * 0.95, half * 1.12, d) * (1.0 - smoothstep(half * 1.28, half * 1.45, d))
+			val += n * 2.0 * 1.8 * t2
 	return val
 
 
