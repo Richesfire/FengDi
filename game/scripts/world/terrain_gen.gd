@@ -568,6 +568,40 @@ static func settlement_blend(lon: float, lat: float) -> Vector2:
 	return Vector2(best_w, best_h)
 
 
+
+# =====================================================================
+#  护城河：方形环带下挖（跟 settlement_blend 同一套网格索引）
+# =====================================================================
+const MOAT_WIDTH := 12.0
+const MOAT_DEPTH := 3.5
+const MOAT_INNER_SCALE := 1.03
+const MOAT_GAP_HALF := 9.0      # 南北门洞两侧留出的通道半宽（米）
+
+
+## 返回该点应下挖的深度（米，0 = 不挖）
+static func moat_carve(lon: float, lat: float) -> float:
+	_ensure_grade()
+	var k := _grade_key(lon, lat)
+	if not _grade_cells.has(k):
+		return 0.0
+	var best := 0.0
+	for idx in (_grade_cells[k] as PackedInt32Array):
+		var g: Dictionary = _grade[idx]
+		var dx: float = (lon - float(g["lon"])) * 111320.0 * float(g["cos"])
+		var dy: float = (lat - float(g["lat"])) * 110540.0
+		var d: float = maxf(absf(dx), absf(dy))      # 方形护城河
+		var inner: float = float(g["half"]) * MOAT_INNER_SCALE
+		if d < inner or d > inner + MOAT_WIDTH:
+			continue
+		var t: float = (d - inner) / MOAT_WIDTH
+		var depth: float = MOAT_DEPTH * smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.78, 1.0, t))
+		# 南北门方向：留通道放吊桥（|dx| 小且已出城墙）
+		if absf(dx) < MOAT_GAP_HALF and absf(dy) > float(g["half"]) * 0.98:
+			depth = 0.0
+		best = maxf(best, depth)
+	return best
+
+
 ## 城市权重与手工高程：x = 权重（1=完全手工地面），y = 手工高程
 ## 城镇遮罩：都/城 的圆域（0.1° 网格索引），植被撒点要跳过
 static var _town_cells: Dictionary = {}
@@ -1772,13 +1806,13 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		h = lerpf(h, sb.y, sb.x)
 	var dscale := (1.0 - cb.x) * (1.0 - sb.x)   # 城市内地面保持平整
 	if dscale <= 0.001:
-		return h
+		return h - moat_carve(lon, lat)
 	if spacing <= 0.0:
 		var w_near := RiverSurface.detail_weight(lon, lat)
 		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
 		# 玩家/植被按全精度取高度，也要挖槽 —— 否则站在"没挖开的幽灵地面"上，比河面高一截
-		return _finish_carve(lon, lat, hn, 6.0)
+		return _finish_carve(lon, lat, hn, 6.0) - moat_carve(lon, lat)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
@@ -1801,7 +1835,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if need_rw:
 		h += df * 0.35 * rw
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(lon, lat, h, spacing)
+	return _finish_carve(lon, lat, h, spacing) - moat_carve(lon, lat)
 
 
 # =====================================================================

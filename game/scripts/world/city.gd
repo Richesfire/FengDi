@@ -159,6 +159,48 @@ func rebuild(clon: float, clat: float) -> void:
 		print("[定居点] 本次建了 %d 座" % built)
 
 
+
+## 护城河水面：方形环带（水面 y = 城台高 - 1.0），南北门留缺口
+func _build_moat_water(x: float, z: float, half: float, h: float) -> void:
+	var inner: float = half * 1.03
+	var width: float = 12.0
+	var y: float = h - 1.0
+	var gap: float = 9.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 南 / 北：z 方向两条带，中间按 |x| < gap 断开
+	for sz: float in [1.0, -1.0]:
+		var z0: float = z + sz * inner
+		var z1: float = z + sz * (inner + width)
+		for span in [[-inner - width, -gap], [gap, inner + width]]:
+			var xa: float = x + span[0]
+			var xb: float = x + span[1]
+			_moat_quad(st, Vector3(xa, y, z0), Vector3(xb, y, z0),
+					Vector3(xb, y, z1), Vector3(xa, y, z1))
+	# 东 / 西：完整带（城门只在南北）
+	for sx: float in [1.0, -1.0]:
+		var x0: float = x + sx * inner
+		var x1: float = x + sx * (inner + width)
+		_moat_quad(st, Vector3(x0, y, z - inner), Vector3(x1, y, z - inner),
+				Vector3(x1, y, z + inner), Vector3(x0, y, z + inner))
+	var mesh := st.commit()
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/water.gdshader")
+	mesh.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _moat_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for v in [a, b, c, a, c, d]:
+		st.set_normal(Vector3.UP)
+		st.add_vertex(v)
+
+
 func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var lon := float(s["lon"])
 	var lat := float(s["lat"])
@@ -292,6 +334,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	if bool(kit["merlon"]):
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
+
+	# —— 护城河水面（地形下挖在 terrain_gen.moat_carve 里做）——
+	_build_moat_water(x, z, half, h)
 
 	# —— 街道：不建几何，由地形着色器按世界坐标画（见 terrain.gdshader 的 road_*）——
 	var road_w := 20.0 if str(s["kind"]) == "都" else 14.0
