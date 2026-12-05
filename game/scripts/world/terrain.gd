@@ -787,15 +787,34 @@ const TREE_SPECIES := {
 	"olive": 14, "cypress": 15, "haloxylon": 16, "euphratica": 18,
 }
 
+
+## 资产文件名：编辑器里用目录列表；导出后目录为空，退回 tree_manifest.gd 的清单
+func _asset_files() -> Array:
+	var out: Array = []
+	var dir := DirAccess.open("res://assets/trees")
+	if dir != null:
+		for f in dir.get_files():
+			if f.ends_with(".glb") or f.ends_with(".gltf"):
+				out.append(f)
+	if out.is_empty():
+		# 导出后 res:// 里没有 .glb 源文件：读 data 里的清单
+		var mf := FileAccess.open(GP.d("generated/tree_assets.json"), FileAccess.READ)
+		if mf != null:
+			var js: Variant = JSON.parse_string(mf.get_as_text())
+			mf.close()
+			if typeof(js) == TYPE_DICTIONARY and js.has("files"):
+				for f in js["files"]:
+					out.append(String(f))
+	out.sort()
+	return out
+
+
 ## 读 assets/trees 下指定前缀（shrub_ / rock_）的 glb，返回网格数组
 func _load_prop_meshes(prefix: String) -> Array:
 	var out: Array = []
-	var dir := DirAccess.open("res://assets/trees")
-	if dir == null:
-		return out
 	var files: Array = []
-	for f in dir.get_files():
-		if (f.ends_with(".glb") or f.ends_with(".gltf")) and f.begins_with(prefix) and not f.contains("_lod"):
+	for f in _asset_files():
+		if String(f).begins_with(prefix) and not String(f).contains("_lod"):
 			files.append(f)
 	files.sort()
 	for f in files:
@@ -815,19 +834,14 @@ func _load_prop_meshes(prefix: String) -> Array:
 ## 读 assets/trees 下的 glb：按 `<物种>_<变体>` 分组，收集 <base>.glb / _lod1 / _lod2
 func _load_tree_assets() -> Array:
 	var out: Array = []
-	var dir := DirAccess.open("res://assets/trees")
-	if dir == null:
-		return out
 	var groups := {}
-	for f in dir.get_files():
-		if not (f.ends_with(".glb") or f.ends_with(".gltf")):
-			continue
-		var base := f.get_basename()
+	for f in _asset_files():
+		var base: String = String(f).get_basename()
 		# 只加载 LOD0/LOD1：LOD2 只有 120 面、几乎没叶子，远看是枯枝；
 		# 跳过它省下 16 个 glb（约 16 MB）的加载时间
 		if base.ends_with("_lod2"):
 			continue
-		var lod := 0
+		var lod: int = 0
 		if base.ends_with("_lod1"):
 			lod = 1
 			base = base.substr(0, base.length() - 5)
