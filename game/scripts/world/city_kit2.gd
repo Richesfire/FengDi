@@ -26,6 +26,7 @@ var _h := 0.0
 var _x := 0.0
 var _z := 0.0
 var _market_rects: Array = []
+var _wards: Array = []
 var _clon := 0.0
 var _clat := 0.0
 var _mdeg := 111320.0
@@ -266,6 +267,97 @@ func _near_lane(dx: float, dz: float) -> bool:
 
 
 ## 城外：界碑（门外主路两侧）、驿站（路旁偏一点）、墓地（远离主路）
+## 道路最后生成：主路（300 网格）+ 坊内巷（院落缝隙）
+func _capital_roads(cx: float, cz: float, half: float, span: float,
+		pal_z: float, pal_w: float, pal_d: float,
+		mkt_x: float, mkt_z: float, m2x: float, m2z: float, road_w: float) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.44, 0.39, 0.30)
+	mat.roughness = 1.0
+	mat.vertex_color_use_as_albedo = true
+	var rects: Array = [
+		[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0],
+		[mkt_x, mkt_z, 150.0, 150.0, 0.0],
+		[m2x, m2z, 150.0, 150.0, 0.0],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 主路：南北/东西各 300 m 一条
+	var kx: int = -int(span / 300.0) - 1
+	while kx <= int(span / 300.0) + 1:
+		var px: float = cx + 300.0 * float(kx)
+		if absf(px - cx) > road_w * 0.5:
+			_road_strip(st, rects, px, cz - span, px, cz + span, road_w * 0.5, true)
+		kx += 1
+	var kz: int = -int(span / 300.0) - 1
+	while kz <= int(span / 300.0) + 1:
+		var pz: float = cz + 300.0 * float(kz)
+		if absf(pz - cz) > road_w * 0.5:
+			_road_strip(st, rects, cx - span, pz, cx + span, pz, road_w * 0.5, false)
+		kz += 1
+	# 坊内巷：沿院落缝隙（34 / 28 网格）
+	for wd in _wards:
+		var wcx: float = float(wd[0])
+		var wcz: float = float(wd[1])
+		var wsz: float = float(wd[2])
+		var inn: float = wsz * 0.5 - 6.0
+		var ax: float = -inn
+		while ax <= inn:
+			_road_strip(st, [], wcx + ax, wcz - inn, wcx + ax, wcz + inn, 2.2, true)
+			ax += 34.0
+		var az: float = -inn
+		while az <= inn:
+			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
+			az += 28.0
+	var mesh := st.commit()
+	if mesh != null and mesh.get_surface_count() > 0:
+		mesh.surface_set_material(0, mat)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		print("[城池] 路网 1 张（主路 + 坊内巷）")
+
+
+## 一段路：每 12 m 采样地形高度；rects 内的段跳过（宫城/市集）
+func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float, bz: float,
+		half_w: float, vertical: bool) -> void:
+	var length: float = Vector2(bx - ax, bz - az).length()
+	var n: int = maxi(1, int(length / 12.0))
+	for i in n:
+		var t0: float = float(i) / float(n)
+		var t1: float = float(i + 1) / float(n)
+		var x0: float = lerpf(ax, bx, t0)
+		var z0: float = lerpf(az, bz, t0)
+		var x1: float = lerpf(ax, bx, t1)
+		var z1: float = lerpf(az, bz, t1)
+		var mx: float = (x0 + x1) * 0.5
+		var mz: float = (z0 + z1) * 0.5
+		var skip := false
+		for r in rects:
+			if absf(mx - float(r[0])) < float(r[2]) and absf(mz - float(r[1])) < float(r[3]):
+				skip = true
+				break
+		if skip:
+			continue
+		var y0: float = _ground_y(x0, z0) + 0.05
+		var y1: float = _ground_y(x1, z1) + 0.05
+		var shade: float = 0.92 + 0.16 * float((i * 37) % 11) / 11.0
+		if vertical:
+			_quad_col(st, Vector3(x0 - half_w, y0, z0), Vector3(x0 + half_w, y0, z0),
+					Vector3(x1 + half_w, y1, z1), Vector3(x1 - half_w, y1, z1), shade)
+		else:
+			_quad_col(st, Vector3(x0, y0, z0 - half_w), Vector3(x1, y1, z0 - half_w),
+					Vector3(x1, y1, z0 + half_w), Vector3(x0, y0, z0 + half_w), shade)
+
+
+func _quad_col(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, shade: float) -> void:
+	var col := Color(shade, shade, shade)
+	for v in [a, b, c, a, c, d]:
+		st.set_color(col)
+		st.add_vertex(v)
+
+
 func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
 	var gate_z: float = cz + half
 	for sx: float in [-1.0, 1.0]:
@@ -414,9 +506,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 
 	# —— 东西市（300×300，围墙 + 市门）——
 	var mx: float = half * 0.55
+	var mz: float = z + half * 0.10
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
-		var mz: float = z + half * 0.10
 		_wall_rect(cx, mz, 300.0, 300.0, "cn_yard_wall", 6.0)
 		var g0: float = _ground_y(cx, mz)
 		_place("cn_yard_gate", Vector3(cx, g0, mz + 150.0), 0.0)
@@ -465,6 +557,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		terr = terr.get_parent()
 	if terr != null:
 		terr.set_road_blocks([[x, pal_z, pal_w * 0.5, pal_d * 0.5]], _market_rects)
+	_capital_roads(x, z, half, span, pal_z, pal_w, pal_d, x + mx, mz, x - mx, mz, road_w)
 	_outside_props(x, z, half, road_w, rng)
 
 
@@ -474,6 +567,7 @@ func _market_tint(cx: float, cz: float, half_size: float) -> void:
 
 
 func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> void:
+	_wards.append([cx, cz, size])
 	# 坊墙（土墙）+ 四面门
 	_wall_rect(cx, cz, size, size, "cn_yard_wall", 6.0,
 			[[0, 0.0, 3.0], [1, 0.0, 3.0], [2, 0.0, 3.0], [3, 0.0, 3.0]])
