@@ -217,10 +217,11 @@ void fragment() {
 		// 巷道网：每 B.w 米一条，中心在 B.w/2 处（正好落在两排院落之间的缝里）
 		// 轻微摆动 + 噪声断续，不用尺子画直线
 		float lane = 0.0;
-		if (B.w > 1.0) {
-			float wob = sin(d.y * 0.021 + float(i) * 1.7) * 1.8;
-			float lx = abs(fract((d.x + wob - B.w * 0.5) / B.w + 0.5) - 0.5) * B.w;
-			float lw = 2.2;
+		if (abs(B.w) > 1.0) {
+			float pitch = abs(B.w);
+			float lw = B.w < 0.0 ? 9.0 : 2.2;
+			float wob = sin(d.y * 0.021 + float(i) * 1.7) * (B.w < 0.0 ? 3.0 : 1.8);
+			float lx = abs(fract((d.x + wob - pitch * 0.5) / pitch + 0.5) - 0.5) * pitch;
 			lane = 1.0 - smoothstep(lw, lw + aa, lx);
 			float gate_n = texture(noise_tex, vec2(d.y * 0.035, float(i) * 0.37)).r;
 			lane *= smoothstep(0.22, 0.42, gate_n);      // 断续：有些巷子断头
@@ -229,8 +230,9 @@ void fragment() {
 
 			// 东西向巷道：每 56 m 一条（中心落在两排院落的 10 m 缝里）
 			float wz2 = sin(d.x * 0.019 + float(i) * 2.3) * 1.6;
-			float lz = abs(fract((d.y + wz2 - 28.0) / 56.0 + 0.5) - 0.5) * 56.0;
-			float lane_z = 1.0 - smoothstep(2.4, 3.6, lz);
+			float zp = B.w < 0.0 ? pitch : 56.0;
+			float lz = abs(fract((d.y + wz2 - (B.w < 0.0 ? zp * 0.5 : 28.0)) / zp + 0.5) - 0.5) * zp;
+			float lane_z = 1.0 - smoothstep(B.w < 0.0 ? 9.0 : 2.4, (B.w < 0.0 ? 9.0 : 2.4) + 1.2, lz);
 			float gate_n2 = texture(noise_tex, vec2(d.x * 0.031, float(i) * 0.53 + 0.5)).r;
 			lane_z *= smoothstep(0.20, 0.40, gate_n2);
 			lane_z *= in_box * 0.48;
