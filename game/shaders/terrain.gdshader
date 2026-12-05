@@ -220,7 +220,7 @@ void fragment() {
 		if (abs(B.w) > 1.0) {
 			float pitch = abs(B.w);
 			float lw = B.w < 0.0 ? 9.0 : 2.2;
-			float wob = sin(d.y * 0.021 + float(i) * 1.7) * (B.w < 0.0 ? 3.0 : 1.8);
+			float wob = sin(d.y * 0.021 + float(i) * 1.7) * (B.w < 0.0 ? 0.8 : 1.8);
 			float lx = abs(fract((d.x + wob - pitch * 0.5) / pitch + 0.5) - 0.5) * pitch;
 			lane = 1.0 - smoothstep(lw, lw + aa, lx);
 			float gate_n = texture(noise_tex, vec2(d.y * 0.035, float(i) * 0.37)).r;

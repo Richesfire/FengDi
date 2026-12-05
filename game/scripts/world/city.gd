@@ -314,8 +314,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		for gp in gate_poses:
 			var gdir: Vector3 = gp[0]
 			var gyaw: float = float(gp[1])
-			var wx: float = x + gdir.x * (half + 2.0)
-			var wz: float = z + gdir.z * (half + 2.0)
+			var wx: float = x + gdir.x * (half + wall_t * 0.5)
+			var wz: float = z + gdir.z * (half + wall_t * 0.5)
 			var wi := MeshInstance3D.new()
 			wi.mesh = weng_mesh
 			wi.position = Vector3(wx, h, wz)
