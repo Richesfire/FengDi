@@ -20,6 +20,7 @@ const YARD_D := 18.0
 
 var _mesh_cache: Dictionary = {}
 var _body: StaticBody3D
+var _far := false
 
 
 func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
@@ -29,6 +30,13 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	rng.seed = hash(str(city.get("id", str(city.get("name", ""))))) + 9173
 	var is_du := String(city.get("kind", "城")) == "都"
 	var road_w := 20.0 if is_du else 14.0
+	_far = Vector2(x, z).length() > 1500.0            # 远处用 lod1，省面数
+	var court_target := 16 if is_du else 8
+	var well_n := 8 if is_du else 4
+	var market_n := 3 if is_du else 1
+	var temple_n := 2 if is_du else 1
+	var paifang_n := 2 if is_du else 1
+	var lantern_step := 40.0 if is_du else 60.0
 
 	# 主街 / 环路占位（与地形着色器一致）
 	var cross_margin := road_w * 0.5 + YARD_W * 0.5 + 2.0
@@ -37,7 +45,10 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 
 	# 宫城（北半中央，240×240）
 	var palace_c := z - half * 0.42
-	_palace(x, palace_c, h)
+	if is_du:
+		_palace(x, palace_c, h)
+	else:
+		_yamen(x, palace_c, h)
 
 	# 十字主街两侧的街区（先精建 8 个）
 	var span := half * 0.88
@@ -64,41 +75,44 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	cand.sort_custom(func(a, b): return a["d"] < b["d"])
 	var built := 0
 	for c in cand:
-		if built >= 8:
+		if built >= court_target:
 			break
 		_courtyard(c["x"], c["z"], h, 0.0, rng, is_du)
 		built += 1
-	print("[城池] 院落 %d 个（咸阳样板）" % built)
+	print("[城池] 院落 %d 个" % built)
 
 	# 市集：主街旁 3 处（用市场 + 粮仓 + 作坊）
 	_market(x + road_w * 0.5 + 22.0, z, h, 0.0)
-	_market(x - road_w * 0.5 - 22.0, z, h, 0.0)
-	_market(x, z + road_w * 0.5 + 40.0, h, PI * 0.5)
+	if market_n >= 2:
+		_market(x - road_w * 0.5 - 22.0, z, h, 0.0)
+	if market_n >= 3:
+		_market(x, z + road_w * 0.5 + 40.0, h, PI * 0.5)
 
 	# 军营 + 校场（东南角）
-	var bx := x + half * 0.45
-	var bz := z + half * 0.42
-	_barracks(bx, bz, h, rng)
+	if is_du:
+		_barracks(x + half * 0.45, z + half * 0.42, h, rng)
 
 	# 祠堂 2 座
 	_temple(x - half * 0.42, z + half * 0.30, h, 0.0)
-	_temple(x + half * 0.40, z - half * 0.36, h, PI)
+	if temple_n >= 2:
+		_temple(x + half * 0.40, z - half * 0.36, h, PI)
 
 	# 牌坊 2 座：主街南北口
 	_paifang(x, z + half * 0.62, h, 0.0)
-	_paifang(x, z - half * 0.62, h, 0.0)
+	if paifang_n >= 2:
+		_paifang(x, z - half * 0.62, h, 0.0)
 
 	# 水井：沿主街 8 处
-	for k in 8:
+	for k in well_n:
 		var side := 1.0 if k % 2 == 0 else -1.0
 		var wx := x + side * (road_w * 0.5 + 6.0)
 		var wz := z - half * 0.55 + half * 1.1 * float(k / 2) / 3.0
 		_well(wx, wz, h)
 
 	# 灯柱：主街两侧每 40 m 一根
-	var n_lan := int(half * 1.6 / 40.0)
+	var n_lan := int(half * 1.6 / lantern_step)
 	for k in n_lan:
-		var lz := z - half * 0.8 + 40.0 * float(k)
+		var lz := z - half * 0.8 + lantern_step * float(k)
 		_lantern(x + road_w * 0.5 + 3.0, lz, h)
 		_lantern(x - road_w * 0.5 - 3.0, lz, h)
 
@@ -195,6 +209,19 @@ func _barracks(cx: float, cz: float, h: float, _rng: RandomNumberGenerator) -> v
 		_place("cn_fence", Vector3(cx + 32.0, h, fz), PI * 0.5)
 
 
+func _yamen(cx: float, cz: float, h: float) -> void:
+	# 城的官署：24×16 小院，门朝南
+	var hw := 12.0
+	var hd := 8.0
+	_gate(cx, cz + hd, h, 0.0)
+	for sx: float in [-1.0, 1.0]:
+		for k in 3:
+			_wall(cx + sx * (GATE_W * 0.5 + WALL_LEN * (float(k) + 0.5)), cz + hd, h, 0.0)
+		for k in 2:
+			_wall(cx + sx * hw, cz + (float(k) - 0.5) * WALL_LEN, h, PI * 0.5)
+	_hall(cx, cz - hd + 5.0, h, 0.0)
+
+
 func _palace(cx: float, cz: float, h: float) -> void:
 	# 宫城：大院落（44×36）：正面门 + 四面墙 + 正堂 + 两侧厢房
 	var hw := 22.0
@@ -215,7 +242,9 @@ func _palace(cx: float, cz: float, h: float) -> void:
 
 # ---------------------------------------------------------------- 摆放
 func _place(name: String, pos: Vector3, yaw: float) -> void:
-	var mesh: Mesh = _mesh(name)
+	var mesh: Mesh = _mesh(name + "_lod1") if _far else null
+	if mesh == null:
+		mesh = _mesh(name)
 	if mesh == null:
 		return
 	var mi := MeshInstance3D.new()

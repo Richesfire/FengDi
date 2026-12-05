@@ -51,6 +51,7 @@ var _soul_pos := Vector3.ZERO
 var _soul_pitch := 0.0
 var _soul_yaw := 0.0
 var _soul_cam_xform := Transform3D.IDENTITY
+var _soul_horse: Node3D
 const SOUL_SPEED := 150.0
 
 var ui_layer: CanvasLayer
@@ -304,6 +305,12 @@ func _enter_soul() -> void:
 	player.set_physics_process(false)
 	player.set_process(false)
 	player.set_process_input(false)
+	# 骑乘时连马一起冻结：否则人冻住、马继续跑 → 看起来像"假人挂在移动的马背上"
+	_soul_horse = player.get("mount_horse") as Node3D
+	if _soul_horse != null and bool(player.get("riding")):
+		_soul_horse.set("speed", 0.0)
+		_soul_horse.set_physics_process(false)
+		_soul_horse.set_process(false)
 	print("[世界] 灵魂观察")
 
 
@@ -317,6 +324,10 @@ func _exit_soul() -> void:
 	player.set_process(true)
 	player.set_process_input(true)
 	player.set_physics_process(true)
+	if _soul_horse != null and is_instance_valid(_soul_horse):
+		_soul_horse.set_physics_process(true)
+		_soul_horse.set_process(true)
+	_soul_horse = null
 	_soul_pitch = 0.0
 	print("[世界] 回到身体")
 
@@ -992,6 +1003,46 @@ func _open_settings() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## 骑乘+灵魂自检：马在灵魂期间不能动，退出后人还在马上
+func _debug_soul_ride_test() -> void:
+	await get_tree().create_timer(1.0).timeout
+	var horse: Node3D = null
+	for n in get_children():
+		if String(n.name).begins_with("Horse"):
+			horse = n as Node3D
+			break
+	if horse == null:
+		print("[灵魂·骑乘] 没有 Horse，跳过")
+		get_tree().quit()
+		return
+	player.global_position = horse.global_position + Vector3(0.0, 0.0, 1.2)
+	for _i in 6:
+		await get_tree().physics_frame
+	var key := InputEventKey.new()
+	key.keycode = KEY_F
+	key.pressed = true
+	Input.parse_input_event(key)
+	await get_tree().create_timer(0.12).timeout
+	key.pressed = false
+	Input.parse_input_event(key)
+	await get_tree().create_timer(1.8).timeout
+	var riding0: bool = bool(player.get("riding"))
+	var hp0: Vector3 = horse.global_position
+	_enter_soul()
+	Input.action_press("move_forward")
+	await get_tree().create_timer(1.0).timeout
+	Input.action_release("move_forward")
+	var drift: float = hp0.distance_to(horse.global_position)
+	_exit_soul()
+	await get_tree().create_timer(0.3).timeout
+	var riding1: bool = bool(player.get("riding"))
+	var gap: float = player.global_position.distance_to(horse.global_position)
+	print("[灵魂·骑乘] 上马=%s 灵魂中马位移=%.2f m 退出后骑马=%s 人马距=%.1f m → %s"
+			% [str(riding0), drift, str(riding1), gap,
+			"PASS" if riding0 and drift < 0.5 and riding1 and gap < 5.0 else "FAIL"])
+	get_tree().quit()
+
+
 ## 等待功能自检：T 打开 → 选 6 小时 → 时间应 +360 分钟
 func _debug_wait_test() -> void:
 	await get_tree().create_timer(1.0).timeout
@@ -1371,6 +1422,8 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	if _flags.has("--soulride"):
+		_debug_soul_ride_test()
 	if _flags.has("--waittest"):
 		_debug_wait_test()
 	if _flags.has("--soultest"):
