@@ -22,11 +22,13 @@ const YARD_D := 18.0
 var _mesh_cache: Dictionary = {}
 var _body: StaticBody3D
 var _far := false
+var _inst: Dictionary = {}
 
 
 func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	_body = StaticBody3D.new()
 	add_child(_body)
+	var t0 := Time.get_ticks_msec()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(city.get("id", str(city.get("name", ""))))) + 9173
 	var is_du := String(city.get("kind", "城")) == "都"
@@ -51,34 +53,59 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	else:
 		_yamen(x, palace_c, h)
 
-	# 十字主街两侧的街区（先精建 8 个）
+	# —— 街区：填满（32 × 26 m 街区，28 宽 / 18 或 24 深院落）——
 	var span := half * 0.88
-	var pitch := 40.0
-	var per := int(span * 2.0 / pitch)
-	var center_i := int(per / 2)
+	var pitch_x := 32.0
+	var pitch_z := 26.0
+	var per_x := int(span * 2.0 / pitch_x)
+	var per_z := int(span * 2.0 / pitch_z)
+	var max_court: int = 1500 if is_du else 650
+
+	var mkt_pos: Array = [Vector2(x + road_w * 0.5 + 22.0, z)]
+	if market_n >= 2:
+		mkt_pos.append(Vector2(x - road_w * 0.5 - 22.0, z))
+	if market_n >= 3:
+		mkt_pos.append(Vector2(x, z + road_w * 0.5 + 40.0))
+	var bar_pos := Vector2(x + half * 0.45, z + half * 0.42)
+	var tpl_pos: Array = [Vector2(x - half * 0.42, z + half * 0.30)]
+	if temple_n >= 2:
+		tpl_pos.append(Vector2(x + half * 0.40, z - half * 0.36))
+
+	var keep: Array = [[x, palace_c, 62.0, 46.0]]
+	for mp in mkt_pos:
+		keep.append([mp.x, mp.y, 30.0, 26.0])
+	if is_du:
+		keep.append([bar_pos.x, bar_pos.y, 62.0, 62.0])
+	for tp in tpl_pos:
+		keep.append([tp.x, tp.y, 20.0, 18.0])
+
 	var cand: Array = []
-	for ix in per:
-		for iz in per:
-			var bx: float = x - span + pitch * (float(ix) + 0.5)
-			var bz: float = z - span + pitch * (float(iz) + 0.5)
+	for iz in per_z:
+		for ix in per_x:
+			var bx: float = x - span + pitch_x * (float(ix) + 0.5)
+			var bz: float = z - span + pitch_z * (float(iz) + 0.5)
 			var dx: float = absf(bx - x)
 			var dz: float = absf(bz - z)
-			# 十字主街 + 环路 + 宫城 全部避开
-			if dx < cross_margin and dz > YARD_D:
+			if dx < cross_margin * 0.6 and dz > YARD_D:
 				continue
-			if dz < cross_margin and dx > YARD_W:
+			if dz < cross_margin * 0.6 and dx > YARD_W:
 				continue
-			if absf(Vector2(dx, dz).length() - ring_r) < ring_margin:
+			if absf(Vector2(dx, dz).length() - ring_r) < ring_margin * 0.55:
 				continue
-			if absf(bx - x) < 150.0 and absf(bz - palace_c) < 150.0:
+			var blocked := false
+			for kp in keep:
+				if absf(bx - float(kp[0])) < float(kp[2]) and absf(bz - float(kp[1])) < float(kp[3]):
+					blocked = true
+					break
+			if blocked:
 				continue
-			cand.append({"x": bx, "z": bz, "d": dx + dz, "i": ix, "k": iz})
+			cand.append({"x": bx, "z": bz, "d": dx + dz, "depth": 18.0 if (iz % 2 == 0) else 24.0})
 	cand.sort_custom(func(a, b): return a["d"] < b["d"])
 	var built := 0
 	for c in cand:
-		if built >= court_target:
+		if built >= max_court:
 			break
-		_courtyard(c["x"], c["z"], h, 0.0, rng, is_du)
+		_courtyard_sized(float(c["x"]), float(c["z"]), h, 28.0, float(c["depth"]), rng, is_du)
 		built += 1
 	print("[城池] 院落 %d 个" % built)
 
@@ -120,27 +147,38 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	# 城外田畴：贴地形（采样高度），避开城门主路方向
 	_fields(city, x, z, half, is_du, rng)
 
+	_flush_instances()
+	print("[城池] 组装用时 %d ms" % (Time.get_ticks_msec() - t0))
+
 
 # ---------------------------------------------------------------- 单元
 func _courtyard(cx: float, cz: float, h: float, yaw: float, rng: RandomNumberGenerator, is_du: bool) -> void:
-	# 22 × 18，正面朝 +Z（街），背面用 3 段墙 + 栅栏
-	var hw := YARD_W * 0.5
-	var hd := YARD_D * 0.5
-	# 正面（+Z）：门 4 + 左右各 9
-	_gate(cx, cz + hd, h, yaw)
+	_courtyard_sized(cx, cz, h, 28.0, YARD_D, rng, is_du)
+
+
+func _courtyard_sized(cx: float, cz: float, h: float, w: float, d: float, rng: RandomNumberGenerator, is_du: bool) -> void:
+	var hw := w * 0.5
+	var hd := d * 0.5
+	var n_front := int(round((w - GATE_W) / (2.0 * WALL_LEN)))
+	var n_side := int(round(d / WALL_LEN))
+	var n_back := int(floor(w / WALL_LEN))
+	# 正面（+Z）：门 4 + 两侧各 n_front 段
+	_gate(cx, cz + hd, h, 0.0)
 	for sx: float in [-1.0, 1.0]:
-		for k in 3:
+		for k in n_front:
 			var off: float = GATE_W * 0.5 + WALL_LEN * (float(k) + 0.5)
 			_wall(cx + sx * off, cz + hd, h, 0.0)
-	# 背面（-Z）：3 段 + 栅栏 4
-	for k in 3:
-		_wall(cx + (float(k) - 1.0) * WALL_LEN, cz - hd, h, 0.0)
-	_fence(cx + 1.5 * WALL_LEN, cz - hd, h, 0.0)
+	# 背面（-Z）：n_back 段居中 + 栅栏补右端
+	for k in n_back:
+		_wall(cx + (float(k) - (float(n_back) - 1.0) * 0.5) * WALL_LEN, cz - hd, h, 0.0)
+	var back_gap: float = w - WALL_LEN * float(n_back)
+	if back_gap >= 3.0:
+		_fence(cx + float(n_back) * WALL_LEN * 0.5 + back_gap * 0.5, cz - hd, h, 0.0)
 	# 两侧（±X）
 	for sx: float in [-1.0, 1.0]:
-		for k in 3:
-			_wall(cx + sx * hw, cz + (float(k) - 1.0) * WALL_LEN, h, PI * 0.5)
-	# 四角转角件（盖住两段墙的重叠，避免"丁字路口"）
+		for k in n_side:
+			_wall(cx + sx * hw, cz + (float(k) - (float(n_side) - 1.0) * 0.5) * WALL_LEN, h, PI * 0.5)
+	# 四角转角件
 	for sx2: float in [-1.0, 1.0]:
 		for sz2: float in [-1.0, 1.0]:
 			var cyaw: float = 0.0
@@ -331,17 +369,35 @@ func _palace(cx: float, cz: float, h: float) -> void:
 
 # ---------------------------------------------------------------- 摆放
 func _place(name: String, pos: Vector3, yaw: float) -> void:
-	var mesh: Mesh = _mesh(name + "_lod1") if _far else null
-	if mesh == null:
-		mesh = _mesh(name)
-	if mesh == null:
-		return
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	add_child(mi)
-	mi.global_position = pos
-	mi.rotation.y = yaw
+	if not _inst.has(name):
+		_inst[name] = []
+	(_inst[name] as Array).append(Transform3D(Basis(Vector3.UP, yaw), pos))
+
+
+## 按构件类型合并成 MultiMesh（每种构件 1 个 draw call）
+func _flush_instances() -> void:
+	var total := 0
+	for nm in _inst.keys():
+		var list: Array = _inst[nm]
+		if list.is_empty():
+			continue
+		var mesh: Mesh = _mesh(String(nm) + "_lod1") if _far else null
+		if mesh == null:
+			mesh = _mesh(String(nm))
+		if mesh == null:
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i] as Transform3D)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(mmi)
+		total += list.size()
+	print("[城池] 合批 %d 件 / %d 种" % [total, _inst.size()])
 
 
 func _mesh(name: String) -> Mesh:
