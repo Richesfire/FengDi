@@ -24,7 +24,7 @@ uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disab
 // —— 城内道路（纹理绘制，不建几何）——
 uniform int road_count = 0;
 uniform vec4 road_city_a[8];   // xz=世界中心, z=城 half, w=路宽
-uniform vec4 road_city_b[8];   // x=环路半径, y=环路宽, z=城门外引道长度
+uniform vec4 road_city_b[8];   // x=方形环路半径, y=环路宽, z=城门外引道长度, w=巷道间距(0=无)
 uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
 uniform float road_strength = 0.9;
 uniform vec3 tint_a : source_color = vec3(0.96, 0.98, 0.90);
@@ -207,8 +207,20 @@ void fragment() {
 		float gate_len = B.z;
 		float gate = 1.0 - smoothstep(rw, rw + aa, abs(d.x));
 		gate *= step(hf - 1.0, abs(d.y)) * (1.0 - smoothstep(hf + gate_len, hf + gate_len + 3.0, abs(d.y)));
-		float ring = 1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(length(d) - B.x));
+		// 方形环路（切比雪夫距离），与方形城台一致，不再是圆
+		float cheb = max(abs(d.x), abs(d.y));
+		float ring = 1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(cheb - B.x));
+		// 巷道网：每 B.w 米一条（0 = 关闭），只画城内，弱于主街
+		float lane = 0.0;
+		if (B.w > 1.0) {
+			float lx = abs(fract(d.x / B.w + 0.5) - 0.5) * B.w;
+			float lw = 2.0;
+			lane = 1.0 - smoothstep(lw, lw + aa, lx);
+			lane *= in_box * 0.55;
+			lane *= 1.0 - max(cross_x, cross_z);
+		}
 		float m = max(max(cross_x, cross_z) * in_box, max(ring * in_box, gate));
+		m = max(m, lane);
 		road_m = max(road_m, m);
 	}
 	if (road_m > 0.001) {

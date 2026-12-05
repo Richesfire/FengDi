@@ -733,7 +733,7 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 		var n: Dictionary = near[i]
 		var half: float = float(n["half"])
 		a_arr.append(Vector4(float(n["x"]), float(n["z"]), half, float(n["road_w"])))
-		b_arr.append(Vector4(half * 0.80, float(n["road_w"]) * 0.7, 90.0, 0.0))
+		b_arr.append(Vector4(half * 0.80, 14.0, 90.0, 64.0))   # 方形环路 / 环路宽 / 引道 / 巷道间距
 	# 不足 8 个补零
 	while a_arr.size() < 8:
 		a_arr.append(Vector4.ZERO)
