@@ -528,7 +528,8 @@ func _city_test() -> void:
 				continue
 			var slon := float(s2.get("lon", 0.0))
 			var slat := float(s2.get("lat", 0.0))
-			var half := 760.0 if kind == "都" else 420.0
+			var nm := String(s2.get("name", ""))
+			var half := 1500.0 if nm == "咸阳" else (760.0 if kind == "都" else 420.0)
 			var mdeg := 111320.0 * cos(deg_to_rad(slat))
 			var smn := 1e9
 			var smx := -1e9
@@ -537,14 +538,17 @@ func _city_test() -> void:
 				for j in 5:
 					var qx: float = (float(i) - 2.0) * 0.5 * half
 					var qz: float = (float(j) - 2.0) * 0.5 * half
-					var qh: float = Gen.height_ll(slon + qx / mdeg, slat - qz / 110540.0, 0.0)
+					var qll_lon: float = slon + qx / mdeg
+					var qll_lat: float = slat - qz / 110540.0
+					var qh: float = Gen.height_ll(qll_lon, qll_lat, 0.0) - Gen.city_relief(qll_lon, qll_lat)
 					smn = minf(smn, qh)
 					smx = maxf(smx, qh)
 			var h_plat := maxf(Gen.height_ll(slon, slat, 0.0), smx + 0.2)
 			for sx: float in [-1.0, 1.0]:
 				for sz: float in [-1.0, 1.0]:
-					var gh: float = Gen.height_ll(slon + sx * half * 1.01 / mdeg,
-							slat - sz * half * 1.01 / 110540.0, 0.0)
+					var gll_lon: float = slon + sx * half * 1.01 / mdeg
+					var gll_lat: float = slat - sz * half * 1.01 / 110540.0
+					var gh: float = Gen.height_ll(gll_lon, gll_lat, 0.0) - Gen.city_relief(gll_lon, gll_lat)
 					corner = maxf(corner, gh - h_plat)
 			var skirt := clampf(h_plat - smn + 0.8, 0.0, 3.0)
 			if (smx - smn) > 0.6 or corner > 0.6 or skirt > 3.2:
