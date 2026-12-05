@@ -20,6 +20,13 @@ uniform float veg_center = 0.75;
 uniform float world_lon = 0.0;
 uniform float world_lat = 0.0;
 uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
+
+// —— 城内道路（纹理绘制，不建几何）——
+uniform int road_count = 0;
+uniform vec4 road_city_a[8];   // xz=世界中心, z=城 half, w=路宽
+uniform vec4 road_city_b[8];   // x=环路半径, y=环路宽, z=城门外引道长度
+uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
+uniform float road_strength = 0.9;
 uniform vec3 tint_a : source_color = vec3(0.96, 0.98, 0.90);
 uniform vec3 tint_b : source_color = vec3(0.98, 0.95, 0.86);
 
@@ -183,6 +190,33 @@ void fragment() {
 	float far_mix = smoothstep(700.0, 2200.0, distance(wpos, CAMERA_POSITION_WORLD));
 	far_n = mix(far_n, far_n * 0.6 + far_n2 * 0.4, far_mix);
 	vec3 ground_far = c * (0.86 + 0.30 * far_n);
+
+	// —— 城内道路：十字主街 + 环路 + 城门引道，全部按世界坐标算 ——
+	float road_m = 0.0;
+	for (int i = 0; i < 8; i++) {
+		if (i >= road_count) break;
+		vec4 A = road_city_a[i];
+		vec4 B = road_city_b[i];
+		vec2 d = wpos.xz - A.xy;
+		float hf = A.z;
+		float rw = A.w * 0.5;
+		float aa = 1.6;   // 边缘柔化（米）
+		float in_box = 1.0 - smoothstep(hf, hf + 3.0, max(abs(d.x), abs(d.y)));
+		float cross_x = 1.0 - smoothstep(rw, rw + aa, abs(d.y));
+		float cross_z = 1.0 - smoothstep(rw, rw + aa, abs(d.x));
+		float gate_len = B.z;
+		float gate = 1.0 - smoothstep(rw, rw + aa, abs(d.x));
+		gate *= step(hf - 1.0, abs(d.y)) * (1.0 - smoothstep(hf + gate_len, hf + gate_len + 3.0, abs(d.y)));
+		float ring = 1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(length(d) - B.x));
+		float m = max(max(cross_x, cross_z) * in_box, max(ring * in_box, gate));
+		road_m = max(road_m, m);
+	}
+	if (road_m > 0.001) {
+		float rn = texture(noise_tex, wpos.xz * 0.085).r;
+		vec3 rc = road_color * (0.88 + 0.24 * rn);
+		ground = mix(ground, rc, road_m * road_strength);
+	}
+
 	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);
 
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"

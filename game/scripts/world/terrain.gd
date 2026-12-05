@@ -695,6 +695,61 @@ func _aridity_tex() -> ImageTexture:
 	return _aridity_cache
 
 
+
+## 把最近 8 座「都/城」的道路参数写进地形材质（着色器用世界坐标画路）
+func _update_road_uniforms(mat: ShaderMaterial) -> void:
+	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
+	if f == null:
+		mat.set_shader_parameter("road_count", 0)
+		return
+	var js: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(js) != TYPE_DICTIONARY:
+		mat.set_shader_parameter("road_count", 0)
+		return
+	var near: Array = []
+	var dbg_total := 0
+	var dbg_min := 1e12
+	for s2 in js.get("settlements", []):
+		var kind := String(s2.get("kind", ""))
+		if kind != "都" and kind != "城":
+			continue
+		var lon := float(s2.get("lon", 0.0))
+		var lat := float(s2.get("lat", 0.0))
+		dbg_total += 1
+		var d := TG.distance_m(lon, lat, center_lon, center_lat)
+		dbg_min = minf(dbg_min, d)
+		if d > 12000.0:
+			continue
+		var half := 760.0 if kind == "都" else 420.0
+		var wx := (lon - center_lon) * 111320.0 * cos(deg_to_rad(center_lat))
+		var wz := -(lat - center_lat) * 110540.0
+		near.append({"d": d, "x": wx, "z": wz, "half": half,
+				"road_w": 20.0 if kind == "都" else 14.0})
+	near.sort_custom(func(a, b): return a["d"] < b["d"])
+	var a_arr: Array[Vector4] = []
+	var b_arr: Array[Vector4] = []
+	for i in mini(near.size(), 8):
+		var n: Dictionary = near[i]
+		var half: float = float(n["half"])
+		a_arr.append(Vector4(float(n["x"]), float(n["z"]), half, float(n["road_w"])))
+		b_arr.append(Vector4(half * 0.80, float(n["road_w"]) * 0.7, 90.0, 0.0))
+	# 不足 8 个补零
+	while a_arr.size() < 8:
+		a_arr.append(Vector4.ZERO)
+		b_arr.append(Vector4.ZERO)
+	mat.set_shader_parameter("road_city_a", a_arr)
+	mat.set_shader_parameter("road_city_b", b_arr)
+	mat.set_shader_parameter("road_count", mini(near.size(), 8))
+	var cnt := mini(near.size(), 8)
+	var head := ""
+	if cnt > 0:
+		var n0: Dictionary = near[0]
+		head = " 首城 中心(%.0f,%.0f) half=%.0f 路宽=%.0f 环路=%.0f" % [float(n0["x"]), float(n0["z"]),
+				float(n0["half"]), float(n0["road_w"]), float(n0["half"]) * 0.8]
+	print("[地形] 道路着色 %d 座城（候选 %d，最近 %.0f m）%s" % [cnt, dbg_total, dbg_min, head])
+
+
 func _mat() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
@@ -721,6 +776,7 @@ func _mat() -> ShaderMaterial:
 	# 雪线随纬度：赤道约 4800 m，45° 约 2775 m，60° 约 2100 m，70° 约 1650 m
 	# （以前固定 2800 m，阿尔卑斯 2737 m 差一点没雪、西伯利亚/加拿大更不可能有雪）
 	m.set_shader_parameter("snow_line", clampf(4800.0 - 45.0 * absf(center_lat), 600.0, 5200.0))
+	_update_road_uniforms(m)
 	return m
 
 
