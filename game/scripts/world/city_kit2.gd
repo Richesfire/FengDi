@@ -143,8 +143,10 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		_lantern(x - road_w * 0.5 - 3.2, lz, h)
 
 
-	var terr2 := get_parent()
-	if terr2 != null and terr2.has_method("set_road_blocks"):
+	var terr2: Node = get_parent()
+	while terr2 != null and not terr2.has_method("set_road_blocks"):
+		terr2 = terr2.get_parent()
+	if terr2 != null:
 		var markets: Array = [[mkt_x, mkt_z, 30.0, 22.0]]
 		if is_du:
 			markets.append([m2x, m2z, 26.0, 20.0])

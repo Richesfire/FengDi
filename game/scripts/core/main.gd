@@ -3760,12 +3760,16 @@ func _setup_world() -> void:
 	sun.light_energy = 1.35
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 1400.0
+	sun.directional_shadow_max_distance = 620.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.5
-	sun.shadow_blur = 1.0
-	sun.shadow_opacity = 0.9
+	sun.shadow_bias = 0.07
+	sun.shadow_normal_bias = 1.0
+	sun.shadow_blur = 1.2
+	sun.shadow_opacity = 0.72
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_split_1 = 0.10
+	sun.directional_shadow_split_2 = 0.22
+	sun.directional_shadow_split_3 = 0.48
 	add_child(sun)
 	_sun = sun
 	print("[世界] 天空 + 太阳已建")
