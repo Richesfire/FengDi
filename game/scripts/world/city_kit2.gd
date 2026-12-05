@@ -351,6 +351,10 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_wall_rect(x, pal_z, pal_w, pal_d, "cn_wall_a", 16.0)
 	var gy: float = _ground_y(x, pal_z + pal_d * 0.5)
 	_place("cn_gate", Vector3(x, gy, pal_z + pal_d * 0.5), 0.0)
+	# 宫城其余三面开门（东/西/北），不是只有南门
+	_place("cn_yard_gate", Vector3(x, _ground_y(x, pal_z - pal_d * 0.5), pal_z - pal_d * 0.5), PI)
+	_place("cn_yard_gate", Vector3(x - pal_w * 0.5, _ground_y(x - pal_w * 0.5, pal_z), pal_z), -PI * 0.5)
+	_place("cn_yard_gate", Vector3(x + pal_w * 0.5, _ground_y(x + pal_w * 0.5, pal_z), pal_z), PI * 0.5)
 	# 正殿（放大）+ 后寝 + 官署 + 阙
 	var hz: float = pal_z - pal_d * 0.05
 	_lp_scaled(x, hz, 0.0, "cn_hall", 3.0, 0.0, 0.0)
@@ -554,7 +558,9 @@ func _market_plaza(cx: float, cz: float, h: float, w: float, d: float, _rng: Ran
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for v in [Vector3(cx - hw, h + 0.05, cz - hd), Vector3(cx + hw, h + 0.05, cz - hd),
-			Vector3(cx + hw, h + 0.05, cz + hd), Vector3(cx - hw, h + 0.05, cz + hd)]:
+			Vector3(cx + hw, h + 0.05, cz + hd),
+			Vector3(cx - hw, h + 0.05, cz - hd), Vector3(cx + hw, h + 0.05, cz + hd),
+			Vector3(cx - hw, h + 0.05, cz + hd)]:
 		st.add_vertex(v)
 	st.generate_normals()
 	var mesh := st.commit()

@@ -219,6 +219,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 
 	# —— 城墙：四面，南/北（或仅南）留门洞 ——
 	var gates := int(kit["gates"])
+	var capital_city: bool = half >= 1200.0
+	if capital_city:
+		gates = 4
 	var wall_mesh: Mesh = _mod("cn_wall_a")
 	var gate_mesh: Mesh = _mod("cn_gate")
 	var gate_w := 24.0   # 与 cn_gate 实测宽度一致（LOD1 24.0），瓮城内宽也是 24
@@ -231,7 +234,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var si := 0
 	for sd in sides:
 		var dir: Vector3 = sd["dir"]
-		var has_gate := (si == 1) or (gates >= 2 and si == 0)
+		var has_gate := (si == 1) or (gates >= 2 and si == 0) or capital_city
 		if wall_mesh != null:
 			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h - 2.0)
 			si += 1
@@ -302,21 +305,29 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# —— 瓮城：南门必有，北门 gates>=2；模型 +Z 朝外，底部 −6 同城墙下沉 ——
 	var weng_mesh: Mesh = _mod("cn_wengcheng")
 	if weng_mesh != null:
-		var gate_dirs: Array = [1.0]
+		var gate_poses: Array = [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI]]
 		if gates >= 2:
-			gate_dirs.append(-1.0)
-		for gd in gate_dirs:
-			var sgn: float = gd
-			var wz: float = z + sgn * (half + 2.0)
+			pass
+		if capital_city:
+			gate_poses = [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI],
+					[Vector3(1, 0, 0), PI * 0.5], [Vector3(-1, 0, 0), -PI * 0.5]]
+		for gp in gate_poses:
+			var gdir: Vector3 = gp[0]
+			var gyaw: float = float(gp[1])
+			var wx: float = x + gdir.x * (half + 2.0)
+			var wz: float = z + gdir.z * (half + 2.0)
 			var wi := MeshInstance3D.new()
 			wi.mesh = weng_mesh
-			wi.position = Vector3(x, h, wz)
-			wi.rotation.y = 0.0 if sgn > 0.0 else PI
+			wi.position = Vector3(wx, h, wz)
+			wi.rotation.y = gyaw
 			add_child(wi)
-			# 碰撞：左右墙 + 端墙
+			# 碰撞：左右墙 + 端墙（按城墙朝向旋转）
+			var basis := Basis(Vector3.UP, gyaw)
 			for sx: float in [-1.0, 1.0]:
-				_add_collider(Vector3(x + sx * 15.0, h + 5.0, wz + sgn * 10.0), Vector3(6.0, 14.0, 20.0))
-			_add_collider(Vector3(x, h + 5.0, wz + sgn * 20.0), Vector3(36.0, 14.0, 6.0))
+				var off := basis * Vector3(sx * 15.0, 0.0, 10.0)
+				_add_collider(Vector3(wx + off.x, h + 5.0, wz + off.z), Vector3(6.0, 14.0, 20.0))
+			var end_off := basis * Vector3(0.0, 0.0, 20.0)
+			_add_collider(Vector3(wx + end_off.x, h + 5.0, wz + end_off.z), Vector3(36.0, 14.0, 6.0))
 
 	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
 	var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
