@@ -167,6 +167,7 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 			markets.append([m2x, m2z, 26.0, 20.0])
 		terr2.set_road_blocks(keep, markets)
 
+	_outside_props(x, z, half, road_w, rng)
 	_fields(city, x, z, half, is_du, rng)
 	_flush_instances()
 	print("[城池] 组装用时 %d ms" % (Time.get_ticks_msec() - t0))
@@ -262,6 +263,32 @@ func _near_lane(dx: float, dz: float) -> bool:
 	if fz < hwd or fz > LANE_PITCH - hwd:
 		return true
 	return false
+
+
+## 城外：界碑（门外主路两侧）、驿站（路旁偏一点）、墓地（远离主路）
+func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
+	var gate_z: float = cz + half
+	for sx: float in [-1.0, 1.0]:
+		var sx2: float = cx + sx * (road_w * 0.5 + 7.0)
+		var sz2: float = gate_z + 90.0
+		_place("cn_stele", Vector3(sx2, _ground_y(sx2, sz2), sz2), 0.0)
+	var px: float = cx + road_w * 0.5 + 26.0
+	var pz: float = gate_z + 230.0
+	_place("cn_post", Vector3(px, _ground_y(px, pz), pz), PI * 0.5)
+	for k in 2:
+		var pz2: float = pz + 14.0 * float(k + 1)
+		_place("cn_fence", Vector3(px + 10.0, _ground_y(px + 10.0, pz2), pz2), PI * 0.5)
+	# 墓地：城外 1.25 倍半径、偏离主路
+	var ang: float = PI * 0.5 + PI * (0.55 + rng.randf() * 0.25)
+	var gx: float = cx + cos(ang) * half * 1.28
+	var gz: float = cz + sin(ang) * half * 1.28
+	for i in 3:
+		for j in 3:
+			if rng.randf() < 0.25:
+				continue
+			var gxx: float = gx + 7.0 * float(i) - 7.0
+			var gzz: float = gz + 7.0 * float(j) - 7.0
+			_place("cn_grave", Vector3(gxx, _ground_y(gxx, gzz), gzz), rng.randf() * TAU)
 
 
 func _ground_y(wx: float, wz: float) -> float:
@@ -438,6 +465,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		terr = terr.get_parent()
 	if terr != null:
 		terr.set_road_blocks([[x, pal_z, pal_w * 0.5, pal_d * 0.5]], _market_rects)
+	_outside_props(x, z, half, road_w, rng)
 
 
 ## 坊间大街：沿 300 m 坊格边界铺 20 m 宽的土路，高度跟随城内起伏
