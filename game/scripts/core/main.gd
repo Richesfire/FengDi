@@ -317,6 +317,7 @@ func _exit_soul() -> void:
 		_cam.transform = _soul_cam_xform        # 视角归位（位置 + 朝向都恢复）
 	player.set_process(true)
 	player.set_process_input(true)
+	_soul_restore_moves()
 	_soul_pitch = 0.0
 	print("[世界] 回到身体")
 
@@ -324,8 +325,14 @@ func _exit_soul() -> void:
 func _soul_fly(delta: float) -> void:
 	if not _soul or _cam == null:
 		return
-	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var dir := Vector3(iv.x, 0.0, iv.y)
+	# 直接读键：灵魂期间移动动作会被释放，身体不会跟着走
+	var left := Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
+	var right := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
+	var fwd := Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+	var back := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
+	var dir := Vector3(
+			(1.0 if right else 0.0) - (1.0 if left else 0.0), 0.0,
+			(1.0 if back else 0.0) - (1.0 if fwd else 0.0))
 	if Input.is_key_pressed(KEY_SPACE):
 		dir.y += 1.0
 	if Input.is_key_pressed(KEY_Z):
@@ -1018,20 +1025,27 @@ func _debug_soul_ride_test() -> void:
 	var riding0: bool = bool(player.get("riding"))
 	var hp0: Vector3 = horse.global_position
 	_enter_soul()
-	Input.action_press("move_forward")
+	var cam0: Vector3 = _cam.global_position
+	var wk := InputEventKey.new()
+	wk.keycode = KEY_W
+	wk.physical_keycode = KEY_W
+	wk.pressed = true
+	Input.parse_input_event(wk)
 	var max_gap := 0.0
 	for _k in 10:
 		await get_tree().create_timer(0.1).timeout
 		max_gap = maxf(max_gap, player.global_position.distance_to(horse.global_position))
-	Input.action_release("move_forward")
+	wk.pressed = false
+	Input.parse_input_event(wk)
 	var horse_moved: float = hp0.distance_to(horse.global_position)
+	var cam_moved: float = cam0.distance_to(_cam.global_position)
 	_exit_soul()
 	await get_tree().create_timer(0.3).timeout
 	var riding1: bool = bool(player.get("riding"))
 	var gap: float = player.global_position.distance_to(horse.global_position)
-	print("[灵魂·骑乘] 上马=%s 灵魂中马位移=%.2f m 人马最大距=%.1f m 退出后骑马=%s → %s"
-			% [str(riding0), horse_moved, max_gap, str(riding1),
-			"PASS" if riding0 and horse_moved > 1.0 and max_gap < 5.0 and riding1 and gap < 5.0 else "FAIL"])
+	print("[灵魂·骑乘] 上马=%s 灵魂镜头位移=%.1f m 马位移=%.2f m（应≈0） 人马最大距=%.1f m 退出后骑马=%s → %s"
+			% [str(riding0), cam_moved, horse_moved, max_gap, str(riding1),
+			"PASS" if riding0 and cam_moved > 5.0 and horse_moved < 1.0 and max_gap < 5.0 and riding1 and gap < 5.0 else "FAIL"])
 	get_tree().quit()
 
 
@@ -1053,6 +1067,25 @@ func _debug_wait_test() -> void:
 	get_tree().quit()
 
 
+const _SOUL_MOVE_ACTIONS := ["move_forward", "move_back", "move_left", "move_right", "sprint", "jump"]
+const _SOUL_KEYS := {"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A,
+		"move_right": KEY_D, "sprint": KEY_SHIFT, "jump": KEY_SPACE}
+
+
+## 灵魂期间：把移动类动作放掉（身体 physics 轮询到的就是"没按"）
+func _soul_release_moves() -> void:
+	for a in _SOUL_MOVE_ACTIONS:
+		if Input.is_action_pressed(a):
+			Input.action_release(a)
+
+
+## 退出灵魂：仍按着的键把动作重新按下
+func _soul_restore_moves() -> void:
+	for a in _SOUL_MOVE_ACTIONS:
+		if Input.is_key_pressed(_SOUL_KEYS[a]):
+			Input.action_press(a)
+
+
 ## 灵魂模式自检：进入 → 前进/转视角 → 相机应移动、玩家不动 → 退出恢复
 func _debug_soul_test() -> void:
 	await get_tree().create_timer(1.0).timeout
@@ -1063,9 +1096,14 @@ func _debug_soul_test() -> void:
 	var mm := InputEventMouseMotion.new()
 	mm.relative = Vector2(120, 0)
 	Input.parse_input_event(mm)
-	Input.action_press("move_forward")
+	var wk := InputEventKey.new()
+	wk.keycode = KEY_W
+	wk.physical_keycode = KEY_W
+	wk.pressed = true
+	Input.parse_input_event(wk)
 	await get_tree().create_timer(0.8).timeout
-	Input.action_release("move_forward")
+	wk.pressed = false
+	Input.parse_input_event(wk)
 	var c1: Vector3 = _cam.global_position
 	var moved_cam: float = c0.distance_to(c1)
 	print("[灵魂] 相机位移 %.1f m，身体 physics=%s → %s"
@@ -4070,6 +4108,7 @@ func _process(delta: float) -> void:
 		boot_bar.queue_redraw()
 	if _soul:
 		_soul_fly(delta)
+		_soul_release_moves()
 		return
 	_poll_map_thread()
 	_detail_tick(delta)
