@@ -320,14 +320,19 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			wi.mesh = weng_mesh
 			wi.position = Vector3(wx, h, wz)
 			wi.rotation.y = gyaw
+			# 现实瓮城约 70×48，模型 36×20 → 放大（高度只抬 5%，避免高过城墙）
+			const WS := Vector3(1.90, 1.05, 2.40)
+			wi.scale = WS
 			add_child(wi)
-			# 碰撞：左右墙 + 端墙（按城墙朝向旋转）
+			# 碰撞：左右墙 + 端墙（按放大后的尺寸）
 			var basis := Basis(Vector3.UP, gyaw)
 			for sx: float in [-1.0, 1.0]:
-				var off := basis * Vector3(sx * 15.0, 0.0, 10.0)
-				_add_collider(Vector3(wx + off.x, h + 5.0, wz + off.z), Vector3(6.0, 14.0, 20.0))
-			var end_off := basis * Vector3(0.0, 0.0, 20.0)
-			_add_collider(Vector3(wx + end_off.x, h + 5.0, wz + end_off.z), Vector3(36.0, 14.0, 6.0))
+				var off := basis * Vector3(sx * 15.0 * WS.x, 0.0, 10.0 * WS.z)
+				_add_collider(Vector3(wx + off.x, h + 6.0, wz + off.z),
+						Vector3(6.0 * WS.x, 15.0, 20.0 * WS.z))
+			var end_off := basis * Vector3(0.0, 0.0, 20.0 * WS.z)
+			_add_collider(Vector3(wx + end_off.x, h + 6.0, wz + end_off.z),
+					Vector3(36.0 * WS.x, 15.0, 6.0 * WS.z))
 
 	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
 	var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()

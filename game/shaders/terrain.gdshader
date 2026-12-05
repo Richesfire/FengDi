@@ -197,6 +197,7 @@ void fragment() {
 
 	// —— 城内道路：十字主街 + 环路 + 城门引道，全部按世界坐标算 ——
 	float road_m = 0.0;
+	float city_mask = 0.0;
 	for (int i = 0; i < 8; i++) {
 		if (i >= road_count) break;
 		vec4 A = road_city_a[i];
@@ -213,6 +214,7 @@ void fragment() {
 		gate *= step(hf - 1.0, abs(d.y)) * (1.0 - smoothstep(hf + gate_len, hf + gate_len + 3.0, abs(d.y)));
 		// 方形环路（切比雪夫距离），与方形城台一致，不再是圆
 		float cheb = max(abs(d.x), abs(d.y));
+		city_mask = max(city_mask, 1.0 - smoothstep(A.z, A.z + 4.0, cheb));
 		float ring = 1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(cheb - B.x));
 		// 巷道网：每 B.w 米一条，中心在 B.w/2 处（正好落在两排院落之间的缝里）
 		// 轻微摆动 + 噪声断续，不用尺子画直线
@@ -256,6 +258,14 @@ void fragment() {
 		vec3 rc = road_color * (0.88 + 0.24 * rn);
 		ground = mix(ground, rc, road_m * road_strength);
 	}
+	// 城内：夯土地面（不再是草地），让坊内巷道/空地能读出来
+	if (city_mask > 0.001) {
+		float cn = texture(noise_tex, wpos.xz * 0.09).r;
+		vec3 packed = vec3(0.50, 0.45, 0.35) * (0.88 + 0.22 * cn);
+		packed = mix(packed, vec3(0.56, 0.50, 0.39), 0.35);
+		ground = mix(ground, packed, city_mask * 0.62);
+	}
+
 	// 集市：干硬踩实的土（比草地干、比道路亮），大块区域一眼可辨
 	float mk = 0.0;
 	for (int q = 0; q < 2; q++) {
