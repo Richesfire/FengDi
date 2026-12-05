@@ -140,6 +140,18 @@ func _courtyard(cx: float, cz: float, h: float, yaw: float, rng: RandomNumberGen
 	for sx: float in [-1.0, 1.0]:
 		for k in 3:
 			_wall(cx + sx * hw, cz + (float(k) - 1.0) * WALL_LEN, h, PI * 0.5)
+	# 四角转角件（盖住两段墙的重叠，避免"丁字路口"）
+	for sx2: float in [-1.0, 1.0]:
+		for sz2: float in [-1.0, 1.0]:
+			var cyaw: float = 0.0
+			if sx2 > 0.0 and sz2 > 0.0:
+				cyaw = PI
+			elif sx2 > 0.0 and sz2 < 0.0:
+				cyaw = -PI * 0.5
+			elif sx2 < 0.0 and sz2 > 0.0:
+				cyaw = PI * 0.5
+			_place("cn_yard_corner", Vector3(cx + sx2 * hw, h, cz + sz2 * hd), cyaw)
+
 	# 正堂：靠后，台明 12×8 居中
 	var hall_z := cz - hd + 4.0 + 4.0
 	# 抽签：正堂 / d / e / a-c（都 60/20/10/10，城 50/20/15/15）
