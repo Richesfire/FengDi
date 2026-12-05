@@ -1782,6 +1782,7 @@ func _draw_brocade(sr: Rect2, pad_x: float, pad_y: float) -> void:
 ## 聚落层：城市画平面简图，村庄随缩放渐显
 func _draw_settlements(sr: Rect2) -> void:
 	return    # 大城图标已废弃：统一由 _draw_settle_layer 画（用户 2026-11-27：这些图案不要了）
+	@warning_ignore("unreachable_code")
 	if terrain == null:
 		return
 	# 城市：平面简图（城墙 + 十字街 + 街区）
@@ -4717,7 +4718,7 @@ func _load_settlements() -> void:
 	var fi := FileAccess.open(SETTLE_CFG, FileAccess.READ)
 	if fi == null:
 		return
-	var t := fi.get_modified_time(SETTLE_CFG)
+	var t := FileAccess.get_modified_time(SETTLE_CFG)
 	fi.close()
 	if t == _settle_mtime:
 		return

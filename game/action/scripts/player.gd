@@ -214,19 +214,19 @@ func _ready():
 			if tree.has_node("attack_state"):
 				_attack_sm_node = tree.get_node("attack_state") as AnimationNodeStateMachine
 				if combo_transition:
-					combo_transition.advance_mode = 0
+					combo_transition.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
 				for from_dir in ["left", "right", "up", "thrust"]:
 					for to_dir in ["left", "right", "up", "thrust"]:
 						var from_state := StringName("attack_" + from_dir + "_recover")
 						var to_state := StringName("attack_" + to_dir + "_raise")
 						if _attack_sm_node.has_transition(from_state, to_state):
 							_attack_sm_node.remove_transition(from_state, to_state)
-						var tr := AnimationNodeStateMachineTransition.new()
-						tr.xfade_time = 0.3
-						tr.priority = 10
-						tr.advance_mode = 0
-						_attack_sm_node.add_transition(from_state, to_state, tr)
-						_combo_recover_transitions.append(tr)
+						var trans := AnimationNodeStateMachineTransition.new()
+						trans.xfade_time = 0.3
+						trans.priority = 10
+						trans.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
+						_attack_sm_node.add_transition(from_state, to_state, trans)
+						_combo_recover_transitions.append(trans)
 				_setup_combo_raises()
 				_disable_block_auto_transitions()
 				_setup_ride_attack_anims(tree.get_node("attack_state"))
@@ -615,14 +615,14 @@ func _apply_ride_twist(delta: float) -> void:
 func _add_combo_transition(from_state: StringName, to_state: StringName, fade: float) -> void:
 	if _attack_sm_node.has_transition(from_state, to_state):
 		return
-	var tr := AnimationNodeStateMachineTransition.new()
-	tr.xfade_time = fade
+	var trans := AnimationNodeStateMachineTransition.new()
+	trans.xfade_time = fade
 	if combo_transition and combo_transition.xfade_curve:
-		tr.xfade_curve = combo_transition.xfade_curve
-	tr.priority = 20
-	tr.advance_mode = 0
-	_attack_sm_node.add_transition(from_state, to_state, tr)
-	_combo_raise_transitions.append(tr)
+		trans.xfade_curve = combo_transition.xfade_curve
+	trans.priority = 20
+	trans.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
+	_attack_sm_node.add_transition(from_state, to_state, trans)
+	_combo_raise_transitions.append(trans)
 
 func _setup_combo_raises() -> void:
 	var dirs: Array[String] = ["left", "right", "up", "thrust"]
@@ -638,7 +638,7 @@ func _setup_combo_raises() -> void:
 			_add_combo_transition(StringName("attack_" + from_dir + "_recover"), combo_state, fade)
 			_add_combo_transition(combo_state, StringName("attack_" + to_dir + "_swing"), 0.15)
 			_add_combo_transition(combo_state, StringName("attack_" + to_dir + "_raise"), 0.15)
-			for block_dir in ["up", "down", "left", "right"]:
+			for bd in ["up", "down", "left", "right"]:
 				_add_combo_transition(combo_state, StringName("block_" + block_dir), 0.15)
 			_add_combo_transition(combo_state, &"hit_weapon", 0.15)
 			_add_combo_transition(combo_state, &"death", 0.15)
@@ -652,7 +652,7 @@ func _setup_combo_raises() -> void:
 				_add_combo_transition(StringName("attack_" + from_dir + "_recover"), mid_state, 0.15)
 				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_swing"), 0.15)
 				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_raise"), 0.15)
-				for block_dir in ["up", "down", "left", "right"]:
+				for bd in ["up", "down", "left", "right"]:
 					_add_combo_transition(mid_state, StringName("block_" + block_dir), 0.15)
 				_add_combo_transition(mid_state, &"hit_weapon", 0.15)
 				_add_combo_transition(mid_state, &"death", 0.15)
@@ -695,7 +695,7 @@ func _disable_block_auto_transitions() -> void:
 	for i in _attack_sm_node.get_transition_count():
 		var from_name: String = String(_attack_sm_node.get_transition_from(i))
 		if from_name.begins_with("block_"):
-			_attack_sm_node.get_transition(i).advance_mode = 0
+			_attack_sm_node.get_transition(i).advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
 
 func _setup_ride_attack_anims(sm) -> void:
 	_attack_anim_nodes.clear()
@@ -1244,9 +1244,9 @@ func _set_combo_transition_time(_attack_name: String) -> void:
 	var blend_time: float = 0.15
 	if combo_transition:
 		combo_transition.xfade_time = blend_time
-		combo_transition.advance_mode = 0
-	for tr in _combo_recover_transitions:
-		tr.xfade_time = blend_time
+		combo_transition.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
+	for trans in _combo_recover_transitions:
+		trans.xfade_time = blend_time
 
 func _start_combo_mid_from_recover() -> bool:
 	if attack_sm == null or _attack_sm_node == null:
@@ -1542,12 +1542,12 @@ func _spawn_block_spark(hit_point: Vector3, hit_normal: Vector3) -> void:
 	if is_instance_valid(particles):
 		particles.queue_free()
 
-func try_block_incoming(attack_dir: String, serial: int) -> String:
+func try_block_incoming(atk_dir: String, serial: int) -> String:
 	if not is_blocking:
 		return ""
 	if serial == _last_blocked_enemy_serial:
 		return ""
-	if not _block_direction_matches(attack_dir):
+	if not _block_direction_matches(atk_dir):
 		return ""
 	_last_blocked_enemy_serial = serial
 	return block_dir
@@ -1711,10 +1711,10 @@ func _update_health_bar() -> void:
 	_health_bar.max_value = max_health
 	_health_bar.value = clampf(health, 0.0, max_health)
 
-func _block_direction_matches(attack_dir: String) -> bool:
-	if block_dir == "" or attack_dir == "":
+func _block_direction_matches(atk_dir: String) -> bool:
+	if block_dir == "" or atk_dir == "":
 		return false
-	match attack_dir:
+	match atk_dir:
 		"left":
 			return block_dir == "right"
 		"right":

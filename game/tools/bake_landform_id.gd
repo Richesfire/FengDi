@@ -6,7 +6,7 @@ const GP := preload("res://scripts/core/game_paths.gd")
 
 const W := 8192
 const H := 4096
-const OUT := GP.d("landform_id.bin")
+var OUT := GP.d("landform_id.bin")
 
 
 func _init() -> void:

@@ -1,4 +1,4 @@
-﻿extends CharacterBody3D
+extends CharacterBody3D
 
 # ============================================================
 # 敌人：真实持武器战斗 + 保持距离 + 随机攻击/格挡
@@ -172,17 +172,17 @@ func _make_anim_states(names: Array[String], fade: float) -> AnimationNodeStateM
 		for b in names:
 			if a == b:
 				continue
-			var tr := AnimationNodeStateMachineTransition.new()
-			tr.xfade_time = fade
-			tr.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
-			sm.add_transition(a, b, tr)
+			var trans := AnimationNodeStateMachineTransition.new()
+			trans.xfade_time = fade
+			trans.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+			sm.add_transition(a, b, trans)
 	return sm
 
 func _disable_block_auto_transitions(sm: AnimationNodeStateMachine) -> void:
 	for i in sm.get_transition_count():
 		var from_name: String = String(sm.get_transition_from(i))
 		if from_name.begins_with("s_block"):
-			sm.get_transition(i).advance_mode = 0
+			sm.get_transition(i).advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
 
 func _physics_process(delta: float) -> void:
 	if not active or _dead:
