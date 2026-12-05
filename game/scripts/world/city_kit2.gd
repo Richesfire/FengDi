@@ -56,9 +56,9 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	var mkt_z: float = z + 28.0 * 3.0
 	_market_plaza(mkt_x, mkt_z, h, 56.0, 40.0, rng)
 	keep.append([mkt_x, mkt_z, 30.0, 22.0])
+	var m2x: float = x - 34.0 * 3.0
+	var m2z: float = z + half * 0.26
 	if is_du:
-		var m2x: float = x - 34.0 * 3.0
-		var m2z: float = z + half * 0.26
 		_market_plaza(m2x, m2z, h, 48.0, 36.0, rng)
 		keep.append([m2x, m2z, 26.0, 20.0])
 
@@ -142,7 +142,13 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		_lantern(x + road_w * 0.5 + 3.2, lz, h)
 		_lantern(x - road_w * 0.5 - 3.2, lz, h)
 
-	_alleys(x, z, half, span, keep, rng)
+
+	var terr2 := get_parent()
+	if terr2 != null and terr2.has_method("set_road_blocks"):
+		var markets: Array = [[mkt_x, mkt_z, 30.0, 22.0]]
+		if is_du:
+			markets.append([m2x, m2z, 26.0, 20.0])
+		terr2.set_road_blocks(keep, markets)
 
 	_fields(city, x, z, half, is_du, rng)
 	_flush_instances()
