@@ -50,6 +50,7 @@ var look_locked := false
 var _soul_pos := Vector3.ZERO
 var _soul_pitch := 0.0
 var _soul_yaw := 0.0
+var _soul_cam_xform := Transform3D.IDENTITY
 const SOUL_SPEED := 150.0
 
 var ui_layer: CanvasLayer
@@ -293,11 +294,12 @@ func _enter_soul() -> void:
 		return
 	_soul = true
 	if _cam != null:
+		_soul_cam_xform = _cam.transform            # 先存"挂回身体后"要恢复的局部变换
 		_cam.top_level = true
 		_cam.current = true
 		_soul_pos = _cam.global_position
 		_soul_pitch = 0.0
-		_soul_yaw = float(player.get("cam_yaw")) if player.get("cam_yaw") != null else player.rotation.y
+		_soul_yaw = _cam.global_rotation.y
 	# 玩家整套处理都停掉：否则 IAS 的相机跟随会在 _process 里覆盖灵魂相机
 	player.set_physics_process(false)
 	player.set_process(false)
@@ -311,6 +313,7 @@ func _exit_soul() -> void:
 	_soul = false
 	if _cam != null:
 		_cam.top_level = false
+		_cam.transform = _soul_cam_xform        # 视角归位（位置 + 朝向都恢复）
 	player.set_process(true)
 	player.set_process_input(true)
 	player.set_physics_process(true)
@@ -1011,6 +1014,7 @@ func _debug_wait_test() -> void:
 func _debug_soul_test() -> void:
 	await get_tree().create_timer(1.0).timeout
 	var p0: Vector3 = player.global_position
+	var rot_before: Vector3 = _cam.global_rotation
 	_enter_soul()
 	await get_tree().create_timer(0.1).timeout
 	var c0: Vector3 = _cam.global_position
@@ -1028,7 +1032,9 @@ func _debug_soul_test() -> void:
 	_exit_soul()
 	await get_tree().create_timer(0.2).timeout
 	var ok_exit: bool = not _soul and not _cam.top_level and player.is_physics_processing()
-	print("[灵魂] 退出恢复 → ", "PASS" if ok_exit else "FAIL")
+	var view_err: float = rad_to_deg(rot_before.angle_to(_cam.global_rotation))
+	print("[灵魂] 退出恢复 → %s（视角偏差 %.2f°）"
+			% ["PASS" if ok_exit and view_err < 3.0 else "FAIL", view_err])
 	get_tree().quit()
 
 

@@ -160,120 +160,7 @@ func rebuild(clon: float, clat: float) -> void:
 
 
 
-## 护城河：高分辨率河道补丁（同地形材质）+ 内缩水面，不建石壁
-func _build_moat_water(x: float, z: float, half: float, h: float, clon: float, clat: float) -> void:
-	# 只给近处的城铺高精度河道（远处靠地形粗略下挖就行，省顶点）
-	if Vector2(x, z).length() > 2600.0:
-		return
-	var TGS: GDScript = load("res://scripts/world/terrain_gen.gd")
-	var r0: float = half * 1.03
-	var d_in: float = float(TGS.MOAT_BAND_IN)
-	var d_out: float = float(TGS.MOAT_BAND_OUT)
-	var gap := 9.0
-	var step_long := 8.0
-	var step_cross := 3.0
-	var depth_patch := 4.5
-	var mdeg: float = 111320.0 * cos(deg_to_rad(clat))
 
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var vcount := 0
-	for side in 4:
-		var a0: float = -r0 + d_in
-		var a1: float = r0 + d_out
-		var is_ns: bool = side < 2
-		var spans: Array = [[a0, -gap], [gap, a1]] if is_ns else [[a0, a1]]
-		for span in spans:
-			var sa: float = span[0]
-			var sb: float = span[1]
-			var n_long: int = maxi(1, int(ceil((sb - sa) / step_long)))
-			var n_cross: int = int((d_out - d_in) / step_cross)
-			for i in n_long:
-				var u0: float = sa + (sb - sa) * float(i) / float(n_long)
-				var u1: float = sa + (sb - sa) * float(i + 1) / float(n_long)
-				for j in n_cross:
-					var t0: float = float(j) / float(n_cross)
-					var t1: float = float(j + 1) / float(n_cross)
-					var p00 := _moat_vert(TGS, x, z, u0, t0, r0, depth_patch, clon, clat, mdeg, side)
-					var p10 := _moat_vert(TGS, x, z, u1, t0, r0, depth_patch, clon, clat, mdeg, side)
-					var p11 := _moat_vert(TGS, x, z, u1, t1, r0, depth_patch, clon, clat, mdeg, side)
-					var p01 := _moat_vert(TGS, x, z, u0, t1, r0, depth_patch, clon, clat, mdeg, side)
-					for v in [p00, p10, p11, p00, p11, p01]:
-						st.add_vertex(v)
-						vcount += 1
-	st.generate_normals()
-	var mesh := st.commit()
-	if mesh == null or mesh.get_surface_count() == 0:
-		return
-	var mat: Material = null
-	var terr := get_parent()
-	if terr != null and terr.has_method("_mat"):
-		mat = terr._mat()
-	if mat != null:
-		mesh.surface_set_material(0, mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	add_child(mi)
-
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	cs.shape = mesh.create_trimesh_shape()
-	body.add_child(cs)
-	add_child(body)
-
-	var wy: float = h - 1.2
-	var w_in: float = r0 + 0.8
-	var w_out: float = r0 + 11.2
-	var st2 := SurfaceTool.new()
-	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for sz: float in [1.0, -1.0]:
-		for span2 in [[-w_out, -gap], [gap, w_out]]:
-			_moat_quad(st2, Vector3(x + span2[0], wy, z + sz * w_in), Vector3(x + span2[1], wy, z + sz * w_in),
-					Vector3(x + span2[1], wy, z + sz * w_out), Vector3(x + span2[0], wy, z + sz * w_out))
-	for sx: float in [1.0, -1.0]:
-		_moat_quad(st2, Vector3(x + sx * w_in, wy, z - w_out), Vector3(x + sx * w_out, wy, z - w_out),
-				Vector3(x + sx * w_out, wy, z + w_out), Vector3(x + sx * w_in, wy, z + w_out))
-	var wm := st2.commit()
-	if wm != null and wm.get_surface_count() > 0:
-		var wmat := ShaderMaterial.new()
-		wmat.shader = load("res://shaders/water.gdshader")
-		wm.surface_set_material(0, wmat)
-		var wmi := MeshInstance3D.new()
-		wmi.mesh = wm
-		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(wmi)
-	print("[护城河] 河道补丁 %d 顶点" % vcount)
-
-
-func _moat_vert(TGS: GDScript, x: float, z: float, u: float, t: float, r0: float,
-		depth_patch: float, clon: float, clat: float, mdeg: float, side: int) -> Vector3:
-	var dist: float = (r0 + float(TGS.MOAT_BAND_IN)) + (float(TGS.MOAT_BAND_OUT) - float(TGS.MOAT_BAND_IN)) * t
-	var wx: float
-	var wz: float
-	match side:
-		0:
-			wx = x + u
-			wz = z - dist
-		1:
-			wx = x + u
-			wz = z + dist
-		2:
-			wx = x + dist
-			wz = z + u
-		_:
-			wx = x - dist
-			wz = z + u
-	var lon: float = clon + wx / mdeg
-	var lat: float = clat - wz / 110540.0
-	var base: float = float(TGS.height_ll(lon, lat, 0.0, false))
-	var depth: float = float(TGS.moat_profile(dist, r0 / 1.03, depth_patch))
-	return Vector3(wx, base - depth + 0.03, wz)
-
-
-func _moat_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	for v in [a, b, c, a, c, d]:
-		st.set_normal(Vector3.UP)
-		st.add_vertex(v)
 
 
 func _build_one(s: Dictionary, clon: float, clat: float) -> void:
@@ -410,9 +297,6 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	if bool(kit["merlon"]):
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
-
-	# —— 护城河水面（地形下挖在 terrain_gen.moat_carve 里做）——
-	_build_moat_water(x, z, half, h, clon, clat)
 
 	if sample_city:
 		var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
