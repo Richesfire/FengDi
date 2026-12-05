@@ -523,12 +523,16 @@ static func _ensure_grade() -> void:
 		if lon == 0.0 and lat == 0.0:
 			continue
 		var half := 760.0 if kind == "都" else 420.0
+		var is_capital: bool = String(s.get("name", "")) == "咸阳"
+		if is_capital:
+			half = 1500.0          # 咸阳按都城放大到 3 km
 		# 目标高程：用宏高程（含手工城压平），不要再走 height_ll（会递归）
 		var cb := city_blend(lon, lat)
 		var h := _macro(lon, lat, cb)
 		var idx := _grade.size()
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
-				"cos": cos(deg_to_rad(lat)), "lim": half + GRADE_BLEND_M})
+				"cos": cos(deg_to_rad(lat)), "lim": half + GRADE_BLEND_M,
+				"relief": is_capital})
 		var key := _grade_key(lon, lat)
 		for dx in range(-2, 3):
 			for dy in range(-2, 3):
@@ -1770,6 +1774,29 @@ static func _finish_carve(lon: float, lat: float, h: float, spacing: float) -> f
 	return carved
 
 
+## 城内起伏（只在标了 relief 的都城）：墙根与中轴保持平，中间轻轻起伏
+static func city_relief(lon: float, lat: float) -> float:
+	_ensure_grade()
+	var k := _grade_key(lon, lat)
+	if not _grade_cells.has(k):
+		return 0.0
+	var val := 0.0
+	for idx in (_grade_cells[k] as PackedInt32Array):
+		var g: Dictionary = _grade[idx]
+		if not bool(g.get("relief", false)):
+			continue
+		var half: float = float(g["half"])
+		var dx: float = (lon - float(g["lon"])) * 111320.0 * float(g["cos"])
+		var dy: float = (lat - float(g["lat"])) * 110540.0
+		var d: float = maxf(absf(dx), absf(dy))
+		if d > half * 0.95:
+			continue
+		var taper: float = smoothstep(half * 0.06, half * 0.20, d) * (1.0 - smoothstep(half * 0.72, half * 0.94, d))
+		var n: float = _fbm(dx / 380.0, dy / 380.0, 911, 3) - 0.5
+		val += n * 2.0 * 3.2 * taper
+	return val
+
+
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	var cb := city_blend(lon, lat)
 	var h := _macro(lon, lat, cb)
@@ -1779,13 +1806,13 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		h = lerpf(h, sb.y, sb.x)
 	var dscale := (1.0 - cb.x) * (1.0 - sb.x)   # 城市内地面保持平整
 	if dscale <= 0.001:
-		return h
+		return h + city_relief(lon, lat)
 	if spacing <= 0.0:
 		var w_near := RiverSurface.detail_weight(lon, lat)
 		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
 		# 玩家/植被按全精度取高度，也要挖槽 —— 否则站在"没挖开的幽灵地面"上，比河面高一截
-		return _finish_carve(lon, lat, hn, 6.0)
+		return _finish_carve(lon, lat, hn, 6.0) + city_relief(lon, lat)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
@@ -1808,7 +1835,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if need_rw:
 		h += df * 0.35 * rw
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(lon, lat, h, spacing)
+	return _finish_carve(lon, lat, h, spacing) + city_relief(lon, lat)
 
 
 # =====================================================================
