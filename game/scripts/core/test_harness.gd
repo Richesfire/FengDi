@@ -546,8 +546,8 @@ func _city_test() -> void:
 			var h_plat := maxf(Gen.height_ll(slon, slat, 0.0), smx + 0.2)
 			for sx: float in [-1.0, 1.0]:
 				for sz: float in [-1.0, 1.0]:
-					var gll_lon: float = slon + sx * half * 1.01 / mdeg
-					var gll_lat: float = slat - sz * half * 1.01 / 110540.0
+					var gll_lon: float = slon + sx * half / mdeg
+					var gll_lat: float = slat - sz * half / 110540.0
 					var gh: float = Gen.height_ll(gll_lon, gll_lat, 0.0) - Gen.city_relief(gll_lon, gll_lat)
 					corner = maxf(corner, gh - h_plat)
 			var skirt := clampf(h_plat - smn + 0.8, 0.0, 3.0)
