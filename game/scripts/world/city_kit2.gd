@@ -415,7 +415,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			_ward(wx, wz, 240.0, rng)
 			built += 1
 	print("[城池] 闾里 %d 个" % built)
-	_capital_streets(x, z, half, pal_z, pal_w, pal_d)
 	var terr := get_parent()
 	while terr != null and not terr.has_method("set_road_blocks"):
 		terr = terr.get_parent()
@@ -424,54 +423,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 
 
 ## 坊间大街：沿 300 m 坊格边界铺 20 m 宽的土路，高度跟随城内起伏
-func _capital_streets(x: float, z: float, half: float, pal_z: float, pal_w: float, pal_d: float) -> void:
-	var span: float = half * 0.88
-	var pitch := 300.0
-	var n: int = int(span * 2.0 / pitch) + 1
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.44, 0.38, 0.29)
-	mat.roughness = 1.0
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in n + 1:
-		var gx: float = x - span + pitch * float(i)
-		_street_strip(st, gx, z, true, span, 10.0, pal_z, pal_w, pal_d)
-		var gz: float = z - span + pitch * float(i)
-		_street_strip(st, x, gz, false, span, 10.0, pal_z, pal_w, pal_d)
-	var mesh := st.commit()
-	if mesh != null and mesh.get_surface_count() > 0:
-		mesh.surface_set_material(0, mat)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-
-
-func _street_strip(st: SurfaceTool, px: float, pz: float, vertical: bool, span: float,
-		width: float, pal_z: float, pal_w: float, pal_d: float) -> void:
-	# 分段：每 30 m 一段，跟随地形高度；宫城范围内断开
-	var a: float = -span
-	var b: float = span
-	var step := 30.0
-	var t: float = a
-	while t < b - 0.1:
-		var t2: float = minf(t + step, b)
-		var mid: float = (t + t2) * 0.5
-		var wx0: float = px if vertical else px + mid
-		var wz0: float = pz + mid if vertical else pz
-		var in_pal: bool = absf(wx0 - _x) < pal_w * 0.5 and absf(wz0 - pal_z) < pal_d * 0.5
-		if not in_pal:
-			var y0: float = _ground_y(px if vertical else px + t, (pz + t) if vertical else pz)
-			var y1: float = _ground_y(px if vertical else px + t2, (pz + t2) if vertical else pz)
-			if vertical:
-				_alley_quad(st, Vector3(px - width, y0 + 0.05, pz + t), Vector3(px + width, y0 + 0.05, pz + t),
-						Vector3(px + width, y1 + 0.05, pz + t2), Vector3(px - width, y1 + 0.05, pz + t2))
-			else:
-				_alley_quad(st, Vector3(px + t, y0 + 0.05, pz - width), Vector3(px + t, y0 + 0.05, pz + width),
-						Vector3(px + t2, y1 + 0.05, pz + width), Vector3(px + t2, y1 + 0.05, pz - width))
-		t = t2
-
-
 func _market_tint(cx: float, cz: float, half_size: float) -> void:
 	_market_rects.append([cx, cz, half_size, half_size])
 
@@ -484,18 +435,18 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 		_place("cn_yard_gate", Vector3(cx, _ground_y(cx, cz + size * 0.5), cz + size * 0.5), 0.0)
 		_place("cn_yard_gate", Vector3(cx, _ground_y(cx, cz - size * 0.5), cz - size * 0.5), PI)
 	# 内部院落
-	var hw: float = size * 0.5 - 8.0
+	var hw: float = size * 0.5 - 14.0 - 6.0
 	var step_x := 34.0
 	var step_z := 28.0
 	var nx: int = int(hw * 2.0 / step_x)
 	var nz: int = int(hw * 2.0 / step_z)
 	for ix in nx:
 		for iz in nz:
-			if rng.randf() < 0.12:
+			if rng.randf() < 0.06:
 				continue
 			var bx: float = cx - hw + step_x * (float(ix) + 0.5)
 			var bz: float = cz - hw + step_z * (float(iz) + 0.5)
-			var yaw: float = 0.0 if (absf(bz - cz) > absf(bx - cx)) else (PI * 0.5 if bx > cx else -PI * 0.5)
+			var yaw: float = 0.0 if (iz % 2 == 0) else PI
 			_courtyard_sized(bx, bz, _ground_y(bx, bz), YARD_W, YARD_D, yaw, rng, false)
 
 
@@ -512,6 +463,17 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 		var pz: float = cz - hd + seg * (float(k) + 0.5)
 		_place(nm, Vector3(cx - hw, _ground_y(cx - hw, pz), pz), PI * 0.5)
 		_place(nm, Vector3(cx + hw, _ground_y(cx + hw, pz), pz), PI * 0.5)
+	# 四角
+	for sx2: float in [-1.0, 1.0]:
+		for sz2: float in [-1.0, 1.0]:
+			var cyaw2: float = 0.0
+			if sx2 > 0.0 and sz2 > 0.0:
+				cyaw2 = PI
+			elif sx2 > 0.0 and sz2 < 0.0:
+				cyaw2 = -PI * 0.5
+			elif sx2 < 0.0 and sz2 > 0.0:
+				cyaw2 = PI * 0.5
+			_place("cn_yard_corner", Vector3(cx + sx2 * hw, _ground_y(cx + sx2 * hw, cz + sz2 * hd), cz + sz2 * hd), cyaw2)
 
 
 func _lp_scaled(cx: float, cz: float, yaw: float, nm: String, scl: float, lx: float, lz: float) -> void:
@@ -555,23 +517,6 @@ func _yamen(cx: float, cz: float, h: float) -> void:
 func _market_plaza(cx: float, cz: float, h: float, w: float, d: float, _rng: RandomNumberGenerator) -> void:
 	var hw := w * 0.5
 	var hd := d * 0.5
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for v in [Vector3(cx - hw, h + 0.05, cz - hd), Vector3(cx + hw, h + 0.05, cz - hd),
-			Vector3(cx + hw, h + 0.05, cz + hd),
-			Vector3(cx - hw, h + 0.05, cz - hd), Vector3(cx + hw, h + 0.05, cz + hd),
-			Vector3(cx - hw, h + 0.05, cz + hd)]:
-		st.add_vertex(v)
-	st.generate_normals()
-	var mesh := st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.45, 0.42, 0.35)
-	mat.roughness = 1.0
-	mesh.surface_set_material(0, mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
 
 	_place("cn_market", Vector3(cx - hw + 8.0, h, cz - hd + 8.0), 0.0)
 	_place("cn_market", Vector3(cx + hw - 8.0, h, cz - hd + 8.0), PI)

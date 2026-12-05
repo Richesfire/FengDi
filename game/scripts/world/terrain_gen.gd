@@ -1795,8 +1795,8 @@ static func city_relief(lon: float, lat: float) -> float:
 			continue
 		var n: float = _fbm(dx / 380.0, dy / 380.0, 911, 3) - 0.5
 		if d < half * 0.94:
-			var taper: float = smoothstep(half * 0.06, half * 0.20, d) * (1.0 - smoothstep(half * 0.72, half * 0.94, d))
-			val += n * 2.0 * 3.2 * taper
+			var taper: float = smoothstep(half * 0.05, half * 0.18, d) * (1.0 - smoothstep(half * 0.62, half * 0.88, d))
+			val += n * 2.0 * 1.5 * taper
 	return val
 
 
