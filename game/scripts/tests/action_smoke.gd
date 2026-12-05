@@ -35,14 +35,14 @@ func _enlarge_mount_areas() -> void:
 				cs.transform = Transform3D(Basis(), Vector3.ZERO)
 
 
-func _mouse(btn: int, down: bool) -> void:
+func _mouse(btn: MouseButton, down: bool) -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = btn
 	ev.pressed = down
 	Input.parse_input_event(ev)
 
 
-func _key(code: int, down: bool) -> void:
+func _key(code: Key, down: bool) -> void:
 	var ev := InputEventKey.new()
 	ev.keycode = code
 	ev.physical_keycode = code

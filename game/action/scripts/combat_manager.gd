@@ -5,7 +5,9 @@ extends Node
 # 处理伤害信号传递、击杀统计等全局战斗逻辑
 # ============================================================
 
+@warning_ignore("unused_signal")
 signal player_died
+@warning_ignore("unused_signal")
 signal enemy_died(enemy)
 
 func deal_damage(attacker: Node, target: Node, amount: float, attack_dir: String = ""):

@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 const GP := preload("res://scripts/core/game_paths.gd")
 func _init() -> void:
 	print("[路径] data_root=", GP.data_root())
