@@ -297,6 +297,25 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
 
+	# —— 瓮城：南门必有，北门 gates>=2；模型 +Z 朝外，底部 −6 同城墙下沉 ——
+	var weng_mesh: Mesh = _mod("cn_wengcheng")
+	if weng_mesh != null:
+		var gate_dirs: Array = [1.0]
+		if gates >= 2:
+			gate_dirs.append(-1.0)
+		for gd in gate_dirs:
+			var sgn: float = gd
+			var wz: float = z + sgn * (half + 2.0)
+			var wi := MeshInstance3D.new()
+			wi.mesh = weng_mesh
+			wi.position = Vector3(x, h, wz)
+			wi.rotation.y = 0.0 if sgn > 0.0 else PI
+			add_child(wi)
+			# 碰撞：左右墙 + 端墙
+			for sx: float in [-1.0, 1.0]:
+				_add_collider(Vector3(x + sx * 15.0, h + 5.0, wz + sgn * 10.0), Vector3(6.0, 14.0, 20.0))
+			_add_collider(Vector3(x, h + 5.0, wz + sgn * 20.0), Vector3(36.0, 14.0, 6.0))
+
 	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
 	var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
 	add_child(kit2)
