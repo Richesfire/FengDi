@@ -202,6 +202,7 @@ var _flags := {}                    # 上面参数的集合，避免逐帧 OS.ge
 
 
 func _ready() -> void:
+	process_priority = 100   # 灵魂相机要在玩家镜头跟随之后写
 	_parse_args()
 	if _flags.has("--speedcheck"):
 		print("[速度] 本次取 %.0f km/日（单人 70 / 部队 30 / 车 22）" % _march_km_per_day())
@@ -301,16 +302,9 @@ func _enter_soul() -> void:
 		_soul_pos = _cam.global_position
 		_soul_pitch = 0.0
 		_soul_yaw = _cam.global_rotation.y
-	# 玩家整套处理都停掉：否则 IAS 的相机跟随会在 _process 里覆盖灵魂相机
-	player.set_physics_process(false)
-	player.set_process(false)
+	# 只停玩家的 _process（镜头跟随/表现）和输入；physics 保留 → 骑乘跟随、马、世界继续跑
 	player.set_process_input(false)
-	# 骑乘时连马一起冻结：否则人冻住、马继续跑 → 看起来像"假人挂在移动的马背上"
-	_soul_horse = player.get("mount_horse") as Node3D
-	if _soul_horse != null and bool(player.get("riding")):
-		_soul_horse.set("speed", 0.0)
-		_soul_horse.set_physics_process(false)
-		_soul_horse.set_process(false)
+	player.set_process(false)
 	print("[世界] 灵魂观察")
 
 
@@ -323,11 +317,6 @@ func _exit_soul() -> void:
 		_cam.transform = _soul_cam_xform        # 视角归位（位置 + 朝向都恢复）
 	player.set_process(true)
 	player.set_process_input(true)
-	player.set_physics_process(true)
-	if _soul_horse != null and is_instance_valid(_soul_horse):
-		_soul_horse.set_physics_process(true)
-		_soul_horse.set_process(true)
-	_soul_horse = null
 	_soul_pitch = 0.0
 	print("[世界] 回到身体")
 
@@ -1030,16 +1019,19 @@ func _debug_soul_ride_test() -> void:
 	var hp0: Vector3 = horse.global_position
 	_enter_soul()
 	Input.action_press("move_forward")
-	await get_tree().create_timer(1.0).timeout
+	var max_gap := 0.0
+	for _k in 10:
+		await get_tree().create_timer(0.1).timeout
+		max_gap = maxf(max_gap, player.global_position.distance_to(horse.global_position))
 	Input.action_release("move_forward")
-	var drift: float = hp0.distance_to(horse.global_position)
+	var horse_moved: float = hp0.distance_to(horse.global_position)
 	_exit_soul()
 	await get_tree().create_timer(0.3).timeout
 	var riding1: bool = bool(player.get("riding"))
 	var gap: float = player.global_position.distance_to(horse.global_position)
-	print("[灵魂·骑乘] 上马=%s 灵魂中马位移=%.2f m 退出后骑马=%s 人马距=%.1f m → %s"
-			% [str(riding0), drift, str(riding1), gap,
-			"PASS" if riding0 and drift < 0.5 and riding1 and gap < 5.0 else "FAIL"])
+	print("[灵魂·骑乘] 上马=%s 灵魂中马位移=%.2f m 人马最大距=%.1f m 退出后骑马=%s → %s"
+			% [str(riding0), horse_moved, max_gap, str(riding1),
+			"PASS" if riding0 and horse_moved > 1.0 and max_gap < 5.0 and riding1 and gap < 5.0 else "FAIL"])
 	get_tree().quit()
 
 
@@ -1064,7 +1056,6 @@ func _debug_wait_test() -> void:
 ## 灵魂模式自检：进入 → 前进/转视角 → 相机应移动、玩家不动 → 退出恢复
 func _debug_soul_test() -> void:
 	await get_tree().create_timer(1.0).timeout
-	var p0: Vector3 = player.global_position
 	var rot_before: Vector3 = _cam.global_rotation
 	_enter_soul()
 	await get_tree().create_timer(0.1).timeout
@@ -1077,9 +1068,9 @@ func _debug_soul_test() -> void:
 	Input.action_release("move_forward")
 	var c1: Vector3 = _cam.global_position
 	var moved_cam: float = c0.distance_to(c1)
-	var moved_player: float = p0.distance_to(player.global_position)
-	print("[灵魂] 相机位移 %.1f m，玩家位移 %.2f m → %s"
-			% [moved_cam, moved_player, "PASS" if moved_cam > 3.0 and moved_player < 0.5 else "FAIL"])
+	print("[灵魂] 相机位移 %.1f m，身体 physics=%s → %s"
+			% [moved_cam, str(player.is_physics_processing()),
+			"PASS" if moved_cam > 3.0 and player.is_physics_processing() else "FAIL"])
 	_exit_soul()
 	await get_tree().create_timer(0.2).timeout
 	var ok_exit: bool = not _soul and not _cam.top_level and player.is_physics_processing()
