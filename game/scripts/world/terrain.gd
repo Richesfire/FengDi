@@ -804,6 +804,7 @@ func set_road_blocks(blocks: Array, markets: Array) -> void:
 	_road_markets = markets
 	if _mat_cache != null:
 		_apply_road_blocks()
+	print("[地形] 道路遮罩 %d 个建筑区 / %d 个集市" % [_road_blocks.size(), _road_markets.size()])
 
 
 func _apply_road_blocks() -> void:
