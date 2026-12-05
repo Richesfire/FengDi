@@ -12,6 +12,7 @@ extends Node3D
 ## 侧面 = 3 段 = 18.00；背面 = 3 段 + 栅栏 4.00 = 22.00。院落整体 22 × 18。
 
 const CITY_DIR := "res://assets/city/"
+const TGS := preload("res://scripts/world/terrain_gen.gd")
 
 const WALL_LEN := 6.0
 const GATE_W := 4.0
@@ -115,6 +116,9 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		var lz := z - half * 0.8 + lantern_step * float(k)
 		_lantern(x + road_w * 0.5 + 3.0, lz, h)
 		_lantern(x - road_w * 0.5 - 3.0, lz, h)
+
+	# 城外田畴：贴地形（采样高度），避开城门主路方向
+	_fields(city, x, z, half, is_du, rng)
 
 
 # ---------------------------------------------------------------- 单元
@@ -220,6 +224,68 @@ func _yamen(cx: float, cz: float, h: float) -> void:
 		for k in 2:
 			_wall(cx + sx * hw, cz + (float(k) - 0.5) * WALL_LEN, h, PI * 0.5)
 	_hall(cx, cz - hd + 5.0, h, 0.0)
+
+
+## 城外田畴：4~8 块，40~70 × 26~40 m，细分后逐点采样地形高度（坡地也贴地）
+func _fields(city: Dictionary, x: float, z: float, half: float, is_du: bool, rng: RandomNumberGenerator) -> void:
+	var n: int = 8 if is_du else 4
+	var clon: float = float(city.get("lon", 0.0))
+	var clat: float = float(city.get("lat", 0.0))
+	var mdeg: float = 111320.0 * cos(deg_to_rad(clat))
+	for i in n:
+		var ang: float = TAU * float(i) / float(n) + rng.randf_range(-0.15, 0.15)
+		# 城门在 ±Z：避开主路 60 m 宽的扇区
+		if absf(sin(ang)) < 0.38:
+			continue
+		var dist: float = half * rng.randf_range(1.22, 1.55)
+		var fx: float = x + cos(ang) * dist
+		var fz: float = z + sin(ang) * dist
+		var fw: float = rng.randf_range(40.0, 70.0)
+		var fd: float = rng.randf_range(26.0, 40.0)
+		# 田垄朝向随机（0 或 90°）
+		if rng.randf() < 0.5:
+			var tmp := fw
+			fw = fd
+			fd = tmp
+		_fields_quad(fx, fz, fw, fd, clon, clat, mdeg, rng)
+
+
+func _fields_quad(cx: float, cz: float, w: float, d: float, clon: float, clat: float,
+		mdeg: float, rng: RandomNumberGenerator) -> void:
+	var nx := 8
+	var nz := 5
+	var verts: Array[Vector3] = []
+	verts.resize((nx + 1) * (nz + 1))
+	for iz in nz + 1:
+		for ix in nx + 1:
+			var wx: float = cx - w * 0.5 + w * float(ix) / float(nx)
+			var wz: float = cz - d * 0.5 + d * float(iz) / float(nz)
+			var lon: float = clon + (wx - cx) / mdeg
+			var lat: float = clat - (wz - cz) / 110540.0
+			verts[iz * (nx + 1) + ix] = Vector3(wx, TGS.height_ll(lon, lat, 0.0) + 0.06, wz)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in nz:
+		for ix in nx:
+			var a: Vector3 = verts[iz * (nx + 1) + ix]
+			var b: Vector3 = verts[iz * (nx + 1) + ix + 1]
+			var c: Vector3 = verts[(iz + 1) * (nx + 1) + ix + 1]
+			var e: Vector3 = verts[(iz + 1) * (nx + 1) + ix]
+			for v in [a, b, c, a, c, e]:
+				st.add_vertex(v)
+	st.generate_normals()
+	var mesh := st.commit()
+	if mesh == null:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.33, 0.40, 0.19) if rng.randf() < 0.5 else Color(0.52, 0.47, 0.24)
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
 
 
 func _palace(cx: float, cz: float, h: float) -> void:
