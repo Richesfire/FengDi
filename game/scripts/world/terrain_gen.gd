@@ -1795,8 +1795,10 @@ static func city_relief(lon: float, lat: float) -> float:
 			continue
 		var n: float = _fbm(dx / 380.0, dy / 380.0, 911, 3) - 0.5
 		if d < half * 0.94:
-			var taper: float = smoothstep(half * 0.05, half * 0.18, d) * (1.0 - smoothstep(half * 0.62, half * 0.88, d))
-			val += n * 2.0 * 1.5 * taper
+			var taper: float = smoothstep(half * 0.05, half * 0.18, d) * (1.0 - smoothstep(half * 0.55, half * 0.72, d))
+			# 靠城墙 200 m 内强制收平：地形网格 ~48 m 一格，插值会把城内高点带过墙线
+			var wall_clear: float = smoothstep(20.0, 200.0, half - d)
+			val += n * 2.0 * 1.2 * taper * wall_clear
 	return val
 
 
