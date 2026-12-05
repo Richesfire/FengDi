@@ -142,10 +142,21 @@ func _courtyard(cx: float, cz: float, h: float, yaw: float, rng: RandomNumberGen
 			_wall(cx + sx * hw, cz + (float(k) - 1.0) * WALL_LEN, h, PI * 0.5)
 	# 正堂：靠后，台明 12×8 居中
 	var hall_z := cz - hd + 4.0 + 4.0
-	if rng.randf() < 0.18 and not is_du:
-		_house(cx, hall_z, h, 0.0, rng)
-	else:
+	# 抽签：正堂 / d / e / a-c（都 60/20/10/10，城 50/20/15/15）
+	var r: float = rng.randf()
+	var p_hall := 0.60 if is_du else 0.50
+	var p_d := p_hall + 0.20
+	var p_e := p_d + (0.10 if is_du else 0.15)
+	if r < p_hall:
 		_hall(cx, hall_z, h, 0.0)
+	elif r < p_d:
+		_place("cn_house_d", Vector3(cx, h, hall_z), 0.0)
+		_collider(Vector3(cx, h + 1.8, hall_z), Vector3(8.0, 3.6, 6.0), 0.0)
+	elif r < p_e:
+		_place("cn_house_e", Vector3(cx, h, hall_z), 0.0)
+		_collider(Vector3(cx, h + 1.7, hall_z), Vector3(6.0, 3.4, 5.0), 0.0)
+	else:
+		_house(cx, hall_z, h, 0.0, rng)
 
 
 func _hall(cx: float, cz: float, h: float, yaw: float) -> void:
