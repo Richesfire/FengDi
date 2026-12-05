@@ -53,10 +53,10 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		keep.append([x, palace_c, 22.0, 18.0])
 
 	var mkt_x: float = x + road_w * 0.5 + 34.0
-	_market_plaza(mkt_x, z, h, 48.0, 34.0, rng)
+	_market_plaza(mkt_x, z, h, 56.0, 40.0, rng)
 	keep.append([mkt_x, z, 34.0, 26.0])
 	if is_du:
-		_market_plaza(x - road_w * 0.5 - 34.0, z + half * 0.28, h, 40.0, 30.0, rng)
+		_market_plaza(x - road_w * 0.5 - 34.0, z + half * 0.28, h, 48.0, 36.0, rng)
 		keep.append([x - road_w * 0.5 - 34.0, z + half * 0.28, 30.0, 24.0])
 
 	if is_du:
@@ -75,8 +75,8 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 
 	# ---------------- 填院落 ----------------
 	var span: float = half * 0.88
-	var pitch_x := 32.0
-	var pitch_z := 26.0
+	var pitch_x := 34.0
+	var pitch_z := 28.0
 	var per_x := int(span * 2.0 / pitch_x)
 	var per_z := int(span * 2.0 / pitch_z)
 	var max_court: int = 1400 if is_du else 620
@@ -85,29 +85,32 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	for iz in per_z:
 		for ix in per_x:
 			# 对齐巷道：中心在 16 + 32k，64 m 巷道正好落在两个街区之间的 4 m 缝
-			var bx: float = x + (float(ix) - float(per_x - 1) * 0.5) * pitch_x
-			var bz: float = z + (float(iz) - float(per_z - 1) * 0.5) * pitch_z
+			var bx: float = x + 17.0 + (float(ix) - float(per_x - 1) * 0.5) * pitch_x
+			var bz: float = z + 14.0 + (float(iz) - float(per_z - 1) * 0.5) * pitch_z
 			var dx: float = absf(bx - x)
 			var dz: float = absf(bz - z)
-			if dx < road_w * 0.5 + 14.0 and dz > YARD_D:
+			# 院子外框：半宽 14（28/2）、半深 9（18/2）
+			var fw := YARD_W * 0.5 + 2.0
+			var fd := 18.0 * 0.5 + 2.0
+			if dx < road_w * 0.5 + fw:
 				continue
-			if dz < road_w * 0.5 + 14.0 and dx > YARD_W:
+			if dz < road_w * 0.5 + fd:
 				continue
-			if absf(maxf(dx, dz) - ring_r) < 7.0 + 16.0:
+			if absf(maxf(dx, dz) - ring_r) < 7.0 + 14.0 + 2.0:
 				continue
 			var blocked := false
 			for kp in keep:
-				if absf(bx - float(kp[0])) < float(kp[2]) and absf(bz - float(kp[1])) < float(kp[3]):
+				if absf(bx - float(kp[0])) < float(kp[2]) + fw and absf(bz - float(kp[1])) < float(kp[3]) + fd:
 					blocked = true
 					break
 			if blocked:
 				continue
 			if rng.randf() < 0.10:
 				continue
-			var jx: float = bx + rng.randf_range(-1.5, 1.5)
-			var jz: float = bz + rng.randf_range(-1.5, 1.5)
+			var jx: float = bx + rng.randf_range(-0.6, 0.6)
+			var jz: float = bz + rng.randf_range(-0.6, 0.6)
 			cand.append({"x": jx, "z": jz, "d": dx + dz,
-					"depth": 18.0 if (iz % 2 == 0) else 24.0})
+					"depth": 18.0})
 
 	cand.sort_custom(func(a, b): return a["d"] < b["d"])
 	var built := 0

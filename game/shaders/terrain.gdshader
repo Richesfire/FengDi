@@ -210,14 +210,28 @@ void fragment() {
 		// 方形环路（切比雪夫距离），与方形城台一致，不再是圆
 		float cheb = max(abs(d.x), abs(d.y));
 		float ring = 1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(cheb - B.x));
-		// 巷道网：每 B.w 米一条（0 = 关闭），只画城内，弱于主街
+		// 巷道网：每 B.w 米一条，中心在 B.w/2 处（正好落在两排院落之间的缝里）
+		// 轻微摆动 + 噪声断续，不用尺子画直线
 		float lane = 0.0;
 		if (B.w > 1.0) {
-			float lx = abs(fract(d.x / B.w + 0.5) - 0.5) * B.w;
-			float lw = 2.0;
+			float wob = sin(d.y * 0.021 + float(i) * 1.7) * 1.8;
+			float lx = abs(fract((d.x + wob - B.w * 0.5) / B.w + 0.5) - 0.5) * B.w;
+			float lw = 2.2;
 			lane = 1.0 - smoothstep(lw, lw + aa, lx);
-			lane *= in_box * 0.55;
+			float gate_n = texture(noise_tex, vec2(d.y * 0.035, float(i) * 0.37)).r;
+			lane *= smoothstep(0.22, 0.42, gate_n);      // 断续：有些巷子断头
+			lane *= in_box * 0.6;
 			lane *= 1.0 - max(cross_x, cross_z);
+
+			// 东西向巷道：每 56 m 一条（中心落在两排院落的 10 m 缝里）
+			float wz2 = sin(d.x * 0.019 + float(i) * 2.3) * 1.6;
+			float lz = abs(fract((d.y + wz2 - 28.0) / 56.0 + 0.5) - 0.5) * 56.0;
+			float lane_z = 1.0 - smoothstep(2.4, 3.6, lz);
+			float gate_n2 = texture(noise_tex, vec2(d.x * 0.031, float(i) * 0.53 + 0.5)).r;
+			lane_z *= smoothstep(0.20, 0.40, gate_n2);
+			lane_z *= in_box * 0.48;
+			lane_z *= 1.0 - max(cross_x, cross_z);
+			lane = max(lane, lane_z);
 		}
 		float m = max(max(cross_x, cross_z) * in_box, max(ring * in_box, gate));
 		m = max(m, lane);
