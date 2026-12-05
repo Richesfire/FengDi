@@ -3,16 +3,6 @@
  "version": 2,
  "cities": [
   {
-   "id": "xianyang",
-   "name": "咸阳",
-   "lon": 108.855,
-   "lat": 34.412,
-   "radius_km": 2.2,
-   "blend_km": 4.0,
-   "height": 392.0,
-   "note": "秦都，渭河北岸"
-  },
-  {
    "id": "luoyang",
    "name": "雒阳",
    "lon": 112.596,
