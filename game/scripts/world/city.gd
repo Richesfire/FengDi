@@ -164,7 +164,6 @@ func rebuild(clon: float, clat: float) -> void:
 
 
 func _build_one(s: Dictionary, clon: float, clat: float) -> void:
-	var sample_city: bool = String(s.get("name", "")) == "咸阳"   # 样板块：先只做咸阳
 	var lon := float(s["lon"])
 	var lat := float(s["lat"])
 	var x := (lon - clon) * 111320.0 * cos(deg_to_rad(clat))
@@ -298,77 +297,11 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
 
-	if sample_city:
-		var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
-		add_child(kit2)
-		kit2.build(s, x, z, half, h)
-		return
-
-	# —— 街道：不建几何，由地形着色器按世界坐标画（见 terrain.gdshader 的 road_*）——
-	var road_w := 20.0 if str(s["kind"]) == "都" else 14.0
-
-	# —— 街区：按 40 m 均匀网格铺院落 ——
-	var pitch := 40.0
-	var span := half * 0.88
-	var per_side := int(span * 2.0 / pitch)
-	var placed := 0
-	for ix in per_side:
-		for iz in per_side:
-			var bx := x - span + pitch * (float(ix) + 0.5)
-			var bz := z - span + pitch * (float(iz) + 0.5)
-			# 避开十字主街
-			if absf(bx - x) < road_w * 0.85 or absf(bz - z) < road_w * 0.85:
-				continue
-			# 北侧正中留给宫署/官署
-			if iz < 2 and absf(bx - x) < pitch * 2.2:
-				continue
-			if _rng.randf() < 0.28:
-				continue
-			_build_compound(Vector3(bx, h, bz), pitch, bld_mat, roof_mat,
-					str(kit["roof_style"]), wall_mat)
-			placed += 1
-
-	# —— 宫城 / 官署 ——
-	var yamen: Mesh = _mod("cn_yamen")
-	if bool(tier["palace"]) and yamen != null:
-		# 都：宫城 - 在高台上放官署作为正殿
-		var pz2 := z - half * 0.52
-		_add_box(Vector3(x, h + 1.6, pz2), Vector3(half * 0.42, 3.2, half * 0.31), ground_mat, true)
-		_place_module(yamen, Vector3(x, h + 3.2, pz2), 0.0, 1.0)
-	elif bool(tier["palace"]):
-		var pz := z - half * 0.52
-		_add_box(Vector3(x, h + 3.0, pz), Vector3(half * 0.42, 6.0, half * 0.31), ground_mat, true)
-		_add_box(Vector3(x, h + 9.0, pz), Vector3(half * 0.30, 6.5, half * 0.21), palace_mat, true)
-		_add_roof(Vector3(x, h + 14.2, pz), Vector3(half * 0.37, 6.0, half * 0.29),
-				roof_mat, str(kit["roof_style"]))
-	elif yamen != null:
-		# 城：西北角放官署
-		var oz2 := z - half * 0.5
-		_add_box(Vector3(x - half * 0.28, h + 0.45, oz2), Vector3(28.0, 0.9, 16.0), ground_mat, true)
-		_place_module(yamen, Vector3(x - half * 0.28, h + 0.9, oz2), 0.0, 1.0)
-	else:
-		# 城的官署：西北角一座大屋
-		var oz := z - half * 0.5
-		_add_box(Vector3(x - half * 0.28, h + 3.5, oz), Vector3(half * 0.16, 7.0, half * 0.13),
-				palace_mat, true)
-		_add_roof(Vector3(x - half * 0.28, h + 8.5, oz), Vector3(half * 0.21, 5.0, half * 0.16),
-				roof_mat, str(kit["roof_style"]))
-
-	# —— 城外：田畴（几块色带）+ 通向城门的路 ——
-	var field := _mat("field", kit["ground_color"].lightened(0.08), 1.0)
-	for i in 6:
-		var ang := _rng.randf() * TAU
-		var dist := half * (1.25 + _rng.randf() * 0.55)
-		var fx := x + cos(ang) * dist
-		var fz := z + sin(ang) * dist
-		var fw := 90.0 + _rng.randf() * 120.0
-		var fd := 70.0 + _rng.randf() * 90.0
-		var fh := TG.height_ll(lon + (fx - x) / (111320.0 * cos(deg_to_rad(lat))), lat - (fz - z) / 110540.0, 0.0)
-		_add_box(Vector3(fx, fh + 0.05, fz), Vector3(fw, 0.12, fd), field, false)
-	# 南门外的路不再建几何：由 terrain.gdshader 的 gate 引道画在纹理上
-
-
-## 外向方向 → 绕 Y 的朝向角（+Z 为 0）
+	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
+	var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
+	add_child(kit2)
+	kit2.build(s, x, z, half, h)
+	return
 func yaw_of(dir: Vector3) -> float:
 	if dir.z > 0.5:
 		return 0.0
