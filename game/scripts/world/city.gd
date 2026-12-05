@@ -160,39 +160,75 @@ func rebuild(clon: float, clat: float) -> void:
 
 
 
-## 护城河水面：方形环带（水面 y = 城台高 - 1.0），南北门留缺口
+## 护城河沟体：石砌内/外壁 + 沟底 + 岸沿 + 内缩水面（南北门 |x|<9 留桥位）
 func _build_moat_water(x: float, z: float, half: float, h: float) -> void:
-	var inner: float = half * 1.03
-	var width: float = 12.0
-	var y: float = h - 1.0
-	var gap: float = 9.0
+	var r0: float = half * 1.03
+	var width := 12.0
+	var r1 := r0 + width
+	var depth := 3.5
+	var gap := 9.0
+	var wall_t := 0.45
+	var stone := _mat("moat_stone", Color(0.44, 0.42, 0.36), 0.95)
+	var mud := _mat("moat_mud", Color(0.26, 0.24, 0.19), 1.0)
+
+	# —— 内壁 / 外壁（南北门方向断开）——
+	for sz: float in [1.0, -1.0]:
+		var zc0: float = z + sz * r0
+		var zc1: float = z + sz * r1
+		for span in [[-r1, -gap], [gap, r1]]:
+			var seg_len: float = span[1] - span[0]
+			var cx: float = x + (span[0] + span[1]) * 0.5
+			_add_box(Vector3(cx, h - depth * 0.5, zc0),
+					Vector3(seg_len, depth, wall_t), stone, true)
+			_add_box(Vector3(cx, h - depth * 0.5, zc1),
+					Vector3(seg_len, depth, wall_t), stone, true)
+	for sx: float in [1.0, -1.0]:
+		var xc0: float = x + sx * r0
+		var xc1: float = x + sx * r1
+		_add_box(Vector3(xc0, h - depth * 0.5, z),
+				Vector3(wall_t, depth, r1 * 2.0), stone, true)
+		_add_box(Vector3(xc1, h - depth * 0.5, z),
+				Vector3(wall_t, depth, r1 * 2.0), stone, true)
+
+	# —— 沟底（一整块方板，埋在城下与城外，不可见）——
+	_add_box(Vector3(x, h - depth - 0.2, z), Vector3(r1 * 2.0, 0.4, r1 * 2.0), mud, true)
+
+	# —— 岸沿压边：盖住地形与沟壁的接缝（0.4 宽 / 0.25 高）——
+	for sz: float in [1.0, -1.0]:
+		for span in [[-r1, -gap], [gap, r1]]:
+			var seg_len2: float = span[1] - span[0]
+			var cx2: float = x + (span[0] + span[1]) * 0.5
+			_add_box(Vector3(cx2, h + 0.02, z + sz * r0),
+					Vector3(seg_len2, 0.25, 0.55), stone, false)
+	for sx: float in [1.0, -1.0]:
+		_add_box(Vector3(x + sx * r0, h + 0.02, z),
+				Vector3(0.55, 0.25, r1 * 2.0), stone, false)
+
+	# —— 水面：内缩 1.6 m，低于岸沿 1.2 m ——
+	var wy: float = h - 1.2
+	var inset := 1.6
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# 南 / 北：z 方向两条带，中间按 |x| < gap 断开
 	for sz: float in [1.0, -1.0]:
-		var z0: float = z + sz * inner
-		var z1: float = z + sz * (inner + width)
-		for span in [[-inner - width, -gap], [gap, inner + width]]:
-			var xa: float = x + span[0]
-			var xb: float = x + span[1]
-			_moat_quad(st, Vector3(xa, y, z0), Vector3(xb, y, z0),
-					Vector3(xb, y, z1), Vector3(xa, y, z1))
-	# 东 / 西：完整带（城门只在南北）
+		var z0: float = z + sz * (r0 + inset)
+		var z1: float = z + sz * (r1 - inset)
+		for span in [[-(r1 - inset), -gap], [gap, r1 - inset]]:
+			_moat_quad(st, Vector3(x + span[0], wy, z0), Vector3(x + span[1], wy, z0),
+					Vector3(x + span[1], wy, z1), Vector3(x + span[0], wy, z1))
 	for sx: float in [1.0, -1.0]:
-		var x0: float = x + sx * inner
-		var x1: float = x + sx * (inner + width)
-		_moat_quad(st, Vector3(x0, y, z - inner), Vector3(x1, y, z - inner),
-				Vector3(x1, y, z + inner), Vector3(x0, y, z + inner))
+		var x0: float = x + sx * (r0 + inset)
+		var x1: float = x + sx * (r1 - inset)
+		_moat_quad(st, Vector3(x0, wy, z - (r1 - inset)), Vector3(x1, wy, z - (r1 - inset)),
+				Vector3(x1, wy, z + (r1 - inset)), Vector3(x0, wy, z + (r1 - inset)))
 	var mesh := st.commit()
-	if mesh == null or mesh.get_surface_count() == 0:
-		return
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/water.gdshader")
-	mesh.surface_set_material(0, mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	if mesh != null and mesh.get_surface_count() > 0:
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://shaders/water.gdshader")
+		mesh.surface_set_material(0, mat)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
 
 
 func _moat_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
