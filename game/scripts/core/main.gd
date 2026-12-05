@@ -339,6 +339,12 @@ func _soul_fly(delta: float) -> void:
 		dir.y -= 1.0
 	var fast := Input.is_key_pressed(KEY_SHIFT)
 	var sp := SOUL_SPEED * (4.0 if fast else 1.0)
+	# Shift 只加速：把 FOV 钉回默认，避免 IAS 冲刺变焦（player 的 _physics_process 还在跑）
+	if _cam != null:
+		var base_fov: float = 75.0
+		if player != null and player.get("default_fov") != null:
+			base_fov = float(player.get("default_fov"))
+		_cam.fov = base_fov
 	var yaw_s: float = _soul_yaw
 	var b := Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ)
 	_soul_pos += b * dir.normalized() * sp * delta
@@ -1106,6 +1112,21 @@ func _debug_soul_test() -> void:
 	Input.parse_input_event(wk)
 	var c1: Vector3 = _cam.global_position
 	var moved_cam: float = c0.distance_to(c1)
+	# Shift：只加速、不变焦
+	var sk := InputEventKey.new()
+	sk.keycode = KEY_SHIFT
+	sk.physical_keycode = KEY_SHIFT
+	sk.pressed = true
+	Input.parse_input_event(sk)
+	wk.pressed = true
+	Input.parse_input_event(wk)
+	var c_fast0: Vector3 = _cam.global_position
+	await get_tree().create_timer(0.35).timeout
+	var fast_dist: float = c_fast0.distance_to(_cam.global_position)
+	var fov_shift: float = _cam.fov
+	sk.pressed = false
+	Input.parse_input_event(sk)
+	print("[灵魂] Shift 时 FOV=%.1f（应 75）  0.35 s 位移 %.1f m" % [fov_shift, fast_dist])
 	print("[灵魂] 相机位移 %.1f m，身体 physics=%s → %s"
 			% [moved_cam, str(player.is_physics_processing()),
 			"PASS" if moved_cam > 3.0 and player.is_physics_processing() else "FAIL"])
