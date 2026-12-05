@@ -185,3 +185,14 @@ python tools\check_export_data.py --strict
 
 `game/assets/ui/icon.png`（原 `game/FengDi.png`），
 已写入 `project.godot` 的 `config/icon` 与导出预设的 `application/icon`。
+### 体积优化记录（2026-12-05）
+
+- **删掉 56 张重复树图集**（`assets/trees/*_bark_leaf_atlas.png`，48 张同 hash、8 张同 hash）：
+  资源从 84 MB 降到 26 MB，exe **160.5 → 117.6 MB**
+- 但发现导出后**树木全丢**（`DirAccess` 在 pck 里列不出 `.glb`）→ 新增资产清单
+  `data/generated/tree_assets.json`（`python tools/gen_tree_manifest.py` 生成），
+  加载器在目录为空时读它
+- 又发现 glb 引用的 `data/textures/bark_leaf_atlas.png` 被 `exclude data/*` 排掉 → 树无贴图，
+  于是把 `exclude_filter` 细化为「只排大二进制/JSON + 4 张运行时直读贴图」，
+  保留 `bark_leaf_atlas.png` 进包
+- 最终 **exe 120.6 MB**，树木/草地/地形贴图在导出后均正常
