@@ -726,10 +726,13 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 		if d > 12000.0:
 			continue
 		var half := 760.0 if kind == "都" else 420.0
+		var is_cap: bool = String(s2.get("name", "")) == "咸阳"
+		if is_cap:
+			half = 1500.0
 		var wx := (lon - center_lon) * 111320.0 * cos(deg_to_rad(center_lat))
 		var wz := -(lat - center_lat) * 110540.0
 		near.append({"d": d, "x": wx, "z": wz, "half": half,
-				"road_w": 20.0 if kind == "都" else 14.0})
+				"road_w": (40.0 if is_cap else (20.0 if kind == "都" else 14.0))})
 	near.sort_custom(func(a, b): return a["d"] < b["d"])
 	var a_arr: Array[Vector4] = []
 	var b_arr: Array[Vector4] = []
@@ -737,7 +740,7 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 		var n: Dictionary = near[i]
 		var half: float = float(n["half"])
 		a_arr.append(Vector4(float(n["x"]), float(n["z"]), half, float(n["road_w"])))
-		b_arr.append(Vector4(half * 0.80, 14.0, 90.0, 68.0))   # 方形环路 / 环路宽 / 引道 / 巷道间距
+		b_arr.append(Vector4(half * 0.80, 14.0, 90.0, float(n.get("lane", 68.0))))   # 方形环路 / 环路宽 / 引道 / 巷道间距
 	# 不足 8 个补零
 	while a_arr.size() < 8:
 		a_arr.append(Vector4.ZERO)

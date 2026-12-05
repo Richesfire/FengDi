@@ -175,6 +175,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var kit := Kit.kit_of(str(s["faction"]))
 	var tier := Kit.tier_scale(str(s["kind"]))
 	var half := float(tier["half"])
+	if String(s.get("name", "")) == "咸阳":
+		half = 1500.0          # 都城样板块：3 km
 
 	# 城台高度：地形已经在 footprint 内被压平（settlement_blend），
 	# 这里只在**平台范围内**采样，取高差做挡土墙，不再用 1500 m 的远采样（那是旧裙墙 60 m 的来源）
