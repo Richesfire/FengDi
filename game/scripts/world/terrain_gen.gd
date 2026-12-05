@@ -530,9 +530,10 @@ static func _ensure_grade() -> void:
 		var cb := city_blend(lon, lat)
 		var h := _macro(lon, lat, cb)
 		var idx := _grade.size()
+		var blend_m: float = 80.0 if is_capital else GRADE_BLEND_M
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
-				"cos": cos(deg_to_rad(lat)), "lim": half + GRADE_BLEND_M,
-				"relief": is_capital})
+				"cos": cos(deg_to_rad(lat)), "lim": half + blend_m,
+				"blend": blend_m, "relief": is_capital})
 		var key := _grade_key(lon, lat)
 		for dx in range(-2, 3):
 			for dy in range(-2, 3):
@@ -565,7 +566,8 @@ static func settlement_blend(lon: float, lat: float) -> Vector2:
 		if d >= float(g["lim"]):
 			continue
 		var r: float = float(g["half"])
-		var w: float = 1.0 - smoothstep(r, r + GRADE_BLEND_M, d)
+		var bm: float = float(g.get("blend", GRADE_BLEND_M))
+		var w: float = 1.0 - smoothstep(r, r + bm, d)
 		if w > best_w:
 			best_w = w
 			best_h = float(g["h"])
@@ -1795,10 +1797,6 @@ static func city_relief(lon: float, lat: float) -> float:
 		if d < half * 0.94:
 			var taper: float = smoothstep(half * 0.06, half * 0.20, d) * (1.0 - smoothstep(half * 0.72, half * 0.94, d))
 			val += n * 2.0 * 3.2 * taper
-		elif d < half * 1.45:
-			# 城外：从墙根 0 渐入、再到 1.45 倍半径渐出，让城外不是一块平板
-			var t2: float = smoothstep(half * 0.95, half * 1.12, d) * (1.0 - smoothstep(half * 1.28, half * 1.45, d))
-			val += n * 2.0 * 1.8 * t2
 	return val
 
 
