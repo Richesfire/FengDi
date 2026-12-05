@@ -3712,24 +3712,28 @@ func _setup_world() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var psm := ProceduralSkyMaterial.new()
-	psm.sky_top_color = Color(0.32, 0.48, 0.72)
-	psm.sky_horizon_color = Color(0.78, 0.80, 0.76)
-	psm.ground_bottom_color = Color(0.24, 0.22, 0.18)
-	psm.ground_horizon_color = Color(0.72, 0.70, 0.62)
+	psm.sky_top_color = Color(0.19, 0.37, 0.68)
+	psm.sky_horizon_color = Color(0.62, 0.74, 0.86)
+	psm.sky_curve = 0.12
+	psm.sun_angle_max = 12.0
+	psm.sun_curve = 0.08
+	psm.ground_bottom_color = Color(0.20, 0.19, 0.16)
+	psm.ground_horizon_color = Color(0.58, 0.56, 0.48)
 	sky.sky_material = psm
 	_sky_mat = psm
 	_env = env
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	# 环境光兜底：天光之外再给一层冷色半球光，避免背光坡/阴影面在黄昏时发黑
-	env.ambient_light_sky_contribution = 0.65
+	env.ambient_light_sky_contribution = 0.90
 	env.ambient_light_color = Color(0.70, 0.75, 0.82)
-	env.ambient_light_energy = 1.25
+	env.ambient_light_energy = 0.55
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = not _flags.has("--no-fog")
-	env.fog_light_color = Color(0.76, 0.80, 0.86)
-	env.fog_density = 0.000012
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_light_color = Color(0.66, 0.74, 0.84)
+	env.fog_density = 0.000004
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
 	if _flags.has("--no-fog"):
 		print("[诊断] 雾已关闭")
 	we.environment = env
@@ -3756,10 +3760,10 @@ func _setup_world() -> void:
 	sun.light_energy = 1.35
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 420.0
+	sun.directional_shadow_max_distance = 1400.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 2.4
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.5
 	sun.shadow_blur = 1.0
 	sun.shadow_opacity = 0.9
 	add_child(sun)
@@ -4273,19 +4277,19 @@ func _update_sun() -> void:
 		return
 	var hour := fmod(maxf(clock_min, 0.0), 1440.0) / 60.0
 	var t := clampf((hour - 6.0) / 12.0, 0.0, 1.0)
-	var elev := sin(t * PI) * 62.0
+	var elev := sin(t * PI) * 68.0
 	var az := -90.0 + t * 180.0
 	_sun.rotation_degrees = Vector3(-maxf(elev, 2.0), az, 0.0)
 	var day := clampf(elev / 20.0, 0.0, 1.0)
-	_sun.light_energy = lerpf(0.06, 1.35, day)
+	_sun.light_energy = lerpf(0.05, 1.9, day)
 	_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.55, 0.62, 0.85), 1.0 - day)
 	_sun.shadow_enabled = day > 0.05
 	# 天空/环境光/雾跟着太阳走：白天亮、黄昏偏橙、夜里深蓝且暗
 	var lt := clampf(elev / 26.0, 0.0, 1.0)          # 0=夜 1=白天
 	var dusk := clampf(1.0 - absf(elev - 8.0) / 10.0, 0.0, 1.0)  # 日出日落附近
 	if _sky_mat != null:
-		var top := Color(0.32, 0.48, 0.72).lerp(Color(0.02, 0.03, 0.08), 1.0 - lt)
-		var hor := Color(0.78, 0.80, 0.76).lerp(Color(0.06, 0.07, 0.12), 1.0 - lt)
+		var top := Color(0.19, 0.37, 0.68).lerp(Color(0.02, 0.03, 0.08), 1.0 - lt)
+		var hor := Color(0.62, 0.74, 0.86).lerp(Color(0.06, 0.07, 0.12), 1.0 - lt)
 		hor = hor.lerp(Color(0.62, 0.36, 0.24), dusk * 0.55)
 		_sky_mat.sky_top_color = top
 		_sky_mat.sky_horizon_color = hor

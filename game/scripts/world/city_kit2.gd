@@ -52,16 +52,19 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		_yamen(x, palace_c, h)
 		keep.append([x, palace_c, 22.0, 18.0])
 
-	var mkt_x: float = x + road_w * 0.5 + 34.0
-	_market_plaza(mkt_x, z, h, 56.0, 40.0, rng)
-	keep.append([mkt_x, z, 34.0, 26.0])
+	var mkt_x: float = x + 34.0 * 3.0
+	var mkt_z: float = z + 28.0 * 3.0
+	_market_plaza(mkt_x, mkt_z, h, 56.0, 40.0, rng)
+	keep.append([mkt_x, mkt_z, 30.0, 22.0])
 	if is_du:
-		_market_plaza(x - road_w * 0.5 - 34.0, z + half * 0.28, h, 48.0, 36.0, rng)
-		keep.append([x - road_w * 0.5 - 34.0, z + half * 0.28, 30.0, 24.0])
+		var m2x: float = x - 34.0 * 3.0
+		var m2z: float = z + half * 0.26
+		_market_plaza(m2x, m2z, h, 48.0, 36.0, rng)
+		keep.append([m2x, m2z, 26.0, 20.0])
 
 	if is_du:
-		var bx: float = x + half * 0.45
-		var bz: float = z + half * 0.40
+		var bx: float = x + half * 0.42
+		var bz: float = z + half * 0.36
 		_barracks(bx, bz, h, rng)
 		keep.append([bx, bz, 66.0, 54.0])
 
@@ -139,12 +142,94 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		_lantern(x + road_w * 0.5 + 3.2, lz, h)
 		_lantern(x - road_w * 0.5 - 3.2, lz, h)
 
+	_alleys(x, z, half, span, keep, rng)
+
 	_fields(city, x, z, half, is_du, rng)
 	_flush_instances()
 	print("[城池] 组装用时 %d ms" % (Time.get_ticks_msec() - t0))
 
 
 # ---------------------------------------------------------------- 查询
+## 巷道：几何条带（宽 4 m），按街区缝隙铺，遇到公共建筑就断开
+func _alleys(cx: float, cz: float, half: float, span: float, keep: Array, rng: RandomNumberGenerator) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.40, 0.35, 0.27)
+	mat.roughness = 1.0
+	var y: float = _h + 0.04
+	var strip := 2.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 南北巷：x = 34 + 34k
+	var k: float = -span - 34.0
+	while k <= span + 34.0:
+		var use: bool = rng.randf() > 0.12
+		if use:
+			_alley_strip(st, cx + k, cz, true, span, keep, y, strip)
+		k += 34.0
+	# 东西巷：z = 28k
+	var j: float = -span - 28.0
+	while j <= span + 28.0:
+		if rng.randf() > 0.12:
+			_alley_strip(st, cx, cz + j, false, span, keep, y, strip)
+		j += 28.0
+	var mesh := st.commit()
+	if mesh != null and mesh.get_surface_count() > 0:
+		mesh.surface_set_material(0, mat)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		print("[城池] 巷道合批 1 张")
+
+
+func _alley_strip(st: SurfaceTool, px: float, pz: float, vertical: bool, span: float,
+		keep: Array, y: float, strip: float) -> void:
+	# 沿巷方向分段，遇到公共建筑区就断开
+	var a: float = -span
+	var b: float = span
+	var cuts: Array = []
+	for kp in keep:
+		var kx: float = float(kp[0])
+		var kz: float = float(kp[1])
+		var kw: float = float(kp[2])
+		var kd: float = float(kp[3])
+		if vertical:
+			if absf(px - kx) < kw + strip:
+				cuts.append([kz - kd - strip, kz + kd + strip])
+		else:
+			if absf(pz - kz) < kd + strip:
+				cuts.append([kx - kw - strip, kx + kw + strip])
+	cuts.sort_custom(func(x, y2): return x[0] < y2[0])
+	var segs: Array = []
+	var cur: float = a
+	for c in cuts:
+		var c0: float = float(c[0])
+		var c1: float = float(c[1])
+		if c1 <= cur:
+			continue
+		if c0 > cur:
+			segs.append([cur, minf(c0, b)])
+		cur = maxf(cur, c1)
+		if cur >= b:
+			break
+	if cur < b:
+		segs.append([cur, b])
+	for s in segs:
+		var s0: float = float(s[0])
+		var s1: float = float(s[1])
+		if s1 - s0 < 8.0:
+			continue
+		if vertical:
+			_alley_quad(st, Vector3(px - strip, y, pz + s0), Vector3(px + strip, y, pz + s0),
+					Vector3(px + strip, y, pz + s1), Vector3(px - strip, y, pz + s1))
+		else:
+			_alley_quad(st, Vector3(px + s0, y, pz - strip), Vector3(px + s0, y, pz + strip),
+					Vector3(px + s1, y, pz + strip), Vector3(px + s1, y, pz - strip))
+func _alley_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for v in [a, b, c, a, c, d]:
+		st.add_vertex(v)
+
+
 func _near_lane(dx: float, dz: float) -> bool:
 	var hwd: float = LANE_W * 0.5 + 15.0
 	var fx: float = fposmod(dx, LANE_PITCH)
