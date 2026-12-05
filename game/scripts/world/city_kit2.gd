@@ -419,8 +419,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var built := 0
 	for iz in n:
 		for ix in n:
-			var wx: float = x - span + pitch * (float(ix) + 0.5)
-			var wz: float = z - span + pitch * (float(iz) + 0.5)
+			# 坊心对齐 150 + 300k：坊边 30/270，路在 0/300 的缝里
+			var wx: float = x + 150.0 + pitch * (float(ix) - float((n - 1)) * 0.5)
+			var wz: float = z + 150.0 + pitch * (float(iz) - float((n - 1)) * 0.5)
 			if absf(wx - x) < pal_w * 0.5 + 40.0 and absf(wz - pal_z) < pal_d * 0.5 + 40.0:
 				continue
 			if absf(wx - x) < road_w * 0.5 + 170.0:
