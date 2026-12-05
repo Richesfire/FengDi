@@ -639,7 +639,7 @@ func _setup_combo_raises() -> void:
 			_add_combo_transition(combo_state, StringName("attack_" + to_dir + "_swing"), 0.15)
 			_add_combo_transition(combo_state, StringName("attack_" + to_dir + "_raise"), 0.15)
 			for bd in ["up", "down", "left", "right"]:
-				_add_combo_transition(combo_state, StringName("block_" + block_dir), 0.15)
+				_add_combo_transition(combo_state, StringName("block_" + bd), 0.15)
 			_add_combo_transition(combo_state, &"hit_weapon", 0.15)
 			_add_combo_transition(combo_state, &"death", 0.15)
 			_add_combo_transition(combo_state, &"idle_weapon", 0.15)
@@ -653,7 +653,7 @@ func _setup_combo_raises() -> void:
 				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_swing"), 0.15)
 				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_raise"), 0.15)
 				for bd in ["up", "down", "left", "right"]:
-					_add_combo_transition(mid_state, StringName("block_" + block_dir), 0.15)
+					_add_combo_transition(mid_state, StringName("block_" + bd), 0.15)
 				_add_combo_transition(mid_state, &"hit_weapon", 0.15)
 				_add_combo_transition(mid_state, &"death", 0.15)
 				_add_combo_transition(mid_state, &"idle_weapon", 0.15)
