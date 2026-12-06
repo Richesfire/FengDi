@@ -748,7 +748,8 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 		var n: Dictionary = near[i]
 		var half: float = float(n["half"])
 		a_arr.append(Vector4(float(n["x"]), float(n["z"]), half, float(n["road_w"])))
-		b_arr.append(Vector4(half * 0.78, 14.0, 90.0, float(n.get("lane", 68.0))))   # 方形环路 / 环路宽 / 引道 / 巷道间距
+		var lane_v: float = 0.0 if half >= 1200.0 else float(n.get("lane", 68.0))
+		b_arr.append(Vector4(half * 0.78, 14.0, 90.0, lane_v))   # 方形环路 / 环路宽 / 引道 / 巷道间距
 	# 不足 8 个补零
 	while a_arr.size() < 8:
 		a_arr.append(Vector4.ZERO)
@@ -834,11 +835,6 @@ func _make_road_tex() -> ImageTexture:
 	for y in n:
 		for x in n:
 			var v: float = 0.36 + 0.09 * noise.get_noise_2d(float(x), float(y))
-			# 两条车辙（沿 y）
-			var r1: float = absf(float(x % 256) - 88.0)
-			var r2: float = absf(float(x % 256) - 168.0)
-			if r1 < 8.0 or r2 < 8.0:
-				v -= 0.07
 			# 碎石
 			if rng.randf() < 0.01:
 				v += 0.12
