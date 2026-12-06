@@ -733,7 +733,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	while kz < south_z - 40.0:
 		var gyy: float = _ground_y(x, kz)
 		for sx3: float in [-1.0, 1.0]:
-			if absf(fposmod(kz, 300.0)) < 26.0 or absf(fposmod(kz, 300.0)) > 274.0:
+			if absf(fposmod(kz - z, 300.0)) < 26.0 or absf(fposmod(kz - z, 300.0)) > 274.0:
 				continue   # 300 m 岔路口不摆建筑
 			var px: float = x + sx3 * (road_w * 0.5 + 7.0)
 			_place("cn_shop", Vector3(px, _ground_y(px, kz), kz), -sx3 * PI * 0.5)
@@ -742,7 +742,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var fy: float = gate_z + 30.0
 	while fy < south_z - 60.0:
 		for sxf: float in [-1.0, 1.0]:
-			if absf(fposmod(fy, 300.0)) < 30.0 or absf(fposmod(fy, 300.0)) > 270.0:
+			if absf(fposmod(fy - z, 300.0)) < 30.0 or absf(fposmod(fy - z, 300.0)) > 270.0:
 				continue
 			var fxp: float = x + sxf * (road_w * 0.5 + 34.0)
 			if int(fy) % 80 < 40:
@@ -760,7 +760,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 檐廊：御道两侧连续廊庑（6 m 一段）
 	var cy: float = gate_z + 10.0
 	while cy < south_z - 10.0:
-		if absf(fposmod(cy, 300.0)) < 26.0 or absf(fposmod(cy, 300.0)) > 274.0:
+		if absf(fposmod(cy - z, 300.0)) < 26.0 or absf(fposmod(cy - z, 300.0)) > 274.0:
 			cy += 6.0
 			continue
 		for sx4: float in [-1.0, 1.0]:
@@ -806,7 +806,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var trans_z: float = gate_z + 18.0
 	var tree_k := 0
 	while trans_z < south_z - 18.0:
-		if absf(fposmod(trans_z, 300.0)) < 26.0 or absf(fposmod(trans_z, 300.0)) > 274.0:
+		if absf(fposmod(trans_z - z, 300.0)) < 26.0 or absf(fposmod(trans_z - z, 300.0)) > 274.0:
 			trans_z += 12.0
 			continue
 		for sxt: float in [-1.0, 1.0]:
@@ -857,14 +857,14 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var oy: float = gate_z + 110.0
 	while oy < south_z - 100.0:
 		for sxo: float in [-1.0, 1.0]:
-			if absf(fposmod(oy, 300.0)) < 30.0 or absf(fposmod(oy, 300.0)) > 270.0:
+			if absf(fposmod(oy - z, 300.0)) < 30.0 or absf(fposmod(oy - z, 300.0)) > 270.0:
 				continue
 			if int(oy) % 160 < 80:
 				var ox: float = x + sxo * (road_w * 0.5 + 78.0)
-				_place("cn_office_hall", Vector3(ox, _ground_y(ox, oy), oy), sxo * PI * 0.5)
+				_place("cn_office_hall", Vector3(ox, _ground_y(ox, oy), oy), -sxo * PI * 0.5)
 			else:
 				var ox2: float = x + sxo * (road_w * 0.5 + 62.0)
-				_place("cn_yamen_s", Vector3(ox2, _ground_y(ox2, oy), oy), sxo * PI * 0.5)
+				_place("cn_yamen_s", Vector3(ox2, _ground_y(ox2, oy), oy), -sxo * PI * 0.5)
 		oy += 80.0
 
 	# 水井：主街与东西大街交叉口附近（不占房子）
@@ -878,7 +878,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 街灯：御道两侧每 40 m
 	var lz2: float = gate_z + 20.0
 	while lz2 < south_z - 20.0:
-		if absf(fposmod(lz2, 300.0)) < 26.0 or absf(fposmod(lz2, 300.0)) > 274.0:
+		if absf(fposmod(lz2 - z, 300.0)) < 26.0 or absf(fposmod(lz2 - z, 300.0)) > 274.0:
 			lz2 += 40.0
 			continue
 		for sxl: float in [-1.0, 1.0]:
