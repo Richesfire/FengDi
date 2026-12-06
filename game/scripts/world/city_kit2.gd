@@ -31,6 +31,7 @@ var audit_yards: Array = []
 var audit_wards: Array = []
 var audit_roads: Array = []
 var _lane_z: Array = []
+var _drum_at := Vector2(0, 0)
 var audit_fixed: Array = []
 var _clon := 0.0
 var _clat := 0.0
@@ -856,16 +857,17 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 望楼：四角
 	for sxw: float in [-1.0, 1.0]:
 		for szw: float in [-1.0, 1.0]:
-			var wxp2: float = x + sxw * (half - 22.0)
-			var wzp2: float = z + szw * (half - 22.0)
+			var wxp2: float = x + sxw * (half - 48.0)
+			var wzp2: float = z + szw * (half - 48.0)
 			_place("cn_watch_tower", Vector3(wxp2, _ground_y(wxp2, wzp2) - 0.05, wzp2), 0.0)
 	# 传舍：南/东门内侧
 	_place("cn_relay_station", Vector3(x - 170.0, h0, z + half - 90.0), PI)
 	_place("cn_relay_station", Vector3(x + half - 90.0, h0, z + 120.0), -PI * 0.5)
 	# 鼓楼：南门内侧
-	var dz: float = z + half - 150.0
-	var dx2: float = x + 250.0
-	_place("cn_drum_tower", Vector3(dx2, _ground_y(dx2, dz) - 0.05, dz), 0.0)
+	var dz: float = z + 200.0
+	var dx2: float = x + 200.0
+	_drum_at = Vector2(dx2, dz)
+	_place("cn_drum_tower", Vector3(dx2, _ground_y(dx2, dz), dz), 0.0)
 
 	# —— 仓城：武库外用院墙围合，正面开仓城门 ——
 	for sxc: float in [-1.0, 1.0]:
@@ -1075,6 +1077,9 @@ func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
 func _place_ground(nm: String, wx: float, wz: float, yaw: float, hx: float, hz: float) -> void:
 	# 若落点落在坊内，跳过（地块不能进坊）
 	if _in_any_ward(wx, wz, hx, hz):
+		return
+	# 鼓楼四周留空
+	if absf(wx - _drum_at.x) < 22.0 + hx and absf(wz - _drum_at.y) < 22.0 + hz:
 		return
 	_place(nm, Vector3(wx, _ground_y(wx, wz), wz), yaw)
 
