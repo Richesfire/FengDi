@@ -274,7 +274,7 @@ func _near_lane(dx: float, dz: float) -> bool:
 ## 道路最后生成：主路（300 网格）+ 坊内巷（院落缝隙）
 func _capital_roads(cx: float, cz: float, half: float, span: float,
 		pal_z: float, pal_w: float, pal_d: float,
-		mkt_x: float, mkt_z: float, m2x: float, m2z: float, road_w: float) -> void:
+		mkt_x: float, mkt_z: float, m2x: float, m2z: float, road_w: float, extra: Array = []) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.44, 0.39, 0.30)
 	mat.roughness = 1.0
@@ -286,6 +286,8 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for er in extra:
+		rects.append(er)
 	# 宫城前庭：宫墙以南到南墙之间不铺网格路，只留御道
 	var fore_n: float = pal_z + pal_d * 0.5
 	var fore_s: float = cz + span
@@ -319,17 +321,7 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		while az <= inn:
 			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
 			az += 28.0
-	# 路面几何（可见、稳定）；同时烘焙遮罩备用
-	var mesh := st.commit()
-	if mesh != null and mesh.get_surface_count() > 0:
-		var rm := StandardMaterial3D.new()
-		rm.vertex_color_use_as_albedo = true
-		rm.roughness = 1.0
-		mesh.surface_set_material(0, rm)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+	# 不再生成路面几何：路面完全走着色器纹理
 	_bake_road_mask(cx, cz, half)
 	print("[城池] 路网：几何面 + 遮罩（主路 + 御道 + 坊内巷）")
 
@@ -404,14 +396,7 @@ func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float,
 		var y1: float = _ground_y(x1, z1) + 0.05
 		audit_roads.append([mx, mz, half_w if vertical else absf(x1 - x0) * 0.5,
 				absf(z1 - z0) * 0.5 if vertical else half_w])
-		var shade: float = 0.90 + 0.14 * float((i * 37) % 11) / 11.0
-		var c := Color(0.34 * shade, 0.28 * shade, 0.21 * shade)
-		if vertical:
-			_quad_col(st, Vector3(x0 - half_w, y0, z0), Vector3(x0 + half_w, y0, z0),
-					Vector3(x1 + half_w, y1, z1), Vector3(x1 - half_w, y1, z1), c)
-		else:
-			_quad_col(st, Vector3(x0, y0, z0 - half_w), Vector3(x1, y1, z0 - half_w),
-					Vector3(x1, y1, z0 + half_w), Vector3(x0, y0, z0 + half_w), c)
+
 
 
 
@@ -786,7 +771,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var mz: float = z + half * 0.10
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
-		_wall_rect(cx, mz, 300.0, 300.0, "cn_yard_wall", 6.0)
 		var g0: float = _ground_y(cx, mz)
 		_place("cn_market_tower", Vector3(cx, g0, mz + 150.0), 0.0)
 		audit_fixed.append(["market", cx, mz, 150.0, 150.0])
@@ -926,7 +910,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		terr = terr.get_parent()
 	if terr != null:
 		terr.set_road_blocks([[x, pal_z, pal_w * 0.5, pal_d * 0.5]], _market_rects)
-	_capital_roads(x, z, half, span, pal_z, pal_w, pal_d, x + mx, mz, x - mx, mz, road_w)
+	_capital_roads(x, z, half, span, pal_z, pal_w, pal_d, x + mx, mz, x - mx, mz, road_w,
+			[[bar_x, bar_z, 80.0, 60.0, 0.0], [tpl_x2, tpl_z2, 55.0, 45.0, 0.0],
+			[x, gate_z + 80.0, 120.0, 220.0, 0.0]])
 	if terr != null and terr.has_method("set_palace_rect"):
 		terr.set_palace_rect(Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))
 		terr.call_deferred("set_palace_rect", Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))

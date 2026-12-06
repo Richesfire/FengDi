@@ -33,6 +33,8 @@ var _road_tex: ImageTexture
 var _mask_tex: ImageTexture
 var _mask_rect := Vector4(0, 0, 0, 0)
 var _pal_rect := Vector4(0, 0, 0, 0)
+var _sync_tick := 0
+var _sync_logged := false
 var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
@@ -874,6 +876,41 @@ func _abs_path(rel: String) -> String:
 	return rel
 
 
+func _sync_road_uniforms() -> void:
+	if _mask_rect.z <= 1.0 or _mask_tex == null:
+		return
+	var stack: Array = [get_tree().root]
+	var patched := 0
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var sm: ShaderMaterial = null
+			if mi.material_override is ShaderMaterial:
+				sm = mi.material_override
+			elif mi.mesh != null and mi.mesh.get_surface_count() > 0:
+				var mm: Material = mi.mesh.surface_get_material(0)
+				if mm is ShaderMaterial:
+					sm = mm
+			if sm != null:
+				sm.set_shader_parameter("road_mask", _mask_tex)
+				sm.set_shader_parameter("road_mask_rect", _mask_rect)
+				if _pal_rect.z > 1.0:
+					sm.set_shader_parameter("palace_rect", _pal_rect)
+				patched += 1
+		for c in n.get_children():
+			stack.append(c)
+	if patched > 0 and not _sync_logged:
+		_sync_logged = true
+		print("[地形] 重贴路网 uniform：%d 个材质" % patched)
+
+
+func _process(_dt: float) -> void:
+	_sync_tick += 1
+	if _sync_tick % 60 == 0:
+		_sync_road_uniforms()
+
+
 func _mat() -> ShaderMaterial:
 	if _mat_cache != null:
 		_update_road_uniforms(_mat_cache)
@@ -933,6 +970,7 @@ func set_road_mask(img: Image, rect: Vector4) -> void:
 	_mask_rect = rect
 	if _mat_cache != null:
 		_apply_mask_uniforms(_mat_cache)
+	call_deferred("_sync_road_uniforms")
 	print("[地形] 道路遮罩 %dx%d rect=%s" % [img.get_width(), img.get_height(), str(rect)])
 
 
@@ -1243,7 +1281,7 @@ func _scatter_multi(specs: Array, lf_map: Dictionary, target: int, radius: float
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
 			continue
 		var kind := TG.kind_baked(ll.x, ll.y)
 		var prof: Dictionary = TG.BiomeLib.profile_for(kind)
@@ -1387,7 +1425,7 @@ func _scatter_props(mesh: Mesh, target: int, radius: float, seed_i: int,
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
 			continue
 		# 查预烘焙编号图（0.5 µs/次）就够判密度组，不必再算一遍完整分类
 		var kind := TG.kind_baked(ll.x, ll.y)
@@ -1591,7 +1629,7 @@ func _scatter_special(mesh: Mesh, target: int, radius: float, seed_i: int,
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
 			continue
 		if TG.kind_baked(ll.x, ll.y) != match_lf:
 			continue
@@ -2123,7 +2161,7 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
 			continue
 		var h_rough := TG.dem_at(ll.x, ll.y)
 		# 水下不长东西（海/湖）
