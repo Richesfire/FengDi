@@ -821,9 +821,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	audit_fixed.append(["palace", x, pal_z, pal_w * 0.5, pal_d * 0.5])
 	# —— 宫城 ——
 	_wall_rect(x, pal_z, pal_w, pal_d, "cn_palace_wall", 16.0,
-			[[0, 0.0, 13.0], [1, 0.0, 8.0], [2, 0.0, 8.0], [3, 0.0, 8.0]], "cn_palace_corner")
+			[[0, 0.0, 7.6], [1, 0.0, 7.6], [2, 0.0, 7.6], [3, 0.0, 7.6]], "cn_palace_corner")
 	var gy: float = _ground_y(x, pal_z + pal_d * 0.5)
-	_lp_scaled(x, pal_z + pal_d * 0.5, 0.0, "cn_yard_gate", 2.2, 0.0, 0.0)
+	_lp_scaled(x, pal_z + pal_d * 0.5, 0.0, "cn_yard_gate", 1.9, 0.0, 0.0)
 	_lp_scaled(x, pal_z - pal_d * 0.5, PI, "cn_yard_gate", 1.9, 0.0, 0.0)
 	_lp_scaled(x - pal_w * 0.5, pal_z, -PI * 0.5, "cn_yard_gate", 1.9, 0.0, 0.0)
 	_lp_scaled(x + pal_w * 0.5, pal_z, PI * 0.5, "cn_yard_gate", 1.9, 0.0, 0.0)
