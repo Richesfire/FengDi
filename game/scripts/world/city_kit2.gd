@@ -506,6 +506,8 @@ func audit_buildings(half: float) -> Array:
 		"cn_yamen_s": [8.0, 6.0], "cn_stall": [2.0, 1.6], "cn_corridor": [3.0, 2.0],
 		"cn_well": [1.5, 1.5], "cn_lantern": [0.6, 0.6], "cn_steps": [4.0, 1.5],
 		"cn_drain": [3.0, 0.5], "cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
+		"cn_wine_house": [5.0, 4.0], "cn_inn": [6.0, 5.0], "cn_stage": [6.0, 6.0],
+		"cn_stable": [3.0, 2.0], "cn_wine_flag": [0.4, 0.4],
 		"cn_hall": [7.0, 5.0], "cn_house_a": [5.0, 4.0], "cn_house_b": [5.0, 4.0],
 		"cn_house_c": [5.0, 4.0], "cn_house_d": [5.0, 4.0], "cn_house_e": [5.0, 4.0],
 	}
@@ -753,6 +755,34 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 				_place("cn_corridor", Vector3(fxp, _ground_y(fxp, fy), fy), sxf * PI * 0.5)
 		fy += 40.0
 
+	# —— 酒肆 + 酒旗（御道两侧，每 150 m 一座） ——
+	var wz3: float = gate_z + 72.0
+	var wine_i := 0
+	while wz3 < south_z - 60.0:
+		if absf(fposmod(wz3 - z, 300.0)) < 30.0 or absf(fposmod(wz3 - z, 300.0)) > 270.0:
+			wz3 += 150.0
+			continue
+		for sxw3: float in [-1.0, 1.0]:
+			var wx3: float = x + sxw3 * (road_w * 0.5 + 14.0)
+			_place("cn_wine_house", Vector3(wx3, _ground_y(wx3, wz3), wz3), -sxw3 * PI * 0.5)
+			var fx3: float = x + sxw3 * (road_w * 0.5 + 4.5)
+			_place("cn_wine_flag", Vector3(fx3, _ground_y(fx3, wz3), wz3), 0.0)
+			wine_i += 1
+		wz3 += 150.0
+
+	# —— 客栈 + 马厩（御道外一排，每 240 m） ——
+	var iz3: float = gate_z + 120.0
+	while iz3 < south_z - 80.0:
+		if absf(fposmod(iz3 - z, 300.0)) < 40.0 or absf(fposmod(iz3 - z, 300.0)) > 260.0:
+			iz3 += 240.0
+			continue
+		for sxi: float in [-1.0, 1.0]:
+			var ix3: float = x + sxi * (road_w * 0.5 + 52.0)
+			_place("cn_inn", Vector3(ix3, _ground_y(ix3, iz3), iz3), -sxi * PI * 0.5)
+			var sx3b: float = x + sxi * (road_w * 0.5 + 66.0)
+			_place("cn_stable", Vector3(sx3b, _ground_y(sx3b, iz3), iz3), -sxi * PI * 0.5)
+		iz3 += 240.0
+
 	# 武库/仓
 	for sx: float in [-1.0, 1.0]:
 		var ax2: float = x + sx * half * 0.30
@@ -847,6 +877,13 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_temple_compound(tpl_x2, tpl_z2, _ground_y(tpl_x2, tpl_z2), 0.25)
 	audit_fixed.append(["barracks", bar_x, bar_z, 80.0, 60.0])
 	audit_fixed.append(["temple", tpl_x2, tpl_z2, 55.0, 45.0])
+
+	# 百戏台：集市空地 + 宫前广场
+	for sxst: float in [-1.0, 1.0]:
+		var stx2: float = x + sxst * (mx - 40.0)
+		var stz2: float = mz - 40.0
+		_place("cn_stage", Vector3(stx2, _ground_y(stx2, stz2), stz2), 0.0)
+	_place("cn_stage", Vector3(x + 150.0, _ground_y(x + 150.0, gate_z + 120.0), gate_z + 120.0), PI * 0.5)
 
 	# 粮仓：东西市各 2 座小仓
 	for sxg: float in [-1.0, 1.0]:
