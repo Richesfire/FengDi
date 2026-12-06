@@ -294,15 +294,15 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	var lane_i := 0
 	while lz < cz + span - 40.0:
 		if lane_i % 1 == 0:
-			_road_strip(st, [], cx + road_w * 0.5 + 2.0, lz, cx + road_w * 0.5 + 130.0, lz, 2.5, false)
+			_road_strip(st, [], cx + road_w * 0.5 + 2.0, lz, cx + road_w * 0.5 + 150.0, lz, 2.5, false)
 			_road_strip(st, [], cx - road_w * 0.5 - 86.0, lz, cx - road_w * 0.5 - 2.0, lz, 2.5, false)
 		lz += 30.0
 		lane_i += 1
 	# 正门（宫门）前的两条小径，接进两侧地块
 	var gz2: float = pal_z + pal_d * 0.5 + 14.0
-	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 130.0, gz2, 3.0, false)
+	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 150.0, gz2, 3.0, false)
 	_road_strip(st, [], cx - road_w * 0.5 - 86.0, gz2, cx - road_w * 0.5 - 2.0, gz2, 3.0, false)
-	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 130.0, gz2 + 8.0, 3.0, false)
+	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 150.0, gz2 + 8.0, 3.0, false)
 	_road_strip(st, [], cx - road_w * 0.5 - 86.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
 
 	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
@@ -690,7 +690,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_wall_rect(x, pal_z, pal_w, pal_d, "cn_palace_wall", 16.0,
 			[[0, 0.0, 13.0], [1, 0.0, 5.0], [2, 0.0, 5.0], [3, 0.0, 5.0]], "cn_palace_corner")
 	var gy: float = _ground_y(x, pal_z + pal_d * 0.5)
-	_place("cn_gate", Vector3(x, gy, pal_z + pal_d * 0.5), 0.0)
+	_lp_scaled(x, pal_z + pal_d * 0.5, 0.0, "cn_yard_gate", 2.2, 0.0, 0.0)
 	_place("cn_yard_gate", Vector3(x, _ground_y(x, pal_z - pal_d * 0.5), pal_z - pal_d * 0.5), PI)
 	_place("cn_yard_gate", Vector3(x - pal_w * 0.5, _ground_y(x - pal_w * 0.5, pal_z), pal_z), -PI * 0.5)
 	_place("cn_yard_gate", Vector3(x + pal_w * 0.5, _ground_y(x + pal_w * 0.5, pal_z), pal_z), PI * 0.5)
@@ -929,9 +929,15 @@ func _market_tint(cx: float, cz: float, half_size: float) -> void:
 
 
 ## 御道两侧：地块 30 m 宽 × 三排（铺面 34 / 酒肆客栈 62 / 民居 92）
+## 这栋建筑（z 半宽半宽 hz）会不会压到 300 m 岔路
+func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
+	var m: float = fposmod(pz - z0, 300.0)
+	return m < rz + hz + 1.0 or m > 300.0 - (rz + hz + 1.0)
+
+
 func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
 	var rh: float = road_w * 0.5
-	var zi: float = gate_z + 30.0
+	var zi: float = gate_z + 45.0
 	var idx := 0
 	while zi < south_z - 40.0:
 		var near := absf(fposmod(zi - z, 300.0)) < 28.0 or absf(fposmod(zi - z, 300.0)) > 272.0
@@ -940,12 +946,14 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 				# 第一排：两间铺面（各 8 m，退 1 m）
 				for k: int in 3:
 					var pz1: float = zi - 15.0 + 5.0 + 10.0 * float(k)
+					if _hit_cross(pz1, 4.0, z): continue
 					var px1: float = x + side * (rh + 12.0)
 					_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
 				# 第二排：连续铺满 30 m，每 6 间插 1 座酒肆 / 1 座客栈
 				var px2: float = x + side * (rh + 40.0)
 				for k2: int in 3:
 					var pz2: float = zi - 15.0 + 5.0 + 10.0 * float(k2)
+					if _hit_cross(pz2, 5.0, z): continue
 					var slot: int = idx * 3 + k2
 					if slot % 6 == 1:
 						_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
@@ -959,19 +967,22 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 						_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
 				# 第四排：民居（10 m 一宅）
 				for k4: int in 3:
-					var pz4: float = zi - 12.0 + 12.0 * float(k4)
+					var pz4: float = zi - 15.0 + 5.0 + 10.0 * float(k4)
+					if _hit_cross(pz4, 4.0, z): continue
 					var px4: float = x + side * (rh + 100.0)
 					_place("cn_house_a", Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
 				# 远排：130 / 160 / 190 / 220 m 继续排民居，填到坊墙前
-				for row_i: int in 4:
-					var rx: float = rh + 130.0 + 30.0 * float(row_i)
+				for row_i: int in 1:
+					var rx: float = rh + 130.0
 					for k5: int in 3:
-						var rz5: float = zi - 12.0 + 12.0 * float(k5)
+						var rz5: float = zi - 15.0 + 5.0 + 10.0 * float(k5)
+						if _hit_cross(rz5, 4.0, z): continue
 						var px5: float = x + side * rx
 						_place("cn_house_a", Vector3(px5, _ground_y(px5, rz5), rz5), -side * PI * 0.5)
 				# 第三排：民居（10 m 一宅）
 				for k2: int in 3:
-					var pz3: float = zi - 12.0 + 12.0 * float(k2)
+					var pz3: float = zi - 15.0 + 5.0 + 10.0 * float(k2)
+					if _hit_cross(pz3, 4.0, z): continue
 					var px3: float = x + side * (rh + 70.0)
 					_place("cn_house_b", Vector3(px3, _ground_y(px3, pz3), pz3), -side * PI * 0.5)
 		zi += 30.0
