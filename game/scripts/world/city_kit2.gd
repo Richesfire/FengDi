@@ -821,12 +821,12 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	audit_fixed.append(["palace", x, pal_z, pal_w * 0.5, pal_d * 0.5])
 	# —— 宫城 ——
 	_wall_rect(x, pal_z, pal_w, pal_d, "cn_palace_wall", 16.0,
-			[[0, 0.0, 7.6], [1, 0.0, 7.6], [2, 0.0, 7.6], [3, 0.0, 7.6]], "cn_palace_corner")
+			[[0, 0.0, 4.8], [1, 0.0, 4.8], [2, 0.0, 4.8], [3, 0.0, 4.8]], "cn_palace_corner")
 	var gy: float = _ground_y(x, pal_z + pal_d * 0.5)
-	_lp_scaled(x, pal_z + pal_d * 0.5, 0.0, "cn_yard_gate", 1.9, 0.0, 0.0)
-	_lp_scaled(x, pal_z - pal_d * 0.5, PI, "cn_yard_gate", 1.9, 0.0, 0.0)
-	_lp_scaled(x - pal_w * 0.5, pal_z, -PI * 0.5, "cn_yard_gate", 1.9, 0.0, 0.0)
-	_lp_scaled(x + pal_w * 0.5, pal_z, PI * 0.5, "cn_yard_gate", 1.9, 0.0, 0.0)
+	_lp_scaled(x, pal_z + pal_d * 0.5, 0.0, "cn_yard_gate", 2.4, 0.0, 0.0)
+	_lp_scaled(x, pal_z - pal_d * 0.5, PI, "cn_yard_gate", 2.4, 0.0, 0.0)
+	_lp_scaled(x - pal_w * 0.5, pal_z, -PI * 0.5, "cn_yard_gate", 2.4, 0.0, 0.0)
+	_lp_scaled(x + pal_w * 0.5, pal_z, PI * 0.5, "cn_yard_gate", 2.4, 0.0, 0.0)
 	# 阙楼：宫门两侧
 	for sx: float in [-1.0, 1.0]:
 		var qx: float = x + sx * 46.0
@@ -1224,26 +1224,53 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 		openings: Array = [], corner_nm: String = "cn_yard_corner") -> void:
 	var hw := w * 0.5
 	var hd := d * 0.5
-	var inset: float = 0.6          # 墙段两端让开转角件
-	var drop: float = 0.05          # 统一下埋
-	# 每条边的实际可排长度与段数（均匀分布，贴近模数）
-	var len_x: float = maxf(1.0, w - inset * 2.0)
-	var len_z: float = maxf(1.0, d - inset * 2.0)
-	var nx: int = maxi(1, int(round(len_x / seg)))
-	var nz: int = maxi(1, int(round(len_z / seg)))
-	for k in nx:
-		var px: float = cx - hw + inset + len_x * (float(k) + 0.5) / float(nx)
-		if not _in_opening(openings, 0, px - cx):
-			_place(nm, Vector3(px, _ground_y(px, cz + hd) - drop, cz + hd), 0.0)
-		if not _in_opening(openings, 1, px - cx):
-			_place(nm, Vector3(px, _ground_y(px, cz - hd) - drop, cz - hd), 0.0)
-	for k in nz:
-		var pz: float = cz - hd + inset + len_z * (float(k) + 0.5) / float(nz)
-		if not _in_opening(openings, 2, pz - cz):
-			_place(nm, Vector3(cx - hw, _ground_y(cx - hw, pz) - drop, pz), PI * 0.5)
-		if not _in_opening(openings, 3, pz - cz):
-			_place(nm, Vector3(cx + hw, _ground_y(cx + hw, pz) - drop, pz), PI * 0.5)
-	# 四角：L 角件内收，盖住墙段端头
+	var inset: float = 0.6          # 端头让给转角
+	var drop: float = 0.05
+	# 每条边的开口半宽（没有开口 = 0）
+	var oh := [0.0, 0.0, 0.0, 0.0]
+	for op in openings:
+		var si: int = int(op[0])
+		if si >= 0 and si < 4:
+			oh[si] = maxf(float(oh[si]), float(op[2]))
+	# x 方向两条边（南=0，北=1）：沿 x 排
+	for side_i in [0, 1]:
+		var zline: float = cz + (hd if side_i == 0 else -hd)
+		var ohw: float = float(oh[side_i])
+		var spans: Array = []
+		if ohw > 0.0:
+			spans = [[-hw + inset, -ohw], [ohw, hw - inset]]
+		else:
+			spans = [[-hw + inset, hw - inset]]
+		for sp in spans:
+			var a: float = float(sp[0])
+			var b: float = float(sp[1])
+			var ln: float = b - a
+			if ln <= 1.0:
+				continue
+			var n: int = maxi(1, int(round(ln / seg)))
+			for k in n:
+				var px: float = cx + a + ln * (float(k) + 0.5) / float(n)
+				_place(nm, Vector3(px, _ground_y(px, zline) - drop, zline), 0.0)
+	# z 方向两条边（西=2，东=3）
+	for side_j in [2, 3]:
+		var xline: float = cx + (-hw if side_j == 2 else hw)
+		var ohd: float = float(oh[side_j])
+		var spans2: Array = []
+		if ohd > 0.0:
+			spans2 = [[-hd + inset, -ohd], [ohd, hd - inset]]
+		else:
+			spans2 = [[-hd + inset, hd - inset]]
+		for sp2 in spans2:
+			var a2: float = float(sp2[0])
+			var b2: float = float(sp2[1])
+			var ln2: float = b2 - a2
+			if ln2 <= 1.0:
+				continue
+			var n2: int = maxi(1, int(round(ln2 / seg)))
+			for k2 in n2:
+				var pz: float = cz + a2 + ln2 * (float(k2) + 0.5) / float(n2)
+				_place(nm, Vector3(xline, _ground_y(xline, pz) - drop, pz), PI * 0.5)
+	# 四角
 	for sx2: float in [-1.0, 1.0]:
 		for sz2: float in [-1.0, 1.0]:
 			var cyaw2: float = 0.0
@@ -1258,9 +1285,9 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 			_place(corner_nm, Vector3(cxp, _ground_y(cxp, czp) - drop, czp), cyaw2)
 
 
-func _in_opening(openings: Array, side: int, along: float) -> bool:
+func _in_opening(openings: Array, side: int, along: float, margin: float = 0.0) -> bool:
 	for op in openings:
-		if int(op[0]) == side and absf(along - float(op[1])) < float(op[2]):
+		if int(op[0]) == side and absf(along - float(op[1])) < float(op[2]) + margin:
 			return true
 	return false
 func _lp_scaled(cx: float, cz: float, yaw: float, nm: String, scl: float, lx: float, lz: float) -> void:
