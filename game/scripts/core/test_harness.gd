@@ -586,13 +586,13 @@ func _bug_test() -> void:
 	print("[回归] 关图后 player.map_open=%s / map_open=%s → %s"
 			% [m.map_open, m.map_open, "OK" if b1 else "FAIL"])
 
-	# 1a1) TAB 轮盘：上移选“上”，按键重复不能把它打回地图
+	# 1a1) F 轮盘：上移选“上”，按键重复不能把它打回地图
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var ev := InputEventKey.new()
-	ev.keycode = KEY_TAB
+	ev.keycode = KEY_F
 	ev.pressed = true
 	Input.parse_input_event(ev)
-	await get_tree().process_frame
+	await get_tree().create_timer(0.3).timeout
 	var mmu := InputEventMouseMotion.new()
 	mmu.relative = Vector2(0.0, -80.0)
 	Input.parse_input_event(mmu)
@@ -604,10 +604,10 @@ func _bug_test() -> void:
 	var sel_after_echo: int = m.tab_sel
 	var b1a: bool = (sel_up == 0 and sel_after_echo == 0)
 	ok = ok and b1a
-	print("[回归] TAB 轮盘：上移选中 %d，重复按键后 %d → %s"
+	print("[回归] F 轮盘：上移选中 %d，重复按键后 %d → %s"
 			% [sel_up, sel_after_echo, "OK" if b1a else "FAIL"])
 	var evup := InputEventKey.new()
-	evup.keycode = KEY_TAB
+	evup.keycode = KEY_F
 	evup.pressed = false
 	Input.parse_input_event(evup)
 	await get_tree().process_frame
@@ -621,13 +621,13 @@ func _bug_test() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
 
-	# 1a1b) TAB 轮盘斜划：先向上、再往左上甩 —— 应该能切到“左”
+	# 1a1b) F 轮盘斜划：先向上、再往左上甩 —— 应该能切到“左”
 	# （以前只允许换到对面方向，相邻方向永远切不过去，手感像卡住）
 	var evp2 := InputEventKey.new()
-	evp2.keycode = KEY_TAB
+	evp2.keycode = KEY_F
 	evp2.pressed = true
 	Input.parse_input_event(evp2)
-	await get_tree().process_frame
+	await get_tree().create_timer(0.3).timeout
 	var m_up2 := InputEventMouseMotion.new()
 	m_up2.relative = Vector2(0.0, -90.0)
 	Input.parse_input_event(m_up2)
@@ -642,7 +642,7 @@ func _bug_test() -> void:
 	ok = ok and b_diag
 	print("[回归] 轮盘斜划：上→左上 选中 %d→%d → %s" % [s_up2, s_left, "OK" if b_diag else "FAIL"])
 	var evr2 := InputEventKey.new()
-	evr2.keycode = KEY_TAB
+	evr2.keycode = KEY_F
 	evr2.pressed = false
 	Input.parse_input_event(evr2)
 	await get_tree().process_frame
@@ -651,24 +651,24 @@ func _bug_test() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
 
-	# 1a1c) 界面开着时再按 TAB 只负责关掉，松开不能再弹回来
+	# 1a1c) 界面开着时再按 F 只负责关掉，松开不能再弹回来
 	m._open_sheet("char")
 	await get_tree().process_frame
 	var evp3 := InputEventKey.new()
-	evp3.keycode = KEY_TAB
+	evp3.keycode = KEY_F
 	evp3.pressed = true
 	Input.parse_input_event(evp3)
 	await get_tree().process_frame
 	var closed_ok: bool = not m.sheet_open
 	var evr3 := InputEventKey.new()
-	evr3.keycode = KEY_TAB
+	evr3.keycode = KEY_F
 	evr3.pressed = false
 	Input.parse_input_event(evr3)
 	await get_tree().process_frame
 	var reopened: bool = m.sheet_open
 	var b_tabclose: bool = closed_ok and not reopened
 	ok = ok and b_tabclose
-	print("[回归] 界面开着再按 TAB：关上=%s 松开后重开=%s → %s"
+	print("[回归] 界面开着再按 F：关上=%s 松开后重开=%s → %s"
 			% [closed_ok, reopened, "OK" if b_tabclose else "FAIL"])
 	if m.sheet_open:
 		m._close_sheet()
@@ -679,13 +679,13 @@ func _bug_test() -> void:
 	m._open_map()
 	await get_tree().process_frame
 	var evp4 := InputEventKey.new()
-	evp4.keycode = KEY_TAB
+	evp4.keycode = KEY_F
 	evp4.pressed = true
 	Input.parse_input_event(evp4)
 	await get_tree().process_frame
 	var map_closed: bool = not m.map_open
 	var evr4 := InputEventKey.new()
-	evr4.keycode = KEY_TAB
+	evr4.keycode = KEY_F
 	evr4.pressed = false
 	Input.parse_input_event(evr4)
 	await get_tree().process_frame
@@ -694,7 +694,7 @@ func _bug_test() -> void:
 	var world_back: bool = m.terrain.visible
 	var b_tabmap: bool = map_closed and not map_reopened and look_free and world_back
 	ok = ok and b_tabmap
-	print("[回归] 地图开着再按 TAB：关上=%s 松开后重开=%s 镜头解锁=%s 3D恢复=%s → %s"
+	print("[回归] 地图开着再按 F：关上=%s 松开后重开=%s 镜头解锁=%s 3D恢复=%s → %s"
 			% [map_closed, map_reopened, look_free, world_back, "OK" if b_tabmap else "FAIL"])
 	if m.map_open:
 		m._close_map()

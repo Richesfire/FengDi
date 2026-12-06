@@ -1635,6 +1635,27 @@ func _input(e: InputEvent) -> void:
 			if k.echo:
 				return
 			if k.pressed:
+				# 界面/地图开着时，F 只负责关掉
+				if sheet_open:
+					_close_sheet()
+					tab_cross.visible = false
+					tab_held = false
+					tab_sel = -1
+					_tab_acc = Vector2.ZERO
+					if player != null:
+						look_locked = false
+					tab_cross.queue_redraw()
+					return
+				if map_open:
+					_close_map()
+					tab_cross.visible = false
+					tab_held = false
+					tab_sel = -1
+					_tab_acc = Vector2.ZERO
+					if player != null:
+						look_locked = false
+					tab_cross.queue_redraw()
+					return
 				# 短按 = 交互（由动作系统处理）；这里只开始计时
 				f_hold = 0.0
 				return
