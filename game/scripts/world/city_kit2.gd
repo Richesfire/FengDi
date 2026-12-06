@@ -312,17 +312,41 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		while az <= inn:
 			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
 			az += 28.0
-	var mesh := st.commit()
-	if mesh != null and mesh.get_surface_count() > 0:
-		mesh.surface_set_material(0, mat)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		print("[城池] 路网 1 张（主路 + 坊内巷）")
+	# 不再生成路面几何：把路网烘焙成 mask，交给地形着色器
+	_bake_road_mask(cx, cz, half)
+	print("[城池] 路网烘焙为纹理遮罩（主路 + 御道 + 坊内巷）")
 
 
 ## 一段路：每 12 m 采样地形高度；rects 内的段跳过（宫城/市集）
+## 把 audit_roads（每 12 m 一段）画进 1024² mask：世界 → 像素
+func _bake_road_mask(cx: float, cz: float, half: float) -> void:
+	var n := 1024
+	var img := Image.create(n, n, false, Image.FORMAT_R8)
+	img.fill(Color(0, 0, 0))
+	var px_per_m: float = float(n) / (half * 2.0)
+	for seg in audit_roads:
+		var mx: float = float(seg[0])
+		var mz: float = float(seg[1])
+		var hx: float = float(seg[2])
+		var hz: float = float(seg[3])
+		var x0: int = int((mx - hx - (cx - half)) * px_per_m)
+		var x1: int = int((mx + hx - (cx - half)) * px_per_m)
+		var z0: int = int((mz - hz - (cz - half)) * px_per_m)
+		var z1: int = int((mz + hz - (cz - half)) * px_per_m)
+		x0 = clampi(x0, 0, n - 1)
+		x1 = clampi(x1, 0, n - 1)
+		z0 = clampi(z0, 0, n - 1)
+		z1 = clampi(z1, 0, n - 1)
+		for py in range(z0, z1 + 1):
+			for px in range(x0, x1 + 1):
+				img.set_pixel(px, py, Color(1, 0, 0))
+	var terr := get_parent()
+	while terr != null and not terr.has_method("set_road_mask"):
+		terr = terr.get_parent()
+	if terr != null:
+		terr.set_road_mask(img, Vector4(cx, cz, half, half))
+
+
 func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float, bz: float,
 		half_w: float, vertical: bool) -> void:
 	var length: float = Vector2(bx - ax, bz - az).length()
@@ -347,13 +371,7 @@ func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float,
 		var y1: float = _ground_y(x1, z1) + 0.05
 		audit_roads.append([mx, mz, half_w if vertical else absf(x1 - x0) * 0.5,
 				absf(z1 - z0) * 0.5 if vertical else half_w])
-		var shade: float = 0.92 + 0.16 * float((i * 37) % 11) / 11.0
-		if vertical:
-			_quad_col(st, Vector3(x0 - half_w, y0, z0), Vector3(x0 + half_w, y0, z0),
-					Vector3(x1 + half_w, y1, z1), Vector3(x1 - half_w, y1, z1), shade)
-		else:
-			_quad_col(st, Vector3(x0, y0, z0 - half_w), Vector3(x1, y1, z0 - half_w),
-					Vector3(x1, y1, z0 + half_w), Vector3(x0, y0, z0 + half_w), shade)
+
 
 
 func _quad_col(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, shade: float) -> void:

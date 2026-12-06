@@ -26,6 +26,8 @@ uniform int road_count = 0;
 uniform vec4 road_city_a[8];   // xz=世界中心, z=城 half, w=路宽
 uniform vec4 road_city_b[8];   // x=方形环路半径, y=环路宽, z=城门外引道长度, w=巷道间距(0=无)
 uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
+uniform sampler2D road_mask : filter_linear;
+uniform vec4 road_mask_rect = vec4(0.0);   // xz=中心, zw=半宽/半深
 uniform float road_strength = 0.9;
 uniform int block_count = 0;
 uniform vec4 road_block[6];      // xz=中心, z=半宽, w=半深（建筑区，路要绕开）
@@ -253,6 +255,14 @@ void fragment() {
 		m *= 1.0 - blk;
 		road_m = max(road_m, m);
 	}
+	// 布局烘焙的路网遮罩（御道 + 300 m 主路 + 坊内巷），只在该城范围内采样
+	if (road_mask_rect.z > 1.0) {
+		vec2 rel = (wpos.xz - road_mask_rect.xy) / (road_mask_rect.z * 2.0) + 0.5;
+		if (rel.x >= 0.0 && rel.x <= 1.0 && rel.y >= 0.0 && rel.y <= 1.0) {
+			float mm = texture(road_mask, rel).r;
+			road_m = max(road_m, mm);
+		}
+	}
 	if (road_m > 0.001) {
 		float rn = texture(noise_tex, wpos.xz * 0.085).r;
 		vec3 rc = road_color * (0.88 + 0.24 * rn);
@@ -263,7 +273,7 @@ void fragment() {
 		float cn = texture(noise_tex, wpos.xz * 0.09).r;
 		vec3 packed = vec3(0.50, 0.45, 0.35) * (0.88 + 0.22 * cn);
 		packed = mix(packed, vec3(0.56, 0.50, 0.39), 0.35);
-		ground = mix(ground, packed, city_mask * 0.62);
+		ground = mix(ground, packed, city_mask * 0.62 * (1.0 - road_m));
 	}
 
 	// 集市：干硬踩实的土（比草地干、比道路亮），大块区域一眼可辨
