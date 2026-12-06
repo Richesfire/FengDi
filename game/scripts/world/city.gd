@@ -222,6 +222,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var capital_city: bool = half >= 1200.0
 	if capital_city:
 		gates = 4
+	print("[城池] 城门 %d 座（都城=%s half=%.0f）" % [gates, str(capital_city), half])
 	var wall_mesh: Mesh = _mod("cn_wall_a")
 	var gate_mesh: Mesh = _mod("cn_gate")
 	var gate_w := 24.0   # 与 cn_gate 实测宽度一致（LOD1 24.0），瓮城内宽也是 24
@@ -360,6 +361,7 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 	var tangent := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var base := Vector3(x, 0.0, z) + dir * half
 	if has_gate and gate_mesh != null:
+		print("[城池] 城门朝向 yaw=%.0f (%.0f,%.0f)" % [rad_to_deg(yaw), base.x, base.z])
 		_place_module(gate_mesh, base + Vector3(0, h, 0), yaw, scale)
 		# 门洞两侧的碰撞（中间留 6 m 通道，上方有楼）
 		for sgn in [-1.0, 1.0]:

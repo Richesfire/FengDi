@@ -286,12 +286,19 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 宫城前庭：宫墙以南到南墙之间不铺网格路，只留御道
+	var fore_n: float = pal_z + pal_d * 0.5
+	var fore_s: float = cz + span
+	if fore_s > fore_n:
+		rects.append([cx, (fore_n + fore_s) * 0.5, pal_w * 0.5, (fore_s - fore_n) * 0.5, 0.0])
 	# 主路：南北/东西各 300 m 一条
 	var kx: int = -int(span / 300.0) - 1
 	while kx <= int(span / 300.0) + 1:
 		var px: float = cx + 300.0 * float(kx)
-		# 正中那条（x=0）就是御道，必须画；其余 300 m 网格照旧
-		_road_strip(st, rects, px, cz - span, px, cz + span, road_w * 0.5, true)
+		if absf(px - cx) < 1.0:
+			_road_strip(st, [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]], px, cz - span, px, cz + span, road_w * 0.5, true)
+		else:
+			_road_strip(st, rects, px, cz - span, px, cz + span, road_w * 0.5, true)
 		kx += 1
 	var kz: int = -int(span / 300.0) - 1
 	while kz <= int(span / 300.0) + 1:
@@ -384,7 +391,7 @@ func _quad_col(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, 
 ## 几何审计：院落互相重叠 / 院子跨坊墙 / 院子压路 / 院子跑出城墙
 func audit_layout(half: float) -> Dictionary:
 	var out := {"yards": audit_yards.size(), "overlap": 0, "ward_cross": 0,
-			"road_hit": 0, "outside": 0, "samples": []}
+			"road_hit": 0, "outside": 0, "ward_fixed": 0, "samples": []}
 	var cell := 24.0
 	var grid := {}
 	for i in audit_yards.size():
@@ -434,6 +441,11 @@ func audit_layout(half: float) -> Dictionary:
 				if out["samples"].size() < 6:
 					out["samples"].append("压路 院子(%.0f,%.0f 半宽%.0f/%.0f) 路(%.0f,%.0f 半宽%.1f/%.1f)" % [cx, cz, ehw, ehd, road[0], road[1], road[2], road[3]])
 				break
+		# 坊与集市/宫城是否相交
+		for w2 in audit_wards:
+			for f2 in audit_fixed:
+				if absf(w2[0] - float(f2[1])) < float(w2[2]) + float(f2[3]) 						and absf(w2[1] - float(f2[2])) < float(w2[2]) + float(f2[4]):
+					out["ward_fixed"] += 1
 		if not grid.has(Vector2i(gx, gz)):
 			grid[Vector2i(gx, gz)] = []
 		(grid[Vector2i(gx, gz)] as Array).append(i)
@@ -560,8 +572,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_place("cn_yard_gate", Vector3(x + pal_w * 0.5, _ground_y(x + pal_w * 0.5, pal_z), pal_z), PI * 0.5)
 	# 阙楼：宫门两侧
 	for sx: float in [-1.0, 1.0]:
-		var qx: float = x + sx * 26.0
-		_place("cn_que", Vector3(qx, _ground_y(qx, pal_z + pal_d * 0.5 + 6.0), pal_z + pal_d * 0.5 + 6.0), 0.0)
+		var qx: float = x + sx * 46.0
+		var qz: float = pal_z + pal_d * 0.5 + 18.0
+		_lp_scaled(qx, qz, 0.0, "cn_que", 1.3, 0.0, 0.0)
 	# 正殿（专用件）
 	var hz: float = pal_z - pal_d * 0.02
 	_place("cn_palace_hall", Vector3(x, _ground_y(x, hz), hz), 0.0)
@@ -597,6 +610,14 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var ax2: float = x + sx * half * 0.30
 		var az2: float = z - half * 0.55
 		_place("cn_armory", Vector3(ax2, _ground_y(ax2, az2), az2), 0.0)
+
+	# 檐廊：御道两侧连续廊庑（6 m 一段）
+	var cy: float = gate_z + 10.0
+	while cy < south_z - 10.0:
+		for sx4: float in [-1.0, 1.0]:
+			var cxp: float = x + sx4 * (road_w * 0.5 + 9.0)
+			_place("cn_corridor", Vector3(cxp, _ground_y(cxp, cy), cy), sx4 * PI * 0.5)
+		cy += 6.0
 
 	# 阙：沿御道每 120 m 一对（放在店铺外侧）
 	var qz: float = gate_z
@@ -646,9 +667,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var wz: float = z + 150.0 + pitch * (float(iz) - float(n) * 0.5)
 			if absf(wx - x) < pal_w * 0.5 + 40.0 and absf(wz - pal_z) < pal_d * 0.5 + 40.0:
 				continue
-			if absf(wx - x) < road_w * 0.5 + 170.0:
+			if absf(wx - x) < road_w * 0.5 + 180.0:
 				continue
-			if absf(absf(wx - x) - mx) < 190.0 and absf(wz - (z + half * 0.10)) < 190.0:
+			if absf(absf(wx - x) - mx) < 310.0 and absf(wz - mz) < 310.0:
 				continue
 			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.80) < 30.0:
 				continue
@@ -661,6 +682,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	if terr != null:
 		terr.set_road_blocks([[x, pal_z, pal_w * 0.5, pal_d * 0.5]], _market_rects)
 	_capital_roads(x, z, half, span, pal_z, pal_w, pal_d, x + mx, mz, x - mx, mz, road_w)
+	if terr != null and terr.has_method("set_palace_rect"):
+		terr.set_palace_rect(Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))
 	_outside_props(x, z, half, road_w, rng)
 
 

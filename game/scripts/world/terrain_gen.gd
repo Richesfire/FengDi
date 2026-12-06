@@ -529,11 +529,26 @@ static func _ensure_grade() -> void:
 		# 目标高程：用宏高程（含手工城压平），不要再走 height_ll（会递归）
 		var cb := city_blend(lon, lat)
 		var h := _macro(lon, lat, cb)
+		# 都城：城台高度取「城外一圈自然地形中位数 + 2 m」，
+		# 否则城心比周围高一二十米，城墙就坐在土山顶上，城外看不见城门
+		if is_capital:
+			var ring_r: float = half * 1.25
+			var mdeg_l: float = 111320.0 * cos(deg_to_rad(lat))
+			var hs: Array = []
+			for k in 8:
+				var a: float = TAU * float(k) / 8.0
+				var sl: float = lon + cos(a) * ring_r / mdeg_l
+				var sb: float = lat + sin(a) * ring_r / 110540.0
+				hs.append(_macro(sl, sb, Vector2.ZERO))
+			hs.sort()
+			h = float(hs[4]) + 2.0
 		var idx := _grade.size()
 		var blend_m: float = 80.0 if is_capital else GRADE_BLEND_M
+		# 墙外先留 30 m 平台（挡墙脚），再开始向自然地形过渡，否则从城外看不见墙基/城门
+		var apron: float = 30.0 if is_capital else 0.0
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
-				"cos": cos(deg_to_rad(lat)), "lim": half + blend_m,
-				"blend": blend_m, "relief": is_capital})
+				"cos": cos(deg_to_rad(lat)), "lim": half + apron + blend_m,
+				"blend": blend_m, "apron": apron, "relief": is_capital})
 		var key := _grade_key(lon, lat)
 		for dx in range(-2, 3):
 			for dy in range(-2, 3):
@@ -567,7 +582,8 @@ static func settlement_blend(lon: float, lat: float) -> Vector2:
 			continue
 		var r: float = float(g["half"])
 		var bm: float = float(g.get("blend", GRADE_BLEND_M))
-		var w: float = 1.0 - smoothstep(r, r + bm, d)
+		var ap: float = float(g.get("apron", 0.0))
+		var w: float = 1.0 - smoothstep(r + ap, r + ap + bm, d)
 		if w > best_w:
 			best_w = w
 			best_h = float(g["h"])

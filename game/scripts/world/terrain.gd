@@ -803,6 +803,12 @@ func _mat() -> ShaderMaterial:
 
 ## 由 city_kit2 调用：把「建筑占比区」和「集市广场」传给着色器，路/巷道绕开它们
 ## 由 city_kit2 调用：把烘焙好的路网遮罩交给着色器
+func set_palace_rect(rect: Vector4) -> void:
+	if _mat_cache == null:
+		return
+	_mat_cache.set_shader_parameter("palace_rect", rect)
+
+
 func set_road_mask(img: Image, rect: Vector4) -> void:
 	if _mat_cache == null:
 		return
