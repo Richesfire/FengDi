@@ -27,6 +27,7 @@ const RiverSurface := preload("res://scripts/world/river_surface.gd")
 
 var _water: MeshInstance3D
 var _mat_cache: ShaderMaterial
+var _brick_cache: ImageTexture
 var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
@@ -758,6 +759,29 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 
 
 ## GP.d 在编辑器里返回 res://…，Image.load_from_file 会警告；先转绝对路径
+## 程序化石砖：512²，砖 64×32、灰浆 3 px、逐砖明暗
+func _make_brick_texture() -> ImageTexture:
+	var n := 512
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var bw := 64
+	var bh := 32
+	var mortar := 3
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7331
+	for y in n:
+		var row := int(y / bh)
+		var off: int = (bw / 2) if (row % 2 == 1) else 0
+		for x in n:
+			var bx: int = (x + off) % bw
+			var by: int = y % bh
+			var col := Color(0.42, 0.41, 0.39)
+			if bx >= mortar and by >= mortar:
+				var shade: float = 0.52 + rng.randf_range(-0.06, 0.06)
+				col = Color(shade, shade * 0.99, shade * 0.96)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+
 func _abs_path(rel: String) -> String:
 	if rel.begins_with("res://"):
 		return ProjectSettings.globalize_path(rel)
@@ -778,6 +802,9 @@ func _mat() -> ShaderMaterial:
 			_nrm_cache = ImageTexture.create_from_image(nrm)
 	if _nrm_cache != null:
 		m.set_shader_parameter("ground_normal", _nrm_cache)
+	if _brick_cache == null:
+		_brick_cache = _make_brick_texture()
+	m.set_shader_parameter("palace_tex", _brick_cache)
 	m.set_shader_parameter("tex_scale", 0.075)
 	m.set_shader_parameter("atlas_n", 6.0)
 	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
