@@ -347,6 +347,14 @@ func _bake_road_mask(cx: float, cz: float, half: float) -> void:
 		for py in range(z0, z1 + 1):
 			for px in range(x0, x1 + 1):
 				img.set_pixel(px, py, Color(1, 0, 0))
+	# 集市/宫殿：强制无路（把这两块在遮罩里刷黑）
+	for mr in _market_rects:
+		for py2 in range(int((float(mr[1]) - float(mr[3]) - (cz - half)) * px_per_m),
+				int((float(mr[1]) + float(mr[3]) - (cz - half)) * px_per_m) + 1):
+			for px2 in range(int((float(mr[0]) - float(mr[2]) - (cx - half)) * px_per_m),
+					int((float(mr[0]) + float(mr[2]) - (cx - half)) * px_per_m) + 1):
+				if px2 >= 0 and px2 < n and py2 >= 0 and py2 < n:
+					img.set_pixel(px2, py2, Color(0, 0, 0))
 	var terr := get_parent()
 	while terr != null and not terr.has_method("set_road_mask"):
 		terr = terr.get_parent()
@@ -476,6 +484,34 @@ func audit_layout(half: float) -> Dictionary:
 	out["quad"] = quad
 	out["ward_over_wall"] = over
 	return out
+
+
+## 建筑压路：只查"摆在地上、玩家会撞到"的类型
+func audit_buildings(half: float) -> Array:
+	# 名字 → [半宽, 半深]（按构件实际尺寸）
+	var FP := {
+		"cn_shop": [4.0, 3.0], "cn_yamen": [11.0, 8.0], "cn_office_hall": [12.0, 7.0],
+		"cn_yamen_s": [8.0, 6.0], "cn_stall": [2.0, 1.6], "cn_corridor": [3.0, 2.0],
+		"cn_well": [1.5, 1.5], "cn_lantern": [0.6, 0.6], "cn_steps": [4.0, 1.5],
+		"cn_drain": [3.0, 0.5], "cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
+	}
+	var bad: Array = []
+	var inst: Dictionary = _inst
+	for nm in inst.keys():
+		var key := String(nm).trim_suffix("@scale")
+		if not FP.has(key):
+			continue
+		var arr: Array = inst[nm]
+		var fp: Array = FP[key]
+		for it in arr:
+			var pos: Vector3 = it[0] if it is Array else it
+			for road in audit_roads:
+				if absf(pos.x - float(road[0])) < fp[0] + float(road[2]) - 0.05 \
+						and absf(pos.z - float(road[1])) < fp[1] + float(road[3]) - 0.05:
+					if bad.size() < 12:
+						bad.append("%s (%.0f,%.0f) 压路(%.0f,%.0f)" % [key, pos.x, pos.z, road[0], road[1]])
+					break
+	return bad
 
 
 func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
