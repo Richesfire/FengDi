@@ -63,6 +63,12 @@ var compass: Control
 var _compass_yaw := 1e9
 var _compass_tex: GradientTexture2D
 var tab_cross: Control
+var city_side: Panel
+var city_menu: VBoxContainer
+var city_sub: VBoxContainer
+var city_side_open := false
+var city_market_open := false
+var city_side_name := ""
 var map_root: Control
 var clock_label: Label
 var info_label: Label
@@ -155,6 +161,7 @@ var _map_mat: ShaderMaterial
 var _dead := false
 
 var tab_held := false
+var f_hold := 0.0
 var tab_sel := -1
 var tab_labels: Array = []                # 0上 1右 2下 3左；-1 = 未选
 # TAB 轮盘打开的整页界面（角色 / 部队 / 背包）
@@ -765,7 +772,11 @@ func _build_ui() -> void:
 	clock_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
 	clock_label.add_theme_constant_override("shadow_offset_x", 2)
 	clock_label.add_theme_constant_override("shadow_offset_y", 2)
-	clock_label.position = Vector2(24, 16)
+	clock_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	clock_label.offset_left = 24
+	clock_label.offset_top = -96
+	clock_label.offset_right = 760
+	clock_label.offset_bottom = -52
 	ui_layer.add_child(clock_label)
 
 	info_label = Label.new()
@@ -774,7 +785,11 @@ func _build_ui() -> void:
 	info_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
 	info_label.add_theme_constant_override("shadow_offset_x", 1)
 	info_label.add_theme_constant_override("shadow_offset_y", 1)
-	info_label.position = Vector2(26, 52)
+	info_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	info_label.offset_left = 26
+	info_label.offset_top = -54
+	info_label.offset_right = 900
+	info_label.offset_bottom = -26
 	ui_layer.add_child(info_label)
 
 	# 走近定居点提示（名字 · 势力 · 上级），默认隐藏
@@ -784,7 +799,11 @@ func _build_ui() -> void:
 	city_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	city_hint.add_theme_constant_override("shadow_offset_x", 2)
 	city_hint.add_theme_constant_override("shadow_offset_y", 2)
-	city_hint.position = Vector2(26, 74)
+	city_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	city_hint.offset_left = 26
+	city_hint.offset_top = -132
+	city_hint.offset_right = 700
+	city_hint.offset_bottom = -100
 	city_hint.visible = false
 	ui_layer.add_child(city_hint)
 
@@ -844,6 +863,55 @@ func _build_ui() -> void:
 		lb.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52))
 		tab_cross.add_child(lb)
 		tab_labels.append(lb)
+
+	# 城内左侧栏（进入城墙内才显示）
+	city_side = Panel.new()
+	city_side.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	city_side.offset_left = 12
+	city_side.offset_top = -170
+	city_side.offset_right = 232
+	city_side.offset_bottom = 170
+	city_side.visible = false
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = Color(0.10, 0.085, 0.06, 0.92)
+	csb.border_color = Color(0.55, 0.45, 0.26)
+	csb.set_border_width_all(2)
+	csb.set_corner_radius_all(4)
+	city_side.add_theme_stylebox_override("panel", csb)
+	ui_layer.add_child(city_side)
+	city_menu = VBoxContainer.new()
+	city_menu.position = Vector2(10, 10)
+	city_menu.size = Vector2(200, 320)
+	city_menu.add_theme_constant_override("separation", 6)
+	city_side.add_child(city_menu)
+	var ctitle := Label.new()
+	ctitle.name = "Title"
+	ctitle.text = "城内"
+	ctitle.add_theme_font_size_override("font_size", 18)
+	ctitle.add_theme_color_override("font_color", Color(0.94, 0.84, 0.58))
+	city_menu.add_child(ctitle)
+	var opt_names := ["市场", "酒馆", "铁匠铺"]
+	for i2 in opt_names.size():
+		var ob := Button.new()
+		ob.name = "Opt%d" % i2
+		ob.text = opt_names[i2]
+		ob.add_theme_font_size_override("font_size", 16)
+		ob.add_theme_color_override("font_color", Color(0.90, 0.82, 0.60))
+		city_menu.add_child(ob)
+	city_sub = VBoxContainer.new()
+	city_sub.visible = false
+	city_sub.add_theme_constant_override("separation", 4)
+	city_menu.add_child(city_sub)
+	for nm3 in ["菜市", "马市", "工坊"]:
+		var sb3 := Button.new()
+		sb3.text = nm3
+		sb3.add_theme_font_size_override("font_size", 14)
+		sb3.add_theme_color_override("font_color", Color(0.82, 0.76, 0.58))
+		city_sub.add_child(sb3)
+	# 市场按钮 -> 展开子菜单
+	(city_menu.get_node("Opt0") as Button).pressed.connect(func() -> void:
+		city_market_open = not city_market_open
+		city_sub.visible = city_market_open)
 
 	# 加载遮罩
 	loading_box = Control.new()
@@ -1554,50 +1622,42 @@ func _input(e: InputEvent) -> void:
 
 	if e is InputEventKey:
 		var k := e as InputEventKey
-		if k.keycode == KEY_TAB:
+		if k.keycode == KEY_TAB and k.pressed and not k.echo:
+			if city_side != null and city_side.visible:
+				city_side_open = not city_side_open
+				city_menu.visible = city_side_open
+				if not city_side_open:
+					city_market_open = false
+					city_sub.visible = false
+				get_viewport().set_input_as_handled()
+				return
+		if k.keycode == KEY_F:
 			if k.echo:
 				return
-			tab_held = k.pressed
-			tab_cross.visible = k.pressed
-			if player != null:
-				look_locked = k.pressed
-			if k.pressed and sheet_open:
-				# 界面开着时再按 TAB：只负责关掉。
-				# 轮盘状态必须一起清掉，否则松开 TAB 会拿旧方向再开一次（关了又弹出来）。
-				_close_sheet()
-				tab_held = false
-				tab_sel = -1
-				_tab_acc = Vector2.ZERO
-				tab_cross.visible = false
-				tab_cross.queue_redraw()
-				return
-			if k.pressed and map_open:
-				# 地图开着时按 TAB：也只负责关掉（和整页界面一致）
-				_close_map()
-				tab_held = false
-				tab_sel = -1
-				_tab_acc = Vector2.ZERO
-				tab_cross.visible = false
-				if player != null:
-					look_locked = false   # 上面按 TAB 时锁过，关图后要放开，否则镜头不动
-				tab_cross.queue_redraw()
-				return
 			if k.pressed:
-				# 按下时不预选任何方向：不动鼠标松开就什么都不触发
+				# 短按 = 交互（由动作系统处理）；这里只开始计时
+				f_hold = 0.0
+				return
+			# 松开：如果轮盘已经打开，按方向结算
+			if tab_cross.visible:
+				var sel := tab_sel
+				tab_cross.visible = false
+				tab_held = false
 				tab_sel = -1
 				_tab_acc = Vector2.ZERO
-				_tab_locked = false
-				_layout_tab()
-			else:
-				if tab_sel == 2:
+				if player != null:
+					look_locked = false
+				if sel == 2:
 					_open_map()
-				elif tab_sel == 0:
+				elif sel == 0:
 					_open_sheet("char")
-				elif tab_sel == 1:
+				elif sel == 1:
 					_open_sheet("troops")
-				elif tab_sel == 3:
+				elif sel == 3:
 					_open_sheet("bag")
-			tab_cross.queue_redraw()
+				tab_cross.queue_redraw()
+			f_hold = 0.0
+			return
 		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
 			# 退格：进/出灵魂观察
 			if _soul:
@@ -4109,6 +4169,8 @@ func _clock_text() -> String:
 
 
 func _process(delta: float) -> void:
+	_f_hold_tick()
+	_city_side_tick()
 	if _flags.has("--proftime") and delta > 0.025:
 		print("[proftime] 帧 %.1f ms | HUD %.1f ms | fps %.0f"
 				% [delta * 1000.0, _t_hud / 1000.0, 1.0 / maxf(delta, 0.001)])
@@ -4261,6 +4323,44 @@ func _update_city_hint() -> void:
 		_hint_now = best
 		city_hint.text = best
 		city_hint.visible = best != ""
+
+
+func _city_side_tick() -> void:
+	if city_side == null or terrain == null:
+		return
+	var plat: Dictionary = CityScript.platform_at(terrain.center_lon, terrain.center_lat)
+	var inside := not plat.is_empty()
+	if inside != city_side.visible:
+		city_side.visible = inside
+		if not inside:
+			city_side_open = false
+			city_market_open = false
+			city_sub.visible = false
+			city_menu.visible = false
+		else:
+			city_side_open = false
+			city_menu.visible = false
+
+
+func _f_hold_tick() -> void:
+	if state != St.GAME or sheet_open or map_open or _soul or pause_menu.visible:
+		f_hold = 0.0
+		return
+	if not Input.is_key_pressed(KEY_F):
+		if not tab_cross.visible:
+			f_hold = 0.0
+		return
+	f_hold += get_process_delta_time()
+	if f_hold >= 0.25 and not tab_cross.visible:
+		tab_cross.visible = true
+		tab_held = true
+		tab_sel = -1
+		_tab_acc = Vector2.ZERO
+		_tab_locked = false
+		if player != null:
+			look_locked = true
+		_layout_tab()
+		tab_cross.queue_redraw()
 
 
 func _update_hud() -> void:
