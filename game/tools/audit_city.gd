@@ -15,6 +15,8 @@ func _init() -> void:
 	var out: Dictionary = kit.audit_layout(half)
 	print("[审计] 院落=%d 重叠=%d 跨坊墙=%d 压路=%d 越界=%d 坊压集市=%d"
 			% [out["yards"], out["overlap"], out["ward_cross"], out["road_hit"], out["outside"], out["ward_fixed"]])
+	print("[分布] 坊范围 min=%s max=%s 四象限(东南/西南/西北/东北)=%s 越墙=%d"
+			% [out["ward_box"][0], out["ward_box"][1], out["quad"], out["ward_over_wall"]])
 	for s in out["samples"]:
 		print("   ", s)
 	# 每种构件实际摆了多少
