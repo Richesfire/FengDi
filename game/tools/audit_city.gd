@@ -17,4 +17,32 @@ func _init() -> void:
 			% [out["yards"], out["overlap"], out["ward_cross"], out["road_hit"], out["outside"], out["ward_fixed"]])
 	for s in out["samples"]:
 		print("   ", s)
+	# 每种构件实际摆了多少
+	var inst: Dictionary = kit.get("_inst")
+	var used := {}
+	for nm in inst.keys():
+		var key := String(nm)
+		if key.begins_with("__"):
+			continue
+		used[key] = (inst[nm] as Array).size()
+	var names: Array = used.keys()
+	names.sort_custom(func(a, b): return used[a] > used[b])
+	print("构件使用（种类=%d）：" % names.size())
+	for nm in names:
+		print("   %-18s %d" % [nm, used[nm]])
+	# 未使用的资产
+	var placed := {}
+	for nm in inst.keys():
+		placed[String(nm).trim_suffix("@scale")] = true
+	var mf := FileAccess.open("res://data/generated/city_assets.json", FileAccess.READ)
+	if mf != null:
+		var mj: Variant = JSON.parse_string(mf.get_as_text())
+		mf.close()
+		var unused: Array = []
+		if typeof(mj) == TYPE_DICTIONARY:
+			for f in mj.get("files", []):
+				var n2 := String(f).trim_suffix("_lod1")
+				if not placed.has(n2) and not unused.has(n2):
+					unused.append(n2)
+		print("未使用资产：", ", ".join(unused))
 	quit()
