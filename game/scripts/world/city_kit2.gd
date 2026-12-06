@@ -30,6 +30,7 @@ var _wards: Array = []
 var audit_yards: Array = []
 var audit_wards: Array = []
 var audit_roads: Array = []
+var _lane_z: Array = []
 var audit_fixed: Array = []
 var _clon := 0.0
 var _clat := 0.0
@@ -289,21 +290,16 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	var pal_only: Array = [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]]
 	for er in extra:
 		rects.append(er)
-	# 御道两侧地块小径：每 30 m 一条，从路缘伸到地块深处（2.5 m 宽）
-	var lz: float = pal_z + pal_d * 0.5 + 30.0
-	var lane_i := 0
-	while lz < cz + span - 40.0:
-		if lane_i % 1 == 0:
-			_road_strip(st, [], cx + road_w * 0.5 + 2.0, lz, cx + road_w * 0.5 + 150.0, lz, 2.5, false)
-			_road_strip(st, [], cx - road_w * 0.5 - 86.0, lz, cx - road_w * 0.5 - 2.0, lz, 2.5, false)
-		lz += 30.0
-		lane_i += 1
-	# 正门（宫门）前的两条小径，接进两侧地块
-	var gz2: float = pal_z + pal_d * 0.5 + 14.0
+	# 地块小径：按地块边界（_lane_z），1.6 m 宽
+	for lz in _lane_z:
+		_road_strip(st, [], cx + road_w * 0.5 + 2.0, float(lz), cx + road_w * 0.5 + 150.0, float(lz), 1.6, false)
+		_road_strip(st, [], cx - road_w * 0.5 - 150.0, float(lz), cx - road_w * 0.5 - 2.0, float(lz), 1.6, false)
+	# 正门（宫门）前的两条小径
+	var gz2: float = pal_z + pal_d * 0.5 + 20.0
 	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 150.0, gz2, 3.0, false)
-	_road_strip(st, [], cx - road_w * 0.5 - 86.0, gz2, cx - road_w * 0.5 - 2.0, gz2, 3.0, false)
+	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2, cx - road_w * 0.5 - 2.0, gz2, 3.0, false)
 	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 150.0, gz2 + 8.0, 3.0, false)
-	_road_strip(st, [], cx - road_w * 0.5 - 86.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
+	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
 
 	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
 	var prx: float = pal_w * 0.5 + 22.0
@@ -937,56 +933,58 @@ func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
 
 func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
 	var rh: float = road_w * 0.5
-	var zi: float = gate_z + 45.0
+	var zi: float = gate_z + 48.0
 	var idx := 0
+	_lane_z.clear()
 	while zi < south_z - 40.0:
-		var near := absf(fposmod(zi - z, 300.0)) < 28.0 or absf(fposmod(zi - z, 300.0)) > 272.0
+		var near := absf(fposmod(zi - z, 300.0)) < 30.0 or absf(fposmod(zi - z, 300.0)) > 270.0
+		_lane_z.append(zi - 16.0)
 		for side: float in [-1.0, 1.0]:
-			if not near:
-				# 第一排：两间铺面（各 8 m，退 1 m）
-				for k: int in 3:
-					var pz1: float = zi - 15.0 + 5.0 + 10.0 * float(k)
-					if _hit_cross(pz1, 4.0, z): continue
-					var px1: float = x + side * (rh + 12.0)
-					_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
-				# 第二排：连续铺满 30 m，每 6 间插 1 座酒肆 / 1 座客栈
-				var px2: float = x + side * (rh + 40.0)
-				for k2: int in 3:
-					var pz2: float = zi - 15.0 + 5.0 + 10.0 * float(k2)
-					if _hit_cross(pz2, 5.0, z): continue
-					var slot: int = idx * 3 + k2
-					if slot % 6 == 1:
-						_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
-						var fx: float = x + side * (rh + 29.0)
-						_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
-					elif slot % 6 == 4:
-						_place("cn_inn", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
-						var stx: float = x + side * (rh + 53.0)
-						_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), pz2), -side * PI * 0.5)
-					else:
-						_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
-				# 第四排：民居（10 m 一宅）
-				for k4: int in 3:
-					var pz4: float = zi - 15.0 + 5.0 + 10.0 * float(k4)
-					if _hit_cross(pz4, 4.0, z): continue
-					var px4: float = x + side * (rh + 100.0)
+			if near:
+				continue
+			# 第一排：2 间铺面（8 m 宽，16 m 间距 → 8 m 缝）
+			for k in 2:
+				var pz1: float = zi - 8.0 + 16.0 * float(k)
+				if _hit_cross(pz1, 4.0, z):
+					continue
+				var px1: float = x + side * (rh + 12.0)
+				_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
+			# 第二排：2 间（酒肆 10.6 / 客栈 12.4 / 铺面 8），16 m 间距
+			var px2: float = x + side * (rh + 40.0)
+			for k2 in 2:
+				var pz2: float = zi - 8.0 + 16.0 * float(k2)
+				if _hit_cross(pz2, 7.5, z):
+					continue
+				var slot: int = idx * 2 + k2
+				if slot % 5 == 1:
+					_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					var fx: float = x + side * (rh + 28.0)
+					_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
+				elif slot % 5 == 3:
+					_place("cn_inn", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					var stx: float = x + side * (rh + 55.0)
+					_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), pz2), -side * PI * 0.5)
+				else:
+					_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+			# 第三排：民居 b（14.8 宽，16 m 间距）
+			for k3 in 2:
+				var pz3: float = zi - 8.0 + 16.0 * float(k3)
+				if _hit_cross(pz3, 8.0, z):
+					continue
+				var px3: float = x + side * (rh + 70.0)
+				_place("cn_house_b", Vector3(px3, _ground_y(px3, pz3), pz3), -side * PI * 0.5)
+			# 第四/远排：民居 a（9.8 宽）
+			for row_i in 2:
+				var rx: float = rh + 100.0 + 30.0 * float(row_i)
+				for k4 in 2:
+					var pz4: float = zi - 8.0 + 16.0 * float(k4)
+					if _hit_cross(pz4, 6.0, z):
+						continue
+					var px4: float = x + side * rx
 					_place("cn_house_a", Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
-				# 远排：130 / 160 / 190 / 220 m 继续排民居，填到坊墙前
-				for row_i: int in 1:
-					var rx: float = rh + 130.0
-					for k5: int in 3:
-						var rz5: float = zi - 15.0 + 5.0 + 10.0 * float(k5)
-						if _hit_cross(rz5, 4.0, z): continue
-						var px5: float = x + side * rx
-						_place("cn_house_a", Vector3(px5, _ground_y(px5, rz5), rz5), -side * PI * 0.5)
-				# 第三排：民居（10 m 一宅）
-				for k2: int in 3:
-					var pz3: float = zi - 15.0 + 5.0 + 10.0 * float(k2)
-					if _hit_cross(pz3, 4.0, z): continue
-					var px3: float = x + side * (rh + 70.0)
-					_place("cn_house_b", Vector3(px3, _ground_y(px3, pz3), pz3), -side * PI * 0.5)
-		zi += 30.0
+		zi += 32.0
 		idx += 1
+	_lane_z.append(zi - 16.0)
 
 
 func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> void:
