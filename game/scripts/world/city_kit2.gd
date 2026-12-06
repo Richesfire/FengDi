@@ -27,6 +27,10 @@ var _x := 0.0
 var _z := 0.0
 var _market_rects: Array = []
 var _wards: Array = []
+var audit_yards: Array = []
+var audit_wards: Array = []
+var audit_roads: Array = []
+var audit_fixed: Array = []
 var _clon := 0.0
 var _clat := 0.0
 var _mdeg := 111320.0
@@ -300,7 +304,7 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		var wcx: float = float(wd[0])
 		var wcz: float = float(wd[1])
 		var wsz: float = float(wd[2])
-		var inn: float = wsz * 0.5 - 6.0
+		var inn: float = wsz * 0.5 - 20.0
 		var ax: float = -inn
 		while ax <= inn:
 			_road_strip(st, [], wcx + ax, wcz - inn, wcx + ax, wcz + inn, 2.2, true)
@@ -342,6 +346,8 @@ func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float,
 			continue
 		var y0: float = _ground_y(x0, z0) + 0.05
 		var y1: float = _ground_y(x1, z1) + 0.05
+		audit_roads.append([mx, mz, half_w if vertical else absf(x1 - x0) * 0.5,
+				absf(z1 - z0) * 0.5 if vertical else half_w])
 		var shade: float = 0.92 + 0.16 * float((i * 37) % 11) / 11.0
 		if vertical:
 			_quad_col(st, Vector3(x0 - half_w, y0, z0), Vector3(x0 + half_w, y0, z0),
@@ -356,6 +362,65 @@ func _quad_col(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, 
 	for v in [a, b, c, a, c, d]:
 		st.set_color(col)
 		st.add_vertex(v)
+
+
+## 几何审计：院落互相重叠 / 院子跨坊墙 / 院子压路 / 院子跑出城墙
+func audit_layout(half: float) -> Dictionary:
+	var out := {"yards": audit_yards.size(), "overlap": 0, "ward_cross": 0,
+			"road_hit": 0, "outside": 0, "samples": []}
+	var cell := 24.0
+	var grid := {}
+	for i in audit_yards.size():
+		var y: Array = audit_yards[i]
+		var cx: float = y[0]
+		var cz: float = y[1]
+		var hw: float = y[2]
+		var hd: float = y[3]
+		var yaw: float = y[4]
+		# 旋转 90/270 时宽深互换
+		var q: int = int(round(fposmod(yaw, PI * 2.0) / (PI * 0.5)))
+		var ehw: float = hd if (q % 2 == 1) else hw
+		var ehd: float = hw if (q % 2 == 1) else hd
+		if maxf(absf(cx), absf(cz)) > half - 2.0:
+			out["outside"] += 1
+		var gx: int = int(floor(cx / cell))
+		var gz: int = int(floor(cz / cell))
+		for ox in range(-2, 3):
+			for oz in range(-2, 3):
+				var key := Vector2i(gx + ox, gz + oz)
+				if not grid.has(key):
+					continue
+				for j in (grid[key] as Array):
+					var o: Array = audit_yards[j]
+					var oq: int = int(round(fposmod(float(o[4]), PI * 2.0) / (PI * 0.5)))
+					var ohw: float = float(o[3]) if (oq % 2 == 1) else float(o[2])
+					var ohd: float = float(o[2]) if (oq % 2 == 1) else float(o[3])
+					if absf(cx - float(o[0])) < ehw + ohw - 0.15 and absf(cz - float(o[1])) < ehd + ohd - 0.15:
+						out["overlap"] += 1
+						if out["samples"].size() < 5:
+							out["samples"].append("院子重叠 (%.0f,%.0f) vs (%.0f,%.0f)" % [cx, cz, o[0], o[1]])
+		# 跨坊墙：找包含它的坊
+		for w in audit_wards:
+			var wx: float = w[0]
+			var wz: float = w[1]
+			var ws: float = w[2]
+			if absf(cx - wx) < ws and absf(cz - wz) < ws:
+				if absf(cx - wx) + ehw > ws or absf(cz - wz) + ehd > ws:
+					out["ward_cross"] += 1
+					if out["samples"].size() < 8:
+						out["samples"].append("院子跨坊墙 (%.0f,%.0f) 坊心(%.0f,%.0f)" % [cx, cz, wx, wz])
+				break
+		# 压路
+		for road in audit_roads:
+			if absf(cx - float(road[0])) < ehw + float(road[2]) - 0.1 and absf(cz - float(road[1])) < ehd + float(road[3]) - 0.1:
+				out["road_hit"] += 1
+				if out["samples"].size() < 6:
+					out["samples"].append("压路 院子(%.0f,%.0f 半宽%.0f/%.0f) 路(%.0f,%.0f 半宽%.1f/%.1f)" % [cx, cz, ehw, ehd, road[0], road[1], road[2], road[3]])
+				break
+		if not grid.has(Vector2i(gx, gz)):
+			grid[Vector2i(gx, gz)] = []
+		(grid[Vector2i(gx, gz)] as Array).append(i)
+	return out
 
 
 func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
@@ -404,6 +469,7 @@ func _yard_yaw(bx: float, bz: float, cx: float, cz: float) -> float:
 func _courtyard_sized(cx: float, cz: float, h: float, w: float, d: float,
 		yaw: float, rng: RandomNumberGenerator, is_du: bool) -> void:
 	var gy: float = _ground_y(cx, cz)
+	audit_yards.append([cx, cz, w * 0.5, d * 0.5, yaw])
 	var keep_h: float = _h
 	_h = gy
 	var hw := w * 0.5
@@ -466,6 +532,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var pal_w := 600.0
 	var pal_d := 520.0
 
+	audit_fixed.append(["palace", x, pal_z, pal_w * 0.5, pal_d * 0.5])
 	# —— 宫城 ——
 	_wall_rect(x, pal_z, pal_w, pal_d, "cn_palace_wall", 16.0,
 			[[0, 0.0, 13.0], [1, 0.0, 5.0], [2, 0.0, 5.0], [3, 0.0, 5.0]], "cn_palace_corner")
@@ -530,6 +597,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_wall_rect(cx, mz, 300.0, 300.0, "cn_yard_wall", 6.0)
 		var g0: float = _ground_y(cx, mz)
 		_place("cn_market_tower", Vector3(cx, g0, mz + 150.0), 0.0)
+		audit_fixed.append(["market", cx, mz, 150.0, 150.0])
 		for i in 3:
 			for j in 3:
 				var px: float = cx - 90.0 + 90.0 * float(i)
@@ -557,8 +625,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for iz in n:
 		for ix in n:
 			# 坊心对齐 150 + 300k：坊边 30/270，路在 0/300 的缝里
-			var wx: float = x + 150.0 + pitch * (float(ix) - float((n - 1)) * 0.5)
-			var wz: float = z + 150.0 + pitch * (float(iz) - float((n - 1)) * 0.5)
+			var wx: float = x + 150.0 + pitch * (float(ix) - float(n) * 0.5)
+			var wz: float = z + 150.0 + pitch * (float(iz) - float(n) * 0.5)
 			if absf(wx - x) < pal_w * 0.5 + 40.0 and absf(wz - pal_z) < pal_d * 0.5 + 40.0:
 				continue
 			if absf(wx - x) < road_w * 0.5 + 170.0:
@@ -586,6 +654,7 @@ func _market_tint(cx: float, cz: float, half_size: float) -> void:
 
 func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> void:
 	_wards.append([cx, cz, size])
+	audit_wards.append([cx, cz, size * 0.5])
 	# 坊墙（土墙）+ 四面门
 	_wall_rect(cx, cz, size, size, "cn_ward_wall", 6.0,
 			[[0, 0.0, 3.0], [1, 0.0, 3.0], [2, 0.0, 3.0], [3, 0.0, 3.0]], "cn_ward_corner")
