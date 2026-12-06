@@ -19,6 +19,10 @@ func _init() -> void:
 			% [out["ward_box"][0], out["ward_box"][1], out["quad"], out["ward_over_wall"]])
 	var cov: Dictionary = kit.audit_coverage(half)
 	print("[空地] 50m 空格 %d 个 ≈ %.0f m²；样本 %s" % [cov["empty_cells"], cov["area_m2"], cov["samples"]])
+	var intr: Array = kit.audit_ward_intrude()
+	print("[进坊建筑] %d 个" % intr.size())
+	for b in intr:
+		print("   ", b)
 	var bad: Array = kit.audit_buildings(half)
 	print("[压路建筑] %d 个" % bad.size())
 	for b in bad:
