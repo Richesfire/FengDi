@@ -802,11 +802,11 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var wzp2: float = z + szw * (half - 22.0)
 			_place("cn_watch_tower", Vector3(wxp2, _ground_y(wxp2, wzp2) - 0.05, wzp2), 0.0)
 	# 传舍：南/东门内侧
-	_place("cn_relay_station", Vector3(x + 120.0, h0, z + half - 90.0), PI)
+	_place("cn_relay_station", Vector3(x - 170.0, h0, z + half - 90.0), PI)
 	_place("cn_relay_station", Vector3(x + half - 90.0, h0, z + 120.0), -PI * 0.5)
 	# 鼓楼：南门内侧
-	var dz: float = z + half - 110.0
-	var dx2: float = x + 120.0
+	var dz: float = z + half - 150.0
+	var dx2: float = x + 250.0
 	_place("cn_drum_tower", Vector3(dx2, _ground_y(dx2, dz) - 0.05, dz), 0.0)
 
 	# —— 仓城：武库外用院墙围合，正面开仓城门 ——
@@ -1014,14 +1014,9 @@ func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
 
 
 ## 建筑落地：中心 + 四角取样取最低，再下埋 2 cm，保证不露底
-func _place_ground(nm: String, wx: float, wz: float, yaw: float, hx: float, hz: float) -> void:
-	var y: float = _ground_y(wx, wz)
-	for sx: float in [-1.0, 1.0]:
-		for sz: float in [-1.0, 1.0]:
-			var yy: float = _ground_y(wx + sx * hx, wz + sz * hz)
-			if yy < y:
-				y = yy
-	_place(nm, Vector3(wx, y - 0.02, wz), yaw)
+func _place_ground(nm: String, wx: float, wz: float, yaw: float, _hx: float, _hz: float) -> void:
+	# 城内已完全填平：直接用中心地面高度，不再采样/下埋
+	_place(nm, Vector3(wx, _ground_y(wx, wz), wz), yaw)
 
 
 func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
