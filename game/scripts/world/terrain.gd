@@ -27,7 +27,9 @@ const RiverSurface := preload("res://scripts/world/river_surface.gd")
 
 var _water: MeshInstance3D
 var _mat_cache: ShaderMaterial
-var _brick_cache: ImageTexture
+var _palace_tex: ImageTexture
+var _market_tex: ImageTexture
+var _road_tex: ImageTexture
 var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
@@ -759,6 +761,87 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 
 
 ## GP.d 在编辑器里返回 res://…，Image.load_from_file 会警告；先转绝对路径
+## 宫殿：大石板，512²，板 128 px（≈1.5 m）
+func _make_palace_tex() -> ImageTexture:
+	var n := 512
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var slab := 128
+	var mortar := 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261206
+	var shades := {}
+	for y in n:
+		for x in n:
+			var sx: int = x / slab
+			var sy: int = y / slab
+			var lx: int = x % slab
+			var ly: int = y % slab
+			var key := Vector2i(sx, sy)
+			if not shades.has(key):
+				shades[key] = rng.randf_range(0.54, 0.64)
+			var v: float = shades[key]
+			if lx < mortar or ly < mortar:
+				v = 0.40
+			else:
+				v += rng.randf_range(-0.015, 0.015)
+			img.set_pixel(x, y, Color(v, v * 0.99, v * 0.955))
+	return ImageTexture.create_from_image(img)
+
+
+## 集市：夯土，512²（踩踏斑 + 草屑 + 浅辙）
+func _make_market_tex() -> ImageTexture:
+	var n := 512
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5501
+	var noise := FastNoiseLite.new()
+	noise.seed = 5501
+	noise.frequency = 0.02
+	for y in n:
+		for x in n:
+			var base: float = 0.60 + 0.10 * noise.get_noise_2d(float(x), float(y))
+			# 踩踏暗斑
+			var trample: float = 0.0
+			for k in 26:
+				var cxp: float = rng.randf() * n
+				var cyp: float = rng.randf() * n
+				var rr: float = rng.randf_range(10.0, 40.0)
+				var dd: float = Vector2(x - cxp, y - cyp).length()
+				trample += clampf(1.0 - dd / rr, 0.0, 1.0) * 0.12
+			var v: float = base - trample
+			# 草屑
+			if rng.randf() < 0.004:
+				v += 0.10
+			v = clampf(v, 0.40, 0.80)
+			img.set_pixel(x, y, Color(v, v * 0.88, v * 0.66))
+	return ImageTexture.create_from_image(img)
+
+
+## 道路：土路，512²（细砂 + 车辙 + 碎石）
+func _make_road_tex() -> ImageTexture:
+	var n := 512
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7717
+	var noise := FastNoiseLite.new()
+	noise.seed = 7717
+	noise.frequency = 0.05
+	for y in n:
+		for x in n:
+			var v: float = 0.46 + 0.10 * noise.get_noise_2d(float(x), float(y))
+			# 两条车辙（沿 y）
+			var r1: float = absf(float(x % 256) - 88.0)
+			var r2: float = absf(float(x % 256) - 168.0)
+			if r1 < 8.0 or r2 < 8.0:
+				v -= 0.07
+			# 碎石
+			if rng.randf() < 0.01:
+				v += 0.12
+			v = clampf(v, 0.30, 0.66)
+			img.set_pixel(x, y, Color(v, v * 0.92, v * 0.80))
+	return ImageTexture.create_from_image(img)
+
+
 ## 程序化石砖：512²，砖 64×32、灰浆 3 px、逐砖明暗
 func _make_brick_texture() -> ImageTexture:
 	var n := 512
@@ -802,9 +885,13 @@ func _mat() -> ShaderMaterial:
 			_nrm_cache = ImageTexture.create_from_image(nrm)
 	if _nrm_cache != null:
 		m.set_shader_parameter("ground_normal", _nrm_cache)
-	if _brick_cache == null:
-		_brick_cache = _make_brick_texture()
-	m.set_shader_parameter("palace_tex", _brick_cache)
+	if _palace_tex == null:
+		_palace_tex = _make_palace_tex()
+		_market_tex = _make_market_tex()
+		_road_tex = _make_road_tex()
+	m.set_shader_parameter("palace_tex", _palace_tex)
+	m.set_shader_parameter("market_tex", _market_tex)
+	m.set_shader_parameter("road_tex", _road_tex)
 	m.set_shader_parameter("tex_scale", 0.075)
 	m.set_shader_parameter("atlas_n", 6.0)
 	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
