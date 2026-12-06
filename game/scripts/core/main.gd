@@ -866,11 +866,11 @@ func _build_ui() -> void:
 
 	# 城内左侧栏（进入城墙内才显示）
 	city_side = Panel.new()
-	city_side.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	city_side.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	city_side.offset_left = 12
-	city_side.offset_top = -170
+	city_side.offset_top = 72
 	city_side.offset_right = 232
-	city_side.offset_bottom = 170
+	city_side.offset_bottom = 412
 	city_side.visible = false
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(0.10, 0.085, 0.06, 0.92)
