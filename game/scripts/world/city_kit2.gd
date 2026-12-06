@@ -449,6 +449,32 @@ func audit_layout(half: float) -> Dictionary:
 		if not grid.has(Vector2i(gx, gz)):
 			grid[Vector2i(gx, gz)] = []
 		(grid[Vector2i(gx, gz)] as Array).append(i)
+	# 坊的分布与越墙检查
+	var wmin := Vector2(1e9, 1e9)
+	var wmax := Vector2(-1e9, -1e9)
+	var quad := [0, 0, 0, 0]
+	var over := 0
+	for w in audit_wards:
+		var wx: float = w[0]
+		var wz: float = w[1]
+		var wh: float = w[2]
+		wmin.x = minf(wmin.x, wx - wh)
+		wmin.y = minf(wmin.y, wz - wh)
+		wmax.x = maxf(wmax.x, wx + wh)
+		wmax.y = maxf(wmax.y, wz + wh)
+		if wx >= 0.0 and wz < 0.0:
+			quad[0] += 1
+		elif wx < 0.0 and wz < 0.0:
+			quad[1] += 1
+		elif wx < 0.0 and wz >= 0.0:
+			quad[2] += 1
+		else:
+			quad[3] += 1
+		if maxf(absf(wx), absf(wz)) + wh > half - 1.0:
+			over += 1
+	out["ward_box"] = [wmin, wmax]
+	out["quad"] = quad
+	out["ward_over_wall"] = over
 	return out
 
 
@@ -716,8 +742,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var span: float = half - 30.0
 	var kmax: int = int((span - 150.0) / pitch)
 	var built := 0
-	for iz in range(-kmax, kmax + 1):
-		for ix in range(-kmax, kmax + 1):
+	for iz in range(-kmax, kmax):
+		for ix in range(-kmax, kmax):
 			# 坊心 = 150 + 300k：坊边 10..290，路在 0/300 的缝里（不论格数是奇是偶）
 			var wx: float = x + 150.0 + pitch * float(ix)
 			var wz: float = z + 150.0 + pitch * float(iz)
@@ -727,13 +753,24 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 				continue
 			if absf(absf(wx - x) - mx) < 295.0 and absf(wz - mz) < 295.0:
 				continue
-			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.80) < 12.0:
+			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.78) < 12.0:
 				continue
 			if absf(wx - bar_x) < 220.0 and absf(wz - bar_z) < 200.0:
 				continue
 			if absf(wx - tpl_x2) < 195.0 and absf(wz - tpl_z2) < 185.0:
 				continue
 			_ward(wx, wz, 280.0, rng)
+			built += 1
+	# 墙根补一圈 220 m 小坊：原来坊边只到 ±1190，墙在 ±1500，空 310 m
+	var edge_c := 1350.0
+	for k2 in range(-4, 4):
+		var ecz: float = 150.0 + 300.0 * float(k2)
+		if absf(ecz) > half - 200.0:
+			continue
+		for sgn: float in [-1.0, 1.0]:
+			_ward(x + sgn * edge_c, z + ecz, 220.0, rng)
+			built += 1
+			_ward(x + ecz, z + sgn * edge_c, 220.0, rng)
 			built += 1
 	print("[城池] 闾里 %d 个" % built)
 	var terr := get_parent()
