@@ -693,8 +693,10 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var cxx: float = x + sx * (pal_w * 0.5 - 40.0)
 			_place("cn_corridor", Vector3(cxx, _ground_y(cxx, czz), czz), PI * 0.5)
 	# 官署
-	_place("cn_yamen", Vector3(x - 190.0, _ground_y(x - 190.0, hz), hz), PI)
-	_place("cn_yamen", Vector3(x + 190.0, _ground_y(x + 190.0, hz), hz), PI)
+	for sxy: float in [-1.0, 1.0]:
+		for kxy in 2:
+			var yx: float = x + sxy * (140.0 + 60.0 * float(kxy))
+			_place("cn_yamen", Vector3(yx, _ground_y(yx, hz), hz), PI)
 	# 宫内东西厢：沿宫墙内侧各 4 座
 	for sx5: float in [-1.0, 1.0]:
 		for k5 in 4:
@@ -859,12 +861,11 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		for sxo: float in [-1.0, 1.0]:
 			if absf(fposmod(oy - z, 300.0)) < 30.0 or absf(fposmod(oy - z, 300.0)) > 270.0:
 				continue
-			if int(oy) % 160 < 80:
-				var ox: float = x + sxo * (road_w * 0.5 + 78.0)
-				_place("cn_office_hall", Vector3(ox, _ground_y(ox, oy), oy), -sxo * PI * 0.5)
-			else:
-				var ox2: float = x + sxo * (road_w * 0.5 + 62.0)
-				_place("cn_yamen_s", Vector3(ox2, _ground_y(ox2, oy), oy), -sxo * PI * 0.5)
+			# 御道两侧第二排：商铺/客栈，不再整排官署
+			var ox: float = x + sxo * (road_w * 0.5 + 62.0)
+			_place("cn_shop", Vector3(ox, _ground_y(ox, oy), oy), -sxo * PI * 0.5)
+			var ox2: float = x + sxo * (road_w * 0.5 + 78.0)
+			_place("cn_shop", Vector3(ox2, _ground_y(ox2, oy), oy), -sxo * PI * 0.5)
 		oy += 80.0
 
 	# 水井：主街与东西大街交叉口附近（不占房子）
