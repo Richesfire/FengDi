@@ -30,6 +30,8 @@ uniform sampler2D road_mask : filter_linear;
 uniform vec4 road_mask_rect = vec4(0.0);   // xz=中心, zw=半宽/半深
 uniform vec4 palace_rect = vec4(0.0);
 uniform sampler2D palace_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D market_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D road_tex : filter_linear_mipmap, repeat_enable;
 uniform float road_strength = 0.9;
 uniform int block_count = 0;
 uniform vec4 road_block[6];      // xz=中心, z=半宽, w=半深（建筑区，路要绕开）
@@ -267,7 +269,7 @@ void fragment() {
 	}
 	if (road_m > 0.001) {
 		float rn = texture(noise_tex, wpos.xz * 0.085).r;
-		vec3 rc = road_color * (0.88 + 0.24 * rn);
+		vec3 rc = texture(road_tex, wpos.xz / 3.2).rgb * (0.86 + 0.28 * rn);
 		ground = mix(ground, rc, road_m * road_strength);
 	}
 	// 集市：干硬踩实的土（比草地干、比道路亮），大块区域一眼可辨
@@ -281,9 +283,8 @@ void fragment() {
 		mk = max(mk, inside * edge);
 	}
 	if (mk > 0.001) {
-		float dn = texture(noise_tex, wpos.xz * 0.10).r;
-		vec3 packed2 = vec3(0.58, 0.51, 0.38) * (0.90 + 0.18 * dn);
-		ground = mix(ground, packed2, mk * 0.95);
+		vec3 mkt = texture(market_tex, wpos.xz / 4.0).rgb;
+		ground = mix(ground, mkt, mk * 0.96);
 	}
 
 	// 宫殿：石砖地面（不是夯土/道路）
@@ -291,7 +292,7 @@ void fragment() {
 		vec2 pr = wpos.xz - palace_rect.xy;
 		float pin = step(abs(pr.x), palace_rect.z) * step(abs(pr.y), palace_rect.w);
 		if (pin > 0.5) {
-			vec3 slab = texture(palace_tex, wpos.xz / 2.2).rgb;
+			vec3 slab = texture(palace_tex, wpos.xz / 3.0).rgb;
 			ground = mix(ground, slab, 0.94);
 		}
 	}
