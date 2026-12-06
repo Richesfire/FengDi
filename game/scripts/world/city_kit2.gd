@@ -938,8 +938,8 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 		for side: float in [-1.0, 1.0]:
 			if not near:
 				# 第一排：两间铺面（各 8 m，退 1 m）
-				for k: int in 2:
-					var pz1: float = zi - 15.0 + 7.0 + 15.0 * float(k)
+				for k: int in 3:
+					var pz1: float = zi - 15.0 + 5.0 + 10.0 * float(k)
 					var px1: float = x + side * (rh + 12.0)
 					_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
 				# 第二排：每 4 个月 1 座酒肆 / 1 座客栈，其余铺面
@@ -960,6 +960,13 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 					var pz4: float = zi - 12.0 + 12.0 * float(k4)
 					var px4: float = x + side * (rh + 100.0)
 					_place("cn_house_a", Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
+				# 远排：130 / 160 / 190 / 220 m 继续排民居，填到坊墙前
+				for row_i: int in 4:
+					var rx: float = rh + 130.0 + 30.0 * float(row_i)
+					for k5: int in 3:
+						var rz5: float = zi - 12.0 + 12.0 * float(k5)
+						var px5: float = x + side * rx
+						_place("cn_house_a", Vector3(px5, _ground_y(px5, rz5), rz5), -side * PI * 0.5)
 				# 第三排：民居（10 m 一宅）
 				for k2: int in 3:
 					var pz3: float = zi - 12.0 + 12.0 * float(k2)
