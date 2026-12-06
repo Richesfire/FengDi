@@ -301,6 +301,14 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 280.0, gz2 + 8.0, 3.0, false)
 	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
 
+	# 城墙内侧巡逻道（6 m，一圈）：走路面纹理，不铺几何
+	var prow: float = 3.0
+	var prad: float = half - 18.0
+	_road_strip(st, [], cx - prad, cz - prad, cx + prad, cz - prad, prow, false)
+	_road_strip(st, [], cx - prad, cz + prad, cx + prad, cz + prad, prow, false)
+	_road_strip(st, [], cx - prad, cz - prad, cx - prad, cz + prad, prow, true)
+	_road_strip(st, [], cx + prad, cz - prad, cx + prad, cz + prad, prow, true)
+
 	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
 	var prx: float = pal_w * 0.5 + 22.0
 	var prz: float = pal_d * 0.5 + 22.0
