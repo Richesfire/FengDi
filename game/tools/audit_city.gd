@@ -23,6 +23,14 @@ func _init() -> void:
 	print("[进坊建筑] %d 个" % intr.size())
 	for b in intr:
 		print("   ", b)
+	var ring: Array = kit.audit_ring(half)
+	print("[巡逻道建筑] %d 个" % ring.size())
+	for b in ring:
+		print("   ", b)
+	var ov: Array = kit.audit_pair_overlap()
+	print("[建筑互相重叠] %d 对" % ov.size())
+	for b in ov:
+		print("   ", b)
 	var mix: Dictionary = kit.audit_zone_mix(half)
 	for g in mix:
 		var r: Dictionary = mix[g]
