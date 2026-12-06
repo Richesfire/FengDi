@@ -3712,8 +3712,8 @@ func _setup_world() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var psm := ProceduralSkyMaterial.new()
-	psm.sky_top_color = Color(0.19, 0.37, 0.68)
-	psm.sky_horizon_color = Color(0.62, 0.74, 0.86)
+	psm.sky_top_color = Color(0.16, 0.34, 0.66)
+	psm.sky_horizon_color = Color(0.52, 0.66, 0.84)
 	psm.sky_curve = 0.12
 	psm.sun_angle_max = 12.0
 	psm.sun_curve = 0.08
@@ -3725,15 +3725,15 @@ func _setup_world() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	# 环境光兜底：天光之外再给一层冷色半球光，避免背光坡/阴影面在黄昏时发黑
-	env.ambient_light_sky_contribution = 0.90
+	env.ambient_light_sky_contribution = 0.75
 	env.ambient_light_color = Color(0.70, 0.75, 0.82)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = not _flags.has("--no-fog")
-	env.fog_light_color = Color(0.66, 0.74, 0.84)
-	env.fog_density = 0.000004
+	env.fog_light_color = Color(0.58, 0.68, 0.82)
+	env.fog_density = 0.0000018
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.78
 	if _flags.has("--no-fog"):
 		print("[诊断] 雾已关闭")
 	we.environment = env
@@ -3765,7 +3765,7 @@ func _setup_world() -> void:
 	sun.shadow_bias = 0.07
 	sun.shadow_normal_bias = 1.0
 	sun.shadow_blur = 1.2
-	sun.shadow_opacity = 0.72
+	sun.shadow_opacity = 0.88
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_split_1 = 0.10
 	sun.directional_shadow_split_2 = 0.22
@@ -4285,7 +4285,7 @@ func _update_sun() -> void:
 	var az := -90.0 + t * 180.0
 	_sun.rotation_degrees = Vector3(-maxf(elev, 2.0), az, 0.0)
 	var day := clampf(elev / 20.0, 0.0, 1.0)
-	_sun.light_energy = lerpf(0.05, 1.9, day)
+	_sun.light_energy = lerpf(0.05, 2.4, day)
 	_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.55, 0.62, 0.85), 1.0 - day)
 	_sun.shadow_enabled = day > 0.05
 	# 天空/环境光/雾跟着太阳走：白天亮、黄昏偏橙、夜里深蓝且暗

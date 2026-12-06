@@ -290,14 +290,13 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	var kx: int = -int(span / 300.0) - 1
 	while kx <= int(span / 300.0) + 1:
 		var px: float = cx + 300.0 * float(kx)
-		if absf(px - cx) > road_w * 0.5:
-			_road_strip(st, rects, px, cz - span, px, cz + span, road_w * 0.5, true)
+		# 正中那条（x=0）就是御道，必须画；其余 300 m 网格照旧
+		_road_strip(st, rects, px, cz - span, px, cz + span, road_w * 0.5, true)
 		kx += 1
 	var kz: int = -int(span / 300.0) - 1
 	while kz <= int(span / 300.0) + 1:
 		var pz: float = cz + 300.0 * float(kz)
-		if absf(pz - cz) > road_w * 0.5:
-			_road_strip(st, rects, cx - span, pz, cx + span, pz, road_w * 0.5, false)
+		_road_strip(st, rects, cx - span, pz, cx + span, pz, road_w * 0.5, false)
 		kz += 1
 	# 坊内巷：沿院落缝隙（34 / 28 网格）
 	for wd in _wards:
