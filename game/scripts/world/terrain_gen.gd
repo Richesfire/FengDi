@@ -546,13 +546,9 @@ static func _ensure_grade() -> void:
 		var blend_m: float = 60.0 if is_capital else GRADE_BLEND_M
 		# 墙外先留 30 m 平台（挡墙脚），再开始向自然地形过渡，否则从城外看不见墙基/城门
 		var apron: float = 0.0
-		var pal := {}
-		if is_capital:
-			pal = {"plon": lon, "plat": lat + 0.30 * half / 110540.0,
-					"pw": 304.0, "pd": 256.0, "lift": 1.2}
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
 				"cos": cos(deg_to_rad(lat)), "lim": half + 80.0 + blend_m if is_capital else half + blend_m,
-				"blend": blend_m, "apron": apron, "relief": false, "palace": pal})
+				"blend": blend_m, "apron": apron, "relief": false})
 		var key := _grade_key(lon, lat)
 		for dx in range(-2, 3):
 			for dy in range(-2, 3):
@@ -1840,28 +1836,15 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	var sb := settlement_blend(lon, lat)
 	if sb.x > 0.001:
 		h = lerpf(h, sb.y, sb.x)
-	# 宫殿台基：在平整之后再抬 1.2 m（否则会被 settlement_blend 覆盖）
-	var plift: float = 0.0
-	for pg in _grade:
-		var pp: Dictionary = pg.get("palace", {})
-		if pp.is_empty():
-			continue
-		var pdl2: float = (lon - float(pp["plon"])) * float(pg["cos"]) * 111320.0
-		var pdb2: float = (lat - float(pp["plat"])) * 110540.0
-		var out2: float = maxf(maxf(absf(pdl2) - float(pp["pw"]), absf(pdb2) - float(pp["pd"])), 0.0)
-		var in2: float = 1.0 - smoothstep(1.1, 1.6, out2)   # 墙外 0.5 m 仍满高，再用 0.5 m 过渡
-		if in2 > 0.0:
-			plift = float(pp["lift"]) * in2
-			break
 	var dscale := (1.0 - cb.x) * (1.0 - sb.x)   # 城市内地面保持平整
 	if dscale <= 0.001:
-		return h + city_relief(lon, lat) + plift
+		return h + city_relief(lon, lat)
 	if spacing <= 0.0:
 		var w_near := RiverSurface.detail_weight(lon, lat)
 		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
 		# 玩家/植被按全精度取高度，也要挖槽 —— 否则站在"没挖开的幽灵地面"上，比河面高一截
-		return _finish_carve(lon, lat, hn, 6.0) + city_relief(lon, lat) + plift
+		return _finish_carve(lon, lat, hn, 6.0) + city_relief(lon, lat)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
@@ -1884,7 +1867,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if need_rw:
 		h += df * 0.35 * rw
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(lon, lat, h, spacing) + city_relief(lon, lat) + plift
+	return _finish_carve(lon, lat, h, spacing) + city_relief(lon, lat)
 
 
 # =====================================================================
