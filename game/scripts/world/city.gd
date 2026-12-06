@@ -54,13 +54,23 @@ static func _load_modules() -> void:
 	if _mods_loaded:
 		return
 	_mods_loaded = true
+	var names: Array = []
 	var dir := DirAccess.open("res://assets/city")
-	if dir == null:
-		return
-	for f in dir.get_files():
-		if not f.ends_with(".glb"):
-			continue
-		var base := f.get_basename()
+	if dir != null:
+		for f in dir.get_files():
+			if f.ends_with(".glb"):
+				names.append(f)
+	# 导出包里 res:// 只有导入后的 .scn，没有 .glb 源文件 → 目录列举为空，必须走清单
+	if names.is_empty():
+		var mf := FileAccess.open(GP.d("generated/city_assets.json"), FileAccess.READ)
+		if mf != null:
+			var mj: Variant = JSON.parse_string(mf.get_as_text())
+			mf.close()
+			if typeof(mj) == TYPE_DICTIONARY:
+				for nm in mj.get("files", []):
+					names.append(String(nm) + ".glb")
+	for f in names:
+		var base: String = f.get_basename()
 		var lod := 0
 		if base.ends_with("_lod1"):
 			lod = 1
