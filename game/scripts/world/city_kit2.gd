@@ -797,7 +797,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
 		var g0: float = _ground_y(cx, mz)
-		audit_fixed.append(["market", cx, mz, 150.0, 150.0])
+		audit_fixed.append(["market", cx, mz, 130.0, 130.0])
 		for i in 3:
 			for j in 3:
 				var px: float = cx - 90.0 + 90.0 * float(i)
@@ -815,7 +815,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_granary_l", Vector3(cx - 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_granary_l", Vector3(cx + 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
-		_market_tint(cx, mz, 150.0)
+		_market_tint(cx, mz, 130.0)
 
 	# —— 御道：行道树 + 明沟 + 宫门踏道 + 宫内甬道 ——
 	var trans_z: float = gate_z + 18.0
@@ -867,6 +867,11 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var stz2: float = mz - 40.0
 		_place("cn_stage", Vector3(stx2, _ground_y(stx2, stz2), stz2), 0.0)
 	_place("cn_stage", Vector3(x + 150.0, _ground_y(x + 150.0, gate_z + 120.0), gate_z + 120.0), PI * 0.5)
+	# 市楼：集市南缘（面向街区路）
+	for sxmt: float in [-1.0, 1.0]:
+		var mtx: float = x + sxmt * mx
+		var mtz: float = mz + 130.0
+		_place("cn_market_tower", Vector3(mtx, _ground_y(mtx, mtz), mtz), 0.0)
 
 	# 粮仓：东西市各 2 座小仓
 	for sxg: float in [-1.0, 1.0]:
