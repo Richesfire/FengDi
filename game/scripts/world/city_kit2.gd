@@ -1231,6 +1231,8 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 	var hd := d * 0.5
 	var inset: float = 0.6          # 墙段两端让开转角件
 	var drop: float = 0.05          # 统一下埋
+	if nm == "cn_palace_wall" or corner_nm == "cn_palace_corner":
+		drop = 0.30                 # 宫墙：墙底没入地砖 30 cm
 	# 每条边的实际可排长度与段数（均匀分布，贴近模数）
 	var len_x: float = maxf(1.0, w - inset * 2.0)
 	var len_z: float = maxf(1.0, d - inset * 2.0)
