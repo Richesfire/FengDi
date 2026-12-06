@@ -1849,7 +1849,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		var pdl2: float = (lon - float(pp["plon"])) * float(pg["cos"]) * 111320.0
 		var pdb2: float = (lat - float(pp["plat"])) * 110540.0
 		var out2: float = maxf(maxf(absf(pdl2) - float(pp["pw"]), absf(pdb2) - float(pp["pd"])), 0.0)
-		var in2: float = 1.0 - smoothstep(0.0, 4.0, out2)
+		var in2: float = 1.0 - smoothstep(1.1, 1.6, out2)   # 墙外 0.5 m 仍满高，再用 0.5 m 过渡
 		if in2 > 0.0:
 			plift = float(pp["lift"]) * in2
 			break
