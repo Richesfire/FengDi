@@ -1229,21 +1229,26 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 		openings: Array = [], corner_nm: String = "cn_yard_corner") -> void:
 	var hw := w * 0.5
 	var hd := d * 0.5
-	var nx: int = maxi(1, int(round(w / seg)))
-	var nz: int = maxi(1, int(round(d / seg)))
+	var inset: float = 0.6          # 墙段两端让开转角件
+	var drop: float = 0.05          # 统一下埋
+	# 每条边的实际可排长度与段数（均匀分布，贴近模数）
+	var len_x: float = maxf(1.0, w - inset * 2.0)
+	var len_z: float = maxf(1.0, d - inset * 2.0)
+	var nx: int = maxi(1, int(round(len_x / seg)))
+	var nz: int = maxi(1, int(round(len_z / seg)))
 	for k in nx:
-		var px: float = cx - hw + seg * (float(k) + 0.5)
-		if not _in_opening(openings, 0, px - cx) and not _in_opening(openings, 1, px - cx):
-			_place(nm, Vector3(px, _ground_y(px, cz + hd), cz + hd), 0.0)
-		if not _in_opening(openings, 1, px - cx) and not _in_opening(openings, 0, px - cx):
-			_place(nm, Vector3(px, _ground_y(px, cz - hd), cz - hd), 0.0)
+		var px: float = cx - hw + inset + len_x * (float(k) + 0.5) / float(nx)
+		if not _in_opening(openings, 0, px - cx):
+			_place(nm, Vector3(px, _ground_y(px, cz + hd) - drop, cz + hd), 0.0)
+		if not _in_opening(openings, 1, px - cx):
+			_place(nm, Vector3(px, _ground_y(px, cz - hd) - drop, cz - hd), 0.0)
 	for k in nz:
-		var pz: float = cz - hd + seg * (float(k) + 0.5)
+		var pz: float = cz - hd + inset + len_z * (float(k) + 0.5) / float(nz)
 		if not _in_opening(openings, 2, pz - cz):
-			_place(nm, Vector3(cx - hw, _ground_y(cx - hw, pz), pz), PI * 0.5)
+			_place(nm, Vector3(cx - hw, _ground_y(cx - hw, pz) - drop, pz), PI * 0.5)
 		if not _in_opening(openings, 3, pz - cz):
-			_place(nm, Vector3(cx + hw, _ground_y(cx + hw, pz), pz), PI * 0.5)
-	# 四角
+			_place(nm, Vector3(cx + hw, _ground_y(cx + hw, pz) - drop, pz), PI * 0.5)
+	# 四角：L 角件内收，盖住墙段端头
 	for sx2: float in [-1.0, 1.0]:
 		for sz2: float in [-1.0, 1.0]:
 			var cyaw2: float = 0.0
@@ -1253,7 +1258,9 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 				cyaw2 = -PI * 0.5
 			elif sx2 < 0.0 and sz2 > 0.0:
 				cyaw2 = PI * 0.5
-			_place(corner_nm, Vector3(cx + sx2 * hw, _ground_y(cx + sx2 * hw, cz + sz2 * hd), cz + sz2 * hd), cyaw2)
+			var cxp: float = cx + sx2 * (hw - inset * 0.5)
+			var czp: float = cz + sz2 * (hd - inset * 0.5)
+			_place(corner_nm, Vector3(cxp, _ground_y(cxp, czp) - drop, czp), cyaw2)
 
 
 func _in_opening(openings: Array, side: int, along: float) -> bool:
