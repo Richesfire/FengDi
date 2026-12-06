@@ -293,6 +293,10 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		rects.append(er)
 	# 地块小径：按地块边界（_lane_z），1.6 m 宽
 	for lz in _lane_z:
+		if _in_any_ward(cx + road_w * 0.5 + 40.0, float(lz)):
+			continue
+		if absf(float(lz) - _drum_at.y) < 45.0:
+			continue
 		_road_strip(st, [], cx + road_w * 0.5 + 2.0, float(lz), cx + road_w * 0.5 + 280.0, float(lz), 1.6, false)
 		_road_strip(st, [], cx - road_w * 0.5 - 150.0, float(lz), cx - road_w * 0.5 - 2.0, float(lz), 1.6, false)
 	# 正门（宫门）前的两条小径
@@ -526,12 +530,12 @@ func audit_buildings(half: float) -> Array:
 		"cn_shop": [4.0, 3.0], "cn_yamen": [11.0, 8.0], "cn_office_hall": [12.0, 7.0],
 		"cn_yamen_s": [8.0, 6.0], "cn_stall": [2.0, 1.6], "cn_corridor": [3.0, 2.0],
 		"cn_well": [1.5, 1.5], "cn_lantern": [0.6, 0.6], "cn_steps": [4.0, 1.5],
-		"cn_drain": [3.0, 0.5], "cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
+		"cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
 		"cn_wine_house": [5.0, 4.0], "cn_inn": [6.0, 5.0], "cn_stage": [6.0, 6.0],
 		"cn_stable": [3.0, 2.0], "cn_wine_flag": [0.4, 0.4],
 		"cn_courtyard_house": [9.6, 7.6], "cn_relay_station": [8.0, 6.0],
 		"cn_warehouse_gate": [5.0, 3.0], "cn_school": [10.0, 7.0],
-		"cn_mashan": [4.0, 2.5], "cn_drum_tower": [6.0, 6.0],
+		"cn_drum_tower": [6.0, 6.0],
 		"cn_watch_tower": [4.0, 4.0], "cn_tree_small": [1.4, 1.4],
 		"cn_hall": [7.0, 5.0], "cn_house_a": [5.0, 4.0], "cn_house_b": [5.0, 4.0],
 		"cn_house_c": [5.0, 4.0], "cn_house_d": [5.0, 4.0], "cn_house_e": [5.0, 4.0],
@@ -614,6 +618,50 @@ func _inst_pos(it: Variant) -> Vector3:
 		if p0 is Transform3D:
 			return (p0 as Transform3D).origin
 	return Vector3.ZERO
+
+
+## 巡逻道带上有没有建筑（环半径 half-18，宽 6）
+func audit_ring(half: float) -> Array:
+	var bad: Array = []
+	var r: float = half - 18.0
+	for nm in _inst.keys():
+		var key := String(nm).trim_suffix("@scale")
+		if key in ["cn_mashan", "cn_wall_a", "cn_gate", "cn_tower", "cn_watch_tower"]:
+			continue
+		for it in (_inst[nm] as Array):
+			var p: Vector3 = _inst_pos(it)
+			var cheb: float = maxf(absf(p.x), absf(p.z))
+			if absf(cheb - r) < 5.5:
+				if bad.size() < 15:
+					bad.append("%s (%.0f,%.0f)" % [key, p.x, p.z])
+	return bad
+
+
+## 地块/设施两两重叠（按类型估半宽，含 90° 朝向）
+func audit_pair_overlap() -> Array:
+	var FP := {
+		"cn_shop": [4.0, 3.7], "cn_wine_house": [5.3, 4.8], "cn_inn": [6.2, 5.8],
+		"cn_stable": [3.0, 2.0], "cn_house_a": [4.9, 4.0], "cn_house_b": [7.4, 4.0],
+		"cn_courtyard_house": [9.6, 7.6], "cn_stage": [6.0, 6.0],
+		"cn_relay_station": [8.0, 6.0], "cn_school": [10.0, 7.0],
+		"cn_drum_tower": [6.0, 6.0], "cn_market_tower": [5.0, 3.0],
+	}
+	var items: Array = []
+	for nm in FP:
+		if not _inst.has(nm):
+			continue
+		for it in (_inst[nm] as Array):
+			items.append([nm, _inst_pos(it), FP[nm][0], FP[nm][1]])
+	var bad: Array = []
+	for i in items.size():
+		for j in range(i + 1, items.size()):
+			var a: Array = items[i]
+			var b: Array = items[j]
+			if absf(a[1].x - b[1].x) < float(a[2]) + float(b[2]) - 0.2 \
+					and absf(a[1].z - b[1].z) < float(a[3]) + float(b[3]) - 0.2:
+				if bad.size() < 15:
+					bad.append("%s(%.0f,%.0f) × %s(%.0f,%.0f)" % [a[0], a[1].x, a[1].z, b[0], b[1].x, b[1].z])
+	return bad
 
 
 func audit_zone_mix(half: float) -> Dictionary:
@@ -819,7 +867,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for k7 in 16:
 		var z7: float = pal_z - pal_d * 0.5 + 20.0 + 30.0 * float(k7)
 		for sx7: float in [-1.0, 1.0]:
-			var x7: float = x + sx7 * (pal_w * 0.5 - 8.0)
+			var x7: float = x + sx7 * (pal_w * 0.5 - 28.0)
 			_place("cn_corridor", Vector3(x7, _ground_y(x7, z7), z7), sx7 * PI * 0.5)
 	# 宫内四角库房
 	for sx8: float in [-1.0, 1.0]:
@@ -861,12 +909,11 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var wzp2: float = z + szw * (half - 48.0)
 			_place("cn_watch_tower", Vector3(wxp2, _ground_y(wxp2, wzp2) - 0.05, wzp2), 0.0)
 	# 传舍：南/东门内侧
-	_place("cn_relay_station", Vector3(x - 170.0, h0, z + half - 90.0), PI)
-	_place("cn_relay_station", Vector3(x + half - 90.0, h0, z + 120.0), -PI * 0.5)
+	_place("cn_relay_station", Vector3(x - 120.0, h0, z + half - 60.0), PI)
+	_place("cn_relay_station", Vector3(x + half - 60.0, h0, z + 120.0), -PI * 0.5)
 	# 鼓楼：南门内侧
 	var dz: float = z + 200.0
 	var dx2: float = x + 200.0
-	_drum_at = Vector2(dx2, dz)
 	_place("cn_drum_tower", Vector3(dx2, _ground_y(dx2, dz), dz), 0.0)
 
 	# —— 仓城：武库外用院墙围合，正面开仓城门 ——
@@ -879,6 +926,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# —— 御道两侧：规整地块（三排铺面）——
 	var gate_z: float = pal_z + pal_d * 0.5
 	var south_z: float = z + half * 0.88
+	_drum_at = Vector2(x + 200.0, z + 200.0)
 
 	# 武库/仓
 	for sx: float in [-1.0, 1.0]:
@@ -974,19 +1022,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var gx2: float = x + sxg * (mx + 60.0)
 			var gz2: float = mz + szg * 90.0
 			_place("cn_granary", Vector3(gx2, _ground_y(gx2, gz2), gz2), 0.0)
-
-	# 官署大殿：御道前庭两侧（与官署交替）
-	var oy: float = gate_z + 110.0
-	while oy < south_z - 100.0:
-		for sxo: float in [-1.0, 1.0]:
-			if absf(fposmod(oy - z, 300.0)) < 30.0 or absf(fposmod(oy - z, 300.0)) > 270.0:
-				continue
-			# 御道两侧第二排：商铺/客栈，不再整排官署
-			var ox: float = x + sxo * (road_w * 0.5 + 62.0)
-			_place("cn_shop", Vector3(ox, _ground_y(ox, oy), oy), -sxo * PI * 0.5)
-			var ox2: float = x + sxo * (road_w * 0.5 + 78.0)
-			_place("cn_shop", Vector3(ox2, _ground_y(ox2, oy), oy), -sxo * PI * 0.5)
-		oy += 80.0
 
 	# 水井：主街与东西大街交叉口附近（不占房子）
 	for k in 10:
@@ -1148,7 +1183,7 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 					if k4 == row_i % 2:
 						continue
 					var px4: float = x + side * rx
-					_place(nm4, Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
+					_place_ground(nm4, px4, pz4, -side * PI * 0.5, 5.0, 4.5)
 		zi += 32.0
 		idx += 1
 	_lane_z.append(zi - 16.0)
