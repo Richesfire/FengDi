@@ -315,7 +315,8 @@ func _input(event: InputEvent):
 		if is_mounting or is_dismounting:
 			pass                       # 动画播放中不响应
 		elif riding:
-			_dismount()
+			if _can_dismount():
+				_dismount()
 		else:
 			_try_mount()
 
@@ -412,12 +413,29 @@ func _try_mount():
 	if not target.is_empty():
 		_mount(target["horse"] as Node3D)
 
+func _can_dismount() -> bool:
+	if not riding or is_mounting or is_dismounting or mount_horse == null:
+		return false
+	if cam_pitch > -0.55:            # 必须低头（往下看）
+		return false
+	var tier: int = int(mount_horse.get("_gait_tier"))
+	return tier == 2                 # 2 = trot 小跑
+
+
 func _update_mount_prompt() -> void:
 	if mount_prompt == null:
 		return
-	var can_mount: bool = not riding and not is_mounting and not is_dismounting and health > 0
+	if riding:
+		var can_off: bool = _can_dismount()
+		mount_prompt.visible = can_off
+		if can_off:
+			mount_prompt.text = "F · 下马"
+		return
+	var can_mount: bool = not is_mounting and not is_dismounting and health > 0
 	if can_mount:
 		can_mount = not _find_mount_target().is_empty()
+	if can_mount:
+		mount_prompt.text = "F · 上马"
 	mount_prompt.visible = can_mount
 
 func _mount_anim_for_side(side: int) -> StringName:
