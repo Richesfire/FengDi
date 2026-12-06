@@ -620,7 +620,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var rx: float = x + sx * (road_w * 0.5 + 18.0)
 		var rz: float = z + half - 26.0
 		# 坡向 +X 是高端：转到 ±90° 后让高端贴城墙，低端朝城内
-		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), sx * PI * 0.5)
+		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), -PI * 0.5)
 
 	# —— 御道：宫门到南门，两侧列灯柱/阙 ——
 	var gate_z: float = pal_z + pal_d * 0.5
@@ -692,6 +692,37 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_granary_l", Vector3(cx + 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
 		_market_tint(cx, mz, 150.0)
+
+	# —— 御道：行道树 + 明沟 + 宫门踏道 + 宫内甬道 ——
+	var trans_z: float = gate_z + 18.0
+	var tree_k := 0
+	while trans_z < south_z - 18.0:
+		for sxt: float in [-1.0, 1.0]:
+			var tx: float = x + sxt * (road_w * 0.5 + 1.8)
+			var tname: String = "cn_tree_city_huai" if (tree_k % 2 == 0) else "cn_tree_city_liu"
+			_place(tname, Vector3(tx, _ground_y(tx, trans_z), trans_z), 0.0)
+			# 明沟：贴着路缘，连续
+			var dxx: float = x + sxt * (road_w * 0.5 + 0.7)
+			_place("cn_drain", Vector3(dxx, _ground_y(dxx, trans_z), trans_z), PI * 0.5)
+		tree_k += 1
+		trans_z += 12.0
+	# 宫门踏道：3 段拼成 24 m
+	for k in 3:
+		var stx: float = x - 8.0 + 8.0 * float(k)
+		var stz: float = gate_z + 10.0
+		_place("cn_steps", Vector3(stx, _ground_y(stx, stz), stz), 0.0)
+	# 宫内甬道：宫门到正殿
+	var pz2: float = gate_z - 6.0
+	while pz2 > hz + 14.0:
+		_place("cn_palace_path", Vector3(x, _ground_y(x, pz2), pz2), PI * 0.5)
+		pz2 -= 6.0
+	# 宫内两列树（东西墙内）
+	for sxp: float in [-1.0, 1.0]:
+		var pzt: float = pal_z - pal_d * 0.5 + 30.0
+		while pzt < pal_z + pal_d * 0.5 - 30.0:
+			var pxt: float = x + sxp * (pal_w * 0.5 - 12.0)
+			_place("cn_tree_city_huai", Vector3(pxt, _ground_y(pxt, pzt), pzt), 0.0)
+			pzt += 16.0
 
 	# —— 军营（东南）与 太庙/祠堂（西南）：静态片区的最后两块 ——
 	var bar_x: float = x + half * 0.55
