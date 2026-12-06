@@ -322,18 +322,6 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	_road_strip(st, [], cx - prx, pal_z - prz, cx - prx, pal_z + prz, 12.0, true)
 	_road_strip(st, [], cx + prx, pal_z - prz, cx + prx, pal_z + prz, 12.0, true)
 
-	# 宫殿台基：1.2 m 石台（踏道正好接上）
-	var slab := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(pal_w + 4.0, 1.2, pal_d + 4.0)
-	slab.mesh = bm
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = Color(0.52, 0.50, 0.46)
-	sm.roughness = 0.95
-	slab.material_override = sm
-	slab.position = Vector3(cx, _ground_y(cx, pal_z) + 0.6, pal_z)
-	add_child(slab)
-
 	# 宫城前庭：宫墙以南到南墙之间不铺网格路，只留御道
 	var fore_n: float = pal_z + pal_d * 0.5
 	var fore_s: float = cz + span
