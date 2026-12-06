@@ -223,7 +223,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	var palace_mat := _mat("palace", kit["palace_color"], 0.9)
 
 	# 不做平台/挡土墙：城内地面就是压平后的地形，城墙向下延伸埋进地里
-	const WALL_EMBED := 6.0
+	const WALL_EMBED := 12.0
 	var box_wall_h := wall_h + WALL_EMBED
 	var box_wall_y := h + (wall_h - WALL_EMBED) * 0.5
 

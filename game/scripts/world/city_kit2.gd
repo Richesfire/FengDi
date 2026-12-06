@@ -289,6 +289,14 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	var pal_only: Array = [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]]
 	for er in extra:
 		rects.append(er)
+	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
+	var prx: float = pal_w * 0.5 + 22.0
+	var prz: float = pal_d * 0.5 + 22.0
+	_road_strip(st, [], cx - prx, pal_z - prz, cx + prx, pal_z - prz, 12.0, false)
+	_road_strip(st, [], cx - prx, pal_z + prz, cx + prx, pal_z + prz, 12.0, false)
+	_road_strip(st, [], cx - prx, pal_z - prz, cx - prx, pal_z + prz, 12.0, true)
+	_road_strip(st, [], cx + prx, pal_z - prz, cx + prx, pal_z + prz, 12.0, true)
+
 	# 宫城前庭：宫墙以南到南墙之间不铺网格路，只留御道
 	var fore_n: float = pal_z + pal_d * 0.5
 	var fore_s: float = cz + span
