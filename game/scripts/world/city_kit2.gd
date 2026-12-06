@@ -615,6 +615,30 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 官署
 	_place("cn_yamen", Vector3(x - 190.0, _ground_y(x - 190.0, hz), hz), 0.0)
 	_place("cn_yamen", Vector3(x + 190.0, _ground_y(x + 190.0, hz), hz), 0.0)
+	# 宫内东西厢：沿宫墙内侧各 4 座
+	for sx5: float in [-1.0, 1.0]:
+		for k5 in 4:
+			var hx5: float = x + sx5 * (pal_w * 0.5 - 46.0)
+			var hz5: float = pal_z - 150.0 + 100.0 * float(k5)
+			_lp_scaled(hx5, hz5, sx5 * PI * 0.5, "cn_hall", 0.85, 0.0, 0.0)
+	# 宫内四面廊庑围合
+	for k6 in 20:
+		var t6: float = -pal_w * 0.5 + 15.0 + 30.0 * float(k6)
+		var zt6: float = pal_z - pal_d * 0.5 + 8.0
+		_place("cn_corridor", Vector3(x + t6, _ground_y(x + t6, zt6), zt6), 0.0)
+		var zb6: float = pal_z + pal_d * 0.5 - 8.0
+		_place("cn_corridor", Vector3(x + t6, _ground_y(x + t6, zb6), zb6), PI)
+	for k7 in 16:
+		var z7: float = pal_z - pal_d * 0.5 + 20.0 + 30.0 * float(k7)
+		for sx7: float in [-1.0, 1.0]:
+			var x7: float = x + sx7 * (pal_w * 0.5 - 8.0)
+			_place("cn_corridor", Vector3(x7, _ground_y(x7, z7), z7), sx7 * PI * 0.5)
+	# 宫内四角库房
+	for sx8: float in [-1.0, 1.0]:
+		for sz8: float in [-1.0, 1.0]:
+			var gx8: float = x + sx8 * (pal_w * 0.5 - 70.0)
+			var gz8: float = pal_z + sz8 * (pal_d * 0.5 - 60.0)
+			_place("cn_granary_l", Vector3(gx8, _ground_y(gx8, gz8), gz8), 0.0)
 	# 登城马道：城门内侧（南门）
 	for sx: float in [-1.0, 1.0]:
 		var rx: float = x + sx * (road_w * 0.5 + 18.0)
