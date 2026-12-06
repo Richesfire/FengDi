@@ -931,6 +931,17 @@ func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
 	return m < rz + hz + 1.0 or m > 300.0 - (rz + hz + 1.0)
 
 
+## 建筑落地：中心 + 四角取样取最低，再下埋 2 cm，保证不露底
+func _place_ground(nm: String, wx: float, wz: float, yaw: float, hx: float, hz: float) -> void:
+	var y: float = _ground_y(wx, wz)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			var yy: float = _ground_y(wx + sx * hx, wz + sz * hz)
+			if yy < y:
+				y = yy
+	_place(nm, Vector3(wx, y - 0.02, wz), yaw)
+
+
 func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
 	var rh: float = road_w * 0.5
 	var zi: float = gate_z + 48.0
@@ -948,7 +959,7 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 				if _hit_cross(pz1, 4.0, z):
 					continue
 				var px1: float = x + side * (rh + 12.0)
-				_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
+				_place_ground("cn_shop", px1, pz1, -side * PI * 0.5, 3.5, 4.0)
 			# 第二排：2 间（酒肆 10.6 / 客栈 12.4 / 铺面 8），16 m 间距
 			var px2: float = x + side * (rh + 40.0)
 			for k2 in 2:
@@ -957,31 +968,38 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 					continue
 				var slot: int = idx * 2 + k2
 				if slot % 5 == 1:
-					_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					_place_ground("cn_wine_house", px2, pz2, -side * PI * 0.5, 4.0, 5.3)
 					var fx: float = x + side * (rh + 28.0)
 					_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
 				elif slot % 5 == 3:
-					_place("cn_inn", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					_place_ground("cn_inn", px2, pz2, -side * PI * 0.5, 4.0, 6.2)
 					var stx: float = x + side * (rh + 55.0)
 					_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), pz2), -side * PI * 0.5)
 				else:
-					_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					_place_ground("cn_shop", px2, pz2, -side * PI * 0.5, 3.5, 4.0)
 			# 第三排：民居 b（14.8 宽，16 m 间距）
 			for k3 in 2:
 				var pz3: float = zi - 8.0 + 16.0 * float(k3)
 				if _hit_cross(pz3, 8.0, z):
 					continue
 				var px3: float = x + side * (rh + 70.0)
-				_place("cn_house_b", Vector3(px3, _ground_y(px3, pz3), pz3), -side * PI * 0.5)
+				_place_ground("cn_house_b", px3, pz3, -side * PI * 0.5, 4.0, 7.4)
 			# 第四/远排：民居 a（9.8 宽）
+			# 后排混排：民居 / 作坊 / 仓廪，别整片都是民居
+			var kinds: Array = ["cn_house_a", "cn_house_b", "cn_house_a", "cn_house_b",
+					"cn_house_a", "cn_house_b"]
 			for row_i in 6:
 				var rx: float = rh + 100.0 + 30.0 * float(row_i)
+				var nm4: String = String(kinds[row_i % kinds.size()])
 				for k4 in 2:
 					var pz4: float = zi - 8.0 + 16.0 * float(k4)
 					if _hit_cross(pz4, 6.0, z):
 						continue
+					# 每排留一个空位，读得出院子/巷道
+					if k4 == row_i % 2:
+						continue
 					var px4: float = x + side * rx
-					_place("cn_house_a", Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
+					_place(nm4, Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
 		zi += 32.0
 		idx += 1
 	_lane_z.append(zi - 16.0)
