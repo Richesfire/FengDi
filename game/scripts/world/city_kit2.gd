@@ -528,6 +528,8 @@ func audit_buildings(half: float) -> Array:
 		"cn_drain": [3.0, 0.5], "cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
 		"cn_wine_house": [5.0, 4.0], "cn_inn": [6.0, 5.0], "cn_stage": [6.0, 6.0],
 		"cn_stable": [3.0, 2.0], "cn_wine_flag": [0.4, 0.4],
+		"cn_mashan": [4.0, 2.5], "cn_drum_tower": [6.0, 6.0],
+		"cn_watch_tower": [4.0, 4.0], "cn_tree_small": [1.4, 1.4],
 		"cn_hall": [7.0, 5.0], "cn_house_a": [5.0, 4.0], "cn_house_b": [5.0, 4.0],
 		"cn_house_c": [5.0, 4.0], "cn_house_d": [5.0, 4.0], "cn_house_e": [5.0, 4.0],
 	}
@@ -749,6 +751,34 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var rz: float = z + half - 26.0
 		# 坡向 +X 是高端：转到 ±90° 后让高端贴城墙，低端朝城内
 		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), -PI * 0.5)
+
+	# —— 城防/市政：马面、望楼、鼓楼 ——
+	var h0: float = _ground_y(x, z)
+	# 马面：四面墙外侧，每 100 m 一个（避开城门 ±40）
+	for sd: float in [0.0, 1.0, 2.0, 3.0]:
+		var tang: float = -half + 50.0
+		while tang < half - 50.0:
+			if absf(tang) > 40.0:
+				var mx2: float
+				var mz2: float
+				var myaw: float
+				if sd < 0.5:
+					mx2 = x + tang; mz2 = z - (half + 2.0); myaw = PI
+				elif sd < 1.5:
+					mx2 = x + tang; mz2 = z + (half + 2.0); myaw = 0.0
+				elif sd < 2.5:
+					mx2 = x - (half + 2.0); mz2 = z + tang; myaw = -PI * 0.5
+				else:
+					mx2 = x + (half + 2.0); mz2 = z + tang; myaw = PI * 0.5
+				_place("cn_mashan", Vector3(mx2, h0, mz2), myaw)
+			tang += 100.0
+	# 望楼：四角
+	for sxw: float in [-1.0, 1.0]:
+		for szw: float in [-1.0, 1.0]:
+			_place("cn_watch_tower", Vector3(x + sxw * (half - 22.0), h0,
+					z + szw * (half - 22.0)), 0.0)
+	# 鼓楼：南门内侧
+	_place("cn_drum_tower", Vector3(x, h0, z + half - 40.0), 0.0)
 
 	# —— 御道两侧：规整地块（三排铺面）——
 	var gate_z: float = pal_z + pal_d * 0.5
@@ -1029,6 +1059,10 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 	var shz: float = cz - size * 0.5 + 14.0
 	_place("cn_shrine", Vector3(shx, _ground_y(shx, shz), shz), 0.0)
 	# 内部院落
+	for sxt2: float in [-1.0, 1.0]:
+		var ttx: float = cx + sxt2 * (size * 0.5 - 10.0)
+		var ttz: float = cz + sxt2 * (size * 0.5 - 10.0)
+		_place("cn_tree_small", Vector3(ttx, _ground_y(ttx, ttz), ttz), 0.0)
 	var hw: float = size * 0.5 - 8.0
 	var step_x := 34.0
 	var step_z := 28.0
