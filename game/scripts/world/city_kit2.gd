@@ -528,6 +528,8 @@ func audit_buildings(half: float) -> Array:
 		"cn_drain": [3.0, 0.5], "cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
 		"cn_wine_house": [5.0, 4.0], "cn_inn": [6.0, 5.0], "cn_stage": [6.0, 6.0],
 		"cn_stable": [3.0, 2.0], "cn_wine_flag": [0.4, 0.4],
+		"cn_courtyard_house": [9.6, 7.6], "cn_relay_station": [8.0, 6.0],
+		"cn_warehouse_gate": [5.0, 3.0], "cn_school": [10.0, 7.0],
 		"cn_mashan": [4.0, 2.5], "cn_drum_tower": [6.0, 6.0],
 		"cn_watch_tower": [4.0, 4.0], "cn_tree_small": [1.4, 1.4],
 		"cn_hall": [7.0, 5.0], "cn_house_a": [5.0, 4.0], "cn_house_b": [5.0, 4.0],
@@ -716,6 +718,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var czz: float = pal_z + pal_d * 0.10 + 6.0 * float(k)
 			var cxx: float = x + sx * (pal_w * 0.5 - 40.0)
 			_place("cn_corridor", Vector3(cxx, _ground_y(cxx, czz), czz), PI * 0.5)
+	# 学宫：宫城北院
+	_place("cn_school", Vector3(x, _ground_y(x, pal_z - pal_d * 0.42), pal_z - pal_d * 0.42), PI)
+
 	# 官署
 	for sxy: float in [-1.0, 1.0]:
 		for kxy in 2:
@@ -777,8 +782,18 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		for szw: float in [-1.0, 1.0]:
 			_place("cn_watch_tower", Vector3(x + sxw * (half - 22.0), h0,
 					z + szw * (half - 22.0)), 0.0)
+	# 传舍：南/东门内侧
+	_place("cn_relay_station", Vector3(x + 120.0, h0, z + half - 90.0), PI)
+	_place("cn_relay_station", Vector3(x + half - 90.0, h0, z + 120.0), -PI * 0.5)
 	# 鼓楼：南门内侧
 	_place("cn_drum_tower", Vector3(x, h0, z + half - 40.0), 0.0)
+
+	# —— 仓城：武库外用院墙围合，正面开仓城门 ——
+	for sxc: float in [-1.0, 1.0]:
+		var ccx: float = x + sxc * half * 0.30
+		var ccz: float = z - half * 0.55
+		_wall_rect(ccx, ccz, 130.0, 100.0, "cn_yard_wall", 6.0, [[0, 0.0, 5.0]])
+		_place("cn_warehouse_gate", Vector3(ccx, _ground_y(ccx, ccz + 50.0), ccz + 50.0), 0.0)
 
 	# —— 御道两侧：规整地块（三排铺面）——
 	var gate_z: float = pal_z + pal_d * 0.5
@@ -932,6 +947,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 				continue
 			if absf(wx - bar_x) < 220.0 and absf(wz - bar_z) < 200.0:
 				continue
+			# 仓城（武库院）避让
+			if absf(absf(wx - x) - half * 0.30) < 220.0 and absf(wz - (z - half * 0.55)) < 190.0:
+				continue
 			if absf(wx - tpl_x2) < 195.0 and absf(wz - tpl_z2) < 185.0:
 				continue
 			_ward(wx, wz, 240.0, rng)
@@ -1033,6 +1051,10 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 					"cn_house_a", "cn_house_b"]
 			for row_i in 6:
 				var rx: float = rh + 100.0 + 30.0 * float(row_i)
+				if row_i % 2 == 1:
+					if not _hit_cross(zi, 7.0, z):
+						_place_ground("cn_courtyard_house", x + side * rx, zi, -side * PI * 0.5, 9.6, 7.6)
+					continue
 				var nm4: String = String(kinds[row_i % kinds.size()])
 				for k4 in 2:
 					var pz4: float = zi - 8.0 + 16.0 * float(k4)
