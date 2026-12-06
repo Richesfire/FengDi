@@ -543,12 +543,12 @@ static func _ensure_grade() -> void:
 			hs.sort()
 			h = float(hs[4]) + 2.0
 		var idx := _grade.size()
-		var blend_m: float = 80.0 if is_capital else GRADE_BLEND_M
+		var blend_m: float = 60.0 if is_capital else GRADE_BLEND_M
 		# 墙外先留 30 m 平台（挡墙脚），再开始向自然地形过渡，否则从城外看不见墙基/城门
 		var apron: float = 30.0 if is_capital else 0.0
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
 				"cos": cos(deg_to_rad(lat)), "lim": half + apron + blend_m,
-				"blend": blend_m, "apron": apron, "relief": is_capital})
+				"blend": blend_m, "apron": apron, "relief": false})
 		var key := _grade_key(lon, lat)
 		for dx in range(-2, 3):
 			for dy in range(-2, 3):
@@ -580,7 +580,7 @@ static func settlement_blend(lon: float, lat: float) -> Vector2:
 		var d: float = maxf(absf(dx), absf(dy))
 		if d >= float(g["lim"]):
 			continue
-		var r: float = float(g["half"]) + 6.0
+		var r: float = float(g["half"])
 		var bm: float = float(g.get("blend", GRADE_BLEND_M))
 		var ap: float = float(g.get("apron", 0.0))
 		var w: float = 1.0 - smoothstep(r + ap, r + ap + bm, d)

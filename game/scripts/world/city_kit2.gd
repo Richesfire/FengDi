@@ -584,6 +584,24 @@ func audit_coverage(half: float) -> Dictionary:
 			"samples": empty.slice(0, 12)}
 
 
+## 哪些「御道地块」的构件落进了坊的范围
+func audit_ward_intrude() -> Array:
+	var names := ["cn_shop", "cn_wine_house", "cn_inn", "cn_stable", "cn_wine_flag",
+			"cn_stage", "cn_market_tower", "cn_office_hall"]
+	var bad: Array = []
+	for nm in names:
+		if not _inst.has(nm):
+			continue
+		for it in (_inst[nm] as Array):
+			var pos: Vector3 = it[0] if it is Array else it
+			for w in audit_wards:
+				if absf(pos.x - float(w[0])) < float(w[2]) and absf(pos.z - float(w[1])) < float(w[2]):
+					if bad.size() < 20:
+						bad.append("%s (%.0f,%.0f) 在坊(%.0f,%.0f)" % [nm, pos.x, pos.z, w[0], w[1]])
+					break
+	return bad
+
+
 func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
 	var gate_z: float = cz + half
 	for sx: float in [-1.0, 1.0]:
@@ -775,18 +793,21 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 					mx2 = x - (half + 2.0); mz2 = z + tang; myaw = -PI * 0.5
 				else:
 					mx2 = x + (half + 2.0); mz2 = z + tang; myaw = PI * 0.5
-				_place("cn_mashan", Vector3(mx2, h0, mz2), myaw)
+				_place("cn_mashan", Vector3(mx2, _ground_y(mx2, mz2) - 0.05, mz2), myaw)
 			tang += 100.0
 	# 望楼：四角
 	for sxw: float in [-1.0, 1.0]:
 		for szw: float in [-1.0, 1.0]:
-			_place("cn_watch_tower", Vector3(x + sxw * (half - 22.0), h0,
-					z + szw * (half - 22.0)), 0.0)
+			var wxp2: float = x + sxw * (half - 22.0)
+			var wzp2: float = z + szw * (half - 22.0)
+			_place("cn_watch_tower", Vector3(wxp2, _ground_y(wxp2, wzp2) - 0.05, wzp2), 0.0)
 	# 传舍：南/东门内侧
 	_place("cn_relay_station", Vector3(x + 120.0, h0, z + half - 90.0), PI)
 	_place("cn_relay_station", Vector3(x + half - 90.0, h0, z + 120.0), -PI * 0.5)
 	# 鼓楼：南门内侧
-	_place("cn_drum_tower", Vector3(x, h0, z + half - 40.0), 0.0)
+	var dz: float = z + half - 110.0
+	var dx2: float = x + 120.0
+	_place("cn_drum_tower", Vector3(dx2, _ground_y(dx2, dz) - 0.05, dz), 0.0)
 
 	# —— 仓城：武库外用院墙围合，正面开仓城门 ——
 	for sxc: float in [-1.0, 1.0]:
