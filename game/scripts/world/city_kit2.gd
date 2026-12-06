@@ -618,8 +618,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 登城马道：城门内侧（南门）
 	for sx: float in [-1.0, 1.0]:
 		var rx: float = x + sx * (road_w * 0.5 + 18.0)
-		var rz: float = z + half - 30.0
-		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), -sx * PI * 0.5)
+		var rz: float = z + half - 26.0
+		# 坡向 +X 是高端：转到 ±90° 后让高端贴城墙，低端朝城内
+		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), sx * PI * 0.5)
 
 	# —— 御道：宫门到南门，两侧列灯柱/阙 ——
 	var gate_z: float = pal_z + pal_d * 0.5
