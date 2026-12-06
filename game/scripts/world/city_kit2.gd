@@ -506,6 +506,8 @@ func audit_buildings(half: float) -> Array:
 		"cn_yamen_s": [8.0, 6.0], "cn_stall": [2.0, 1.6], "cn_corridor": [3.0, 2.0],
 		"cn_well": [1.5, 1.5], "cn_lantern": [0.6, 0.6], "cn_steps": [4.0, 1.5],
 		"cn_drain": [3.0, 0.5], "cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
+		"cn_hall": [7.0, 5.0], "cn_house_a": [5.0, 4.0], "cn_house_b": [5.0, 4.0],
+		"cn_house_c": [5.0, 4.0], "cn_house_d": [5.0, 4.0], "cn_house_e": [5.0, 4.0],
 	}
 	var bad: Array = []
 	var inst: Dictionary = _inst
@@ -691,8 +693,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var cxx: float = x + sx * (pal_w * 0.5 - 40.0)
 			_place("cn_corridor", Vector3(cxx, _ground_y(cxx, czz), czz), PI * 0.5)
 	# 官署
-	_place("cn_yamen", Vector3(x - 190.0, _ground_y(x - 190.0, hz), hz), 0.0)
-	_place("cn_yamen", Vector3(x + 190.0, _ground_y(x + 190.0, hz), hz), 0.0)
+	_place("cn_yamen", Vector3(x - 190.0, _ground_y(x - 190.0, hz), hz), PI)
+	_place("cn_yamen", Vector3(x + 190.0, _ground_y(x + 190.0, hz), hz), PI)
 	# 宫内东西厢：沿宫墙内侧各 4 座
 	for sx5: float in [-1.0, 1.0]:
 		for k5 in 4:
@@ -732,7 +734,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var gyy: float = _ground_y(x, kz)
 		for sx3: float in [-1.0, 1.0]:
 			var px: float = x + sx3 * (road_w * 0.5 + 7.0)
-			_place("cn_shop", Vector3(px, _ground_y(px, kz), kz), -sx3 * PI * 0.5)
+			_place("cn_shop", Vector3(px, _ground_y(px, kz), kz), sx3 * PI * 0.5)
 		kz += 16.0
 	# 前庭两侧：官署与廊庑（填掉御道两侧的大空场）
 	var fy: float = gate_z + 30.0
@@ -847,10 +849,10 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		for sxo: float in [-1.0, 1.0]:
 			if int(oy) % 160 < 80:
 				var ox: float = x + sxo * (road_w * 0.5 + 78.0)
-				_place("cn_office_hall", Vector3(ox, _ground_y(ox, oy), oy), sxo * PI * 0.5)
+				_place("cn_office_hall", Vector3(ox, _ground_y(ox, oy), oy), -sxo * PI * 0.5)
 			else:
 				var ox2: float = x + sxo * (road_w * 0.5 + 62.0)
-				_place("cn_yamen_s", Vector3(ox2, _ground_y(ox2, oy), oy), sxo * PI * 0.5)
+				_place("cn_yamen_s", Vector3(ox2, _ground_y(ox2, oy), oy), -sxo * PI * 0.5)
 		oy += 80.0
 
 	# 水井：主街与东西大街交叉口附近（不占房子）
