@@ -3718,7 +3718,7 @@ func _setup_world() -> void:
 	var sky := Sky.new()
 	var psm := ProceduralSkyMaterial.new()
 	psm.sky_top_color = Color(0.16, 0.34, 0.66)
-	psm.sky_horizon_color = Color(0.52, 0.66, 0.84)
+	psm.sky_horizon_color = Color(0.45, 0.58, 0.78)
 	psm.sky_curve = 0.12
 	psm.sun_angle_max = 12.0
 	psm.sun_curve = 0.08
@@ -3735,10 +3735,10 @@ func _setup_world() -> void:
 	env.ambient_light_energy = 0.32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = not _flags.has("--no-fog")
-	env.fog_light_color = Color(0.58, 0.68, 0.82)
-	env.fog_density = 0.0000018
+	env.fog_light_color = Color(0.50, 0.60, 0.76)
+	env.fog_density = 0.0000011
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.58
+	env.tonemap_exposure = 0.46
 	if _flags.has("--no-fog"):
 		print("[诊断] 雾已关闭")
 	we.environment = env
