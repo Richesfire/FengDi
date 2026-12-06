@@ -292,13 +292,13 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		rects.append(er)
 	# 地块小径：按地块边界（_lane_z），1.6 m 宽
 	for lz in _lane_z:
-		_road_strip(st, [], cx + road_w * 0.5 + 2.0, float(lz), cx + road_w * 0.5 + 150.0, float(lz), 1.6, false)
+		_road_strip(st, [], cx + road_w * 0.5 + 2.0, float(lz), cx + road_w * 0.5 + 280.0, float(lz), 1.6, false)
 		_road_strip(st, [], cx - road_w * 0.5 - 150.0, float(lz), cx - road_w * 0.5 - 2.0, float(lz), 1.6, false)
 	# 正门（宫门）前的两条小径
 	var gz2: float = pal_z + pal_d * 0.5 + 20.0
-	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 150.0, gz2, 3.0, false)
+	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 280.0, gz2, 3.0, false)
 	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2, cx - road_w * 0.5 - 2.0, gz2, 3.0, false)
-	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 150.0, gz2 + 8.0, 3.0, false)
+	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 280.0, gz2 + 8.0, 3.0, false)
 	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
 
 	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
@@ -974,7 +974,7 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 				var px3: float = x + side * (rh + 70.0)
 				_place("cn_house_b", Vector3(px3, _ground_y(px3, pz3), pz3), -side * PI * 0.5)
 			# 第四/远排：民居 a（9.8 宽）
-			for row_i in 2:
+			for row_i in 6:
 				var rx: float = rh + 100.0 + 30.0 * float(row_i)
 				for k4 in 2:
 					var pz4: float = zi - 8.0 + 16.0 * float(k4)
