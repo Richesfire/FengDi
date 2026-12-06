@@ -247,7 +247,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		var dir: Vector3 = sd["dir"]
 		var has_gate := (si == 1) or (gates >= 2 and si == 0) or capital_city
 		if wall_mesh != null:
-			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h - 4.0)
+			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h)
 			si += 1
 			continue
 		var cx := x + dir.x * half
