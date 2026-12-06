@@ -942,19 +942,21 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 					var pz1: float = zi - 15.0 + 5.0 + 10.0 * float(k)
 					var px1: float = x + side * (rh + 12.0)
 					_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
-				# 第二排：每 4 个月 1 座酒肆 / 1 座客栈，其余铺面
+				# 第二排：连续铺满 30 m，每 6 间插 1 座酒肆 / 1 座客栈
 				var px2: float = x + side * (rh + 40.0)
-				var pz2: float = zi
-				if idx % 4 == 1:
-					_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
-					var fx: float = x + side * (rh + 29.0)
-					_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
-				elif idx % 4 == 3:
-					_place("cn_inn", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
-					var stx: float = x + side * (rh + 53.0)
-					_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), stx * 0.0 + pz2), -side * PI * 0.5)
-				else:
-					_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+				for k2: int in 3:
+					var pz2: float = zi - 15.0 + 5.0 + 10.0 * float(k2)
+					var slot: int = idx * 3 + k2
+					if slot % 6 == 1:
+						_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+						var fx: float = x + side * (rh + 29.0)
+						_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
+					elif slot % 6 == 4:
+						_place("cn_inn", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+						var stx: float = x + side * (rh + 53.0)
+						_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), pz2), -side * PI * 0.5)
+					else:
+						_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
 				# 第四排：民居（10 m 一宅）
 				for k4: int in 3:
 					var pz4: float = zi - 12.0 + 12.0 * float(k4)
