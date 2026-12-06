@@ -765,7 +765,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
 		var g0: float = _ground_y(cx, mz)
-		_place("cn_market_tower", Vector3(cx, g0, mz + 150.0), 0.0)
 		audit_fixed.append(["market", cx, mz, 150.0, 150.0])
 		for i in 3:
 			for j in 3:
