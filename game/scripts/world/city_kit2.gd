@@ -97,12 +97,12 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 		keep.append([x + half * 0.38, z - half * 0.34, 22.0, 20.0])
 
 	# ---------------- 填院落 ----------------
-	var span: float = half * 0.88
+	var span: float = half - 30.0
 	var pitch_x := 34.0
 	var pitch_z := 28.0
 	var per_x := int(span * 2.0 / pitch_x)
 	var per_z := int(span * 2.0 / pitch_z)
-	var max_court: int = 1400 if is_du else 620
+	var max_court: int = 6000 if is_du else 2600
 
 	var cand: Array = []
 	for iz in per_z:
@@ -310,7 +310,7 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		var wcx: float = float(wd[0])
 		var wcz: float = float(wd[1])
 		var wsz: float = float(wd[2])
-		var inn: float = wsz * 0.5 - 20.0
+		var inn: float = wsz * 0.5 - 8.0
 		var ax: float = -inn
 		while ax <= inn:
 			_road_strip(st, [], wcx + ax, wcz - inn, wcx + ax, wcz + inn, 2.2, true)
@@ -392,6 +392,11 @@ func _quad_col(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, 
 func audit_layout(half: float) -> Dictionary:
 	var out := {"yards": audit_yards.size(), "overlap": 0, "ward_cross": 0,
 			"road_hit": 0, "outside": 0, "ward_fixed": 0, "samples": []}
+	for w2 in audit_wards:
+		for f2 in audit_fixed:
+			if absf(w2[0] - float(f2[1])) < float(w2[2]) + float(f2[3]) \
+					and absf(w2[1] - float(f2[2])) < float(w2[2]) + float(f2[4]):
+				out["ward_fixed"] += 1
 	var cell := 24.0
 	var grid := {}
 	for i in audit_yards.size():
@@ -441,11 +446,6 @@ func audit_layout(half: float) -> Dictionary:
 				if out["samples"].size() < 6:
 					out["samples"].append("压路 院子(%.0f,%.0f 半宽%.0f/%.0f) 路(%.0f,%.0f 半宽%.1f/%.1f)" % [cx, cz, ehw, ehd, road[0], road[1], road[2], road[3]])
 				break
-		# 坊与集市/宫城是否相交
-		for w2 in audit_wards:
-			for f2 in audit_fixed:
-				if absf(w2[0] - float(f2[1])) < float(w2[2]) + float(f2[3]) 						and absf(w2[1] - float(f2[2])) < float(w2[2]) + float(f2[4]):
-					out["ward_fixed"] += 1
 		if not grid.has(Vector2i(gx, gz)):
 			grid[Vector2i(gx, gz)] = []
 		(grid[Vector2i(gx, gz)] as Array).append(i)
@@ -657,23 +657,23 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 
 	# —— 闾里：300 m 网格，坊墙 + 坊门 + 内部院落 ——
 	var pitch: float = 300.0
-	var span: float = half * 0.88
-	var n: int = int(span * 2.0 / pitch)
+	var span: float = half - 30.0
+	var kmax: int = int((span - 150.0) / pitch)
 	var built := 0
-	for iz in n:
-		for ix in n:
-			# 坊心对齐 150 + 300k：坊边 30/270，路在 0/300 的缝里
-			var wx: float = x + 150.0 + pitch * (float(ix) - float(n) * 0.5)
-			var wz: float = z + 150.0 + pitch * (float(iz) - float(n) * 0.5)
-			if absf(wx - x) < pal_w * 0.5 + 40.0 and absf(wz - pal_z) < pal_d * 0.5 + 40.0:
+	for iz in range(-kmax, kmax + 1):
+		for ix in range(-kmax, kmax + 1):
+			# 坊心 = 150 + 300k：坊边 10..290，路在 0/300 的缝里（不论格数是奇是偶）
+			var wx: float = x + 150.0 + pitch * float(ix)
+			var wz: float = z + 150.0 + pitch * float(iz)
+			if absf(wx - x) < pal_w * 0.5 + 148.0 and absf(wz - pal_z) < pal_d * 0.5 + 148.0:
 				continue
 			if absf(wx - x) < road_w * 0.5 + 180.0:
 				continue
-			if absf(absf(wx - x) - mx) < 310.0 and absf(wz - mz) < 310.0:
+			if absf(absf(wx - x) - mx) < 295.0 and absf(wz - mz) < 295.0:
 				continue
-			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.80) < 30.0:
+			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.80) < 12.0:
 				continue
-			_ward(wx, wz, 240.0, rng)
+			_ward(wx, wz, 280.0, rng)
 			built += 1
 	print("[城池] 闾里 %d 个" % built)
 	var terr := get_parent()
@@ -708,14 +708,14 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 	var shz: float = cz - size * 0.5 + 14.0
 	_place("cn_shrine", Vector3(shx, _ground_y(shx, shz), shz), 0.0)
 	# 内部院落
-	var hw: float = size * 0.5 - 14.0 - 6.0
+	var hw: float = size * 0.5 - 8.0
 	var step_x := 34.0
 	var step_z := 28.0
 	var nx: int = int(hw * 2.0 / step_x)
 	var nz: int = int(hw * 2.0 / step_z)
 	for ix in nx:
 		for iz in nz:
-			if rng.randf() < 0.06:
+			if rng.randf() < 0.0:
 				continue
 			var bx: float = cx - hw + step_x * (float(ix) + 0.5)
 			var bz: float = cz - hw + step_z * (float(iz) + 0.5)
