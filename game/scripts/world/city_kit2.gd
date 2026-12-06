@@ -666,6 +666,51 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
 		_market_tint(cx, mz, 150.0)
 
+	# —— 军营（东南）与 太庙/祠堂（西南）：静态片区的最后两块 ——
+	var bar_x: float = x + half * 0.55
+	var bar_z: float = z - half * 0.28
+	_barracks_compound(bar_x, bar_z, 0.0, rng)
+	var tpl_x2: float = x - half * 0.55
+	var tpl_z2: float = z - half * 0.28
+	_temple_compound(tpl_x2, tpl_z2, _ground_y(tpl_x2, tpl_z2), 0.25)
+	audit_fixed.append(["barracks", bar_x, bar_z, 80.0, 60.0])
+	audit_fixed.append(["temple", tpl_x2, tpl_z2, 55.0, 45.0])
+
+	# 粮仓：东西市各 2 座小仓
+	for sxg: float in [-1.0, 1.0]:
+		for szg: float in [-1.0, 1.0]:
+			var gx2: float = x + sxg * (mx + 60.0)
+			var gz2: float = mz + szg * 90.0
+			_place("cn_granary", Vector3(gx2, _ground_y(gx2, gz2), gz2), 0.0)
+
+	# 官署大殿：御道前庭两侧（与官署交替）
+	var oy: float = gate_z + 110.0
+	while oy < south_z - 100.0:
+		for sxo: float in [-1.0, 1.0]:
+			if int(oy) % 160 < 80:
+				var ox: float = x + sxo * (road_w * 0.5 + 78.0)
+				_place("cn_office_hall", Vector3(ox, _ground_y(ox, oy), oy), sxo * PI * 0.5)
+			else:
+				var ox2: float = x + sxo * (road_w * 0.5 + 62.0)
+				_place("cn_yamen_s", Vector3(ox2, _ground_y(ox2, oy), oy), sxo * PI * 0.5)
+		oy += 80.0
+
+	# 水井：主街与东西大街交叉口附近（不占房子）
+	for k in 10:
+		var wz2: float = z - half * 0.7 + half * 1.4 * float(k) / 9.0
+		for sxw2: float in [-1.0, 1.0]:
+			var wxp: float = x + sxw2 * (road_w * 0.5 + 5.0)
+			_place("cn_well", Vector3(wxp, _ground_y(wxp, wz2), wz2), 0.0)
+			_place("cn_well_pavilion", Vector3(wxp, _ground_y(wxp, wz2), wz2), 0.0)
+
+	# 街灯：御道两侧每 40 m
+	var lz2: float = gate_z + 20.0
+	while lz2 < south_z - 20.0:
+		for sxl: float in [-1.0, 1.0]:
+			var lxp: float = x + sxl * (road_w * 0.5 + 3.0)
+			_place("cn_lantern", Vector3(lxp, _ground_y(lxp, lz2), lz2), 0.0)
+		lz2 += 40.0
+
 	# —— 闾里：300 m 网格，坊墙 + 坊门 + 内部院落 ——
 	var pitch: float = 300.0
 	var span: float = half - 30.0
@@ -683,6 +728,10 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			if absf(absf(wx - x) - mx) < 295.0 and absf(wz - mz) < 295.0:
 				continue
 			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.80) < 12.0:
+				continue
+			if absf(wx - bar_x) < 220.0 and absf(wz - bar_z) < 200.0:
+				continue
+			if absf(wx - tpl_x2) < 195.0 and absf(wz - tpl_z2) < 185.0:
 				continue
 			_ward(wx, wz, 280.0, rng)
 			built += 1
@@ -837,6 +886,28 @@ func _barracks(cx: float, cz: float, h: float, _rng: RandomNumberGenerator) -> v
 		_collider(Vector3(cx - 24.0, h + 1.8, cz - 20.0 + 14.0 * float(k)), Vector3(8.0, 3.6, 24.0))
 	for k in 4:
 		_place("cn_lantern", Vector3(cx + 30.0 + 6.0 * float(k), h, cz + 20.0), 0.0)
+
+
+## 军营：140×100 栅栏围合 + 4 排营房 + 校场空地
+func _barracks_compound(cx: float, cz: float, _g0: float, _rng: RandomNumberGenerator) -> void:
+	var hw := 70.0
+	var hd := 50.0
+	for sx: float in [-1.0, 1.0]:
+		for k in 16:
+			_place("cn_fence", Vector3(cx + sx * hw, _ground_y(cx + sx * hw, cz - hd + 6.0 + 6.0 * float(k)),
+					cz - hd + 6.0 + 6.0 * float(k)), PI * 0.5)
+	for k in 23:
+		_place("cn_fence", Vector3(cx - hw + 6.0 + 6.0 * float(k), _ground_y(cx - hw + 6.0 + 6.0 * float(k), cz - hd),
+				cz - hd), 0.0)
+		_place("cn_fence", Vector3(cx - hw + 6.0 + 6.0 * float(k), _ground_y(cx - hw + 6.0 + 6.0 * float(k), cz + hd),
+				cz + hd), 0.0)
+	for k in 4:
+		var bz: float = cz - 30.0 + 20.0 * float(k)
+		_place("cn_barracks", Vector3(cx - 30.0, _ground_y(cx - 30.0, bz), bz), PI * 0.5)
+	# 校场：两排兵器架用灯柱代替
+	for k in 4:
+		_place("cn_lantern", Vector3(cx + 34.0, _ground_y(cx + 34.0, cz - 18.0 + 12.0 * float(k)),
+				cz - 18.0 + 12.0 * float(k)), 0.0)
 
 
 func _temple_compound(cx: float, cz: float, h: float, yaw: float) -> void:
