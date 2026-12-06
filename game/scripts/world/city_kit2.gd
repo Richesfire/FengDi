@@ -605,6 +605,17 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var px: float = x + sx3 * (road_w * 0.5 + 7.0)
 			_place("cn_shop", Vector3(px, _ground_y(px, kz), kz), -sx3 * PI * 0.5)
 		kz += 16.0
+	# 前庭两侧：官署与廊庑（填掉御道两侧的大空场）
+	var fy: float = gate_z + 30.0
+	while fy < south_z - 60.0:
+		for sxf: float in [-1.0, 1.0]:
+			var fxp: float = x + sxf * (road_w * 0.5 + 34.0)
+			if int(fy) % 80 < 40:
+				_place("cn_yamen", Vector3(fxp, _ground_y(fxp, fy), fy), sxf * PI * 0.5)
+			else:
+				_place("cn_corridor", Vector3(fxp, _ground_y(fxp, fy), fy), sxf * PI * 0.5)
+		fy += 40.0
+
 	# 武库/仓
 	for sx: float in [-1.0, 1.0]:
 		var ax2: float = x + sx * half * 0.30
