@@ -17,6 +17,8 @@ func _init() -> void:
 			% [out["yards"], out["overlap"], out["ward_cross"], out["road_hit"], out["outside"], out["ward_fixed"]])
 	print("[分布] 坊范围 min=%s max=%s 四象限(东南/西南/西北/东北)=%s 越墙=%d"
 			% [out["ward_box"][0], out["ward_box"][1], out["quad"], out["ward_over_wall"]])
+	var cov: Dictionary = kit.audit_coverage(half)
+	print("[空地] 50m 空格 %d 个 ≈ %.0f m²；样本 %s" % [cov["empty_cells"], cov["area_m2"], cov["samples"]])
 	var bad: Array = kit.audit_buildings(half)
 	print("[压路建筑] %d 个" % bad.size())
 	for b in bad:

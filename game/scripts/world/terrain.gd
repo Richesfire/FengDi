@@ -30,6 +30,9 @@ var _mat_cache: ShaderMaterial
 var _palace_tex: ImageTexture
 var _market_tex: ImageTexture
 var _road_tex: ImageTexture
+var _mask_tex: ImageTexture
+var _mask_rect := Vector4(0, 0, 0, 0)
+var _pal_rect := Vector4(0, 0, 0, 0)
 var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
@@ -828,7 +831,7 @@ func _make_road_tex() -> ImageTexture:
 	noise.frequency = 0.05
 	for y in n:
 		for x in n:
-			var v: float = 0.46 + 0.10 * noise.get_noise_2d(float(x), float(y))
+			var v: float = 0.36 + 0.09 * noise.get_noise_2d(float(x), float(y))
 			# 两条车辙（沿 y）
 			var r1: float = absf(float(x % 256) - 88.0)
 			var r2: float = absf(float(x % 256) - 168.0)
@@ -874,6 +877,7 @@ func _abs_path(rel: String) -> String:
 func _mat() -> ShaderMaterial:
 	if _mat_cache != null:
 		_update_road_uniforms(_mat_cache)
+		_apply_mask_uniforms(_mat_cache)
 		return _mat_cache
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
@@ -911,6 +915,7 @@ func _mat() -> ShaderMaterial:
 	# （以前固定 2800 m，阿尔卑斯 2737 m 差一点没雪、西伯利亚/加拿大更不可能有雪）
 	m.set_shader_parameter("snow_line", clampf(4800.0 - 45.0 * absf(center_lat), 600.0, 5200.0))
 	_update_road_uniforms(m)
+	_apply_mask_uniforms(m)
 	_mat_cache = m
 	return m
 
@@ -918,18 +923,25 @@ func _mat() -> ShaderMaterial:
 ## 由 city_kit2 调用：把「建筑占比区」和「集市广场」传给着色器，路/巷道绕开它们
 ## 由 city_kit2 调用：把烘焙好的路网遮罩交给着色器
 func set_palace_rect(rect: Vector4) -> void:
-	if _mat_cache == null:
-		return
-	_mat_cache.set_shader_parameter("palace_rect", rect)
+	_pal_rect = rect
+	if _mat_cache != null:
+		_apply_mask_uniforms(_mat_cache)
 
 
 func set_road_mask(img: Image, rect: Vector4) -> void:
-	if _mat_cache == null:
-		return
-	var tex := ImageTexture.create_from_image(img)
-	_mat_cache.set_shader_parameter("road_mask", tex)
-	_mat_cache.set_shader_parameter("road_mask_rect", rect)
-	print("[地形] 道路遮罩 %dx%d" % [img.get_width(), img.get_height()])
+	_mask_tex = ImageTexture.create_from_image(img)
+	_mask_rect = rect
+	if _mat_cache != null:
+		_apply_mask_uniforms(_mat_cache)
+	print("[地形] 道路遮罩 %dx%d rect=%s" % [img.get_width(), img.get_height(), str(rect)])
+
+
+func _apply_mask_uniforms(m: ShaderMaterial) -> void:
+	if _mask_tex != null and _mask_rect.z > 1.0:
+		m.set_shader_parameter("road_mask", _mask_tex)
+		m.set_shader_parameter("road_mask_rect", _mask_rect)
+	if _pal_rect.z > 1.0:
+		m.set_shader_parameter("palace_rect", _pal_rect)
 
 
 func set_road_blocks(blocks: Array, markets: Array) -> void:

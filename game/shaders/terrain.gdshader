@@ -29,9 +29,9 @@ uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
 uniform sampler2D road_mask : filter_linear;
 uniform vec4 road_mask_rect = vec4(0.0);   // xz=中心, zw=半宽/半深
 uniform vec4 palace_rect = vec4(0.0);
-uniform sampler2D palace_tex : filter_linear_mipmap, repeat_enable;
-uniform sampler2D market_tex : filter_linear_mipmap, repeat_enable;
-uniform sampler2D road_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D palace_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D market_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D road_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float road_strength = 0.9;
 uniform int block_count = 0;
 uniform vec4 road_block[6];      // xz=中心, z=半宽, w=半深（建筑区，路要绕开）
