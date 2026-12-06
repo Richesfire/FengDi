@@ -23,6 +23,12 @@ func _init() -> void:
 	print("[进坊建筑] %d 个" % intr.size())
 	for b in intr:
 		print("   ", b)
+	var mix: Dictionary = kit.audit_zone_mix(half)
+	for g in mix:
+		var r: Dictionary = mix[g]
+		print("[分类] %s  宫城=%d 集市=%d 坊内=%d 城墙带=%d 城外=%d" % [g, r["palace"], r["market"], r["ward"], r["wall"], r["outside"]])
+		for smp in r["samples"]:
+			print("     ", smp)
 	var bad: Array = kit.audit_buildings(half)
 	print("[压路建筑] %d 个" % bad.size())
 	for b in bad:

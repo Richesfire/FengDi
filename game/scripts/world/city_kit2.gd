@@ -544,7 +544,7 @@ func audit_buildings(half: float) -> Array:
 		var arr: Array = inst[nm]
 		var fp: Array = FP[key]
 		for it in arr:
-			var pos: Vector3 = it[0] if it is Array else it
+			var pos: Vector3 = _inst_pos(it)
 			for road in audit_roads:
 				if absf(pos.x - float(road[0])) < fp[0] + float(road[2]) - 0.05 \
 						and absf(pos.z - float(road[1])) < fp[1] + float(road[3]) - 0.05:
@@ -593,13 +593,71 @@ func audit_ward_intrude() -> Array:
 		if not _inst.has(nm):
 			continue
 		for it in (_inst[nm] as Array):
-			var pos: Vector3 = it[0] if it is Array else it
+			var pos: Vector3 = _inst_pos(it)
 			for w in audit_wards:
 				if absf(pos.x - float(w[0])) < float(w[2]) and absf(pos.z - float(w[1])) < float(w[2]):
 					if bad.size() < 20:
 						bad.append("%s (%.0f,%.0f) 在坊(%.0f,%.0f)" % [nm, pos.x, pos.z, w[0], w[1]])
 					break
 	return bad
+
+
+## 分类检查：酒楼/民居/市集 是否落进宫城、集市、坊、城墙带
+func _inst_pos(it: Variant) -> Vector3:
+	if it is Transform3D:
+		return (it as Transform3D).origin
+	if it is Array and (it as Array).size() > 0:
+		var p0: Variant = (it as Array)[0]
+		if p0 is Vector3:
+			return p0 as Vector3
+		if p0 is Transform3D:
+			return (p0 as Transform3D).origin
+	return Vector3.ZERO
+
+
+func audit_zone_mix(half: float) -> Dictionary:
+	var out := {}
+	var groups := {
+		"酒肆": ["cn_wine_house", "cn_wine_flag"],
+		"客栈": ["cn_inn", "cn_stable"],
+		"民居": ["cn_house_a", "cn_house_b", "cn_courtyard_house"],
+		"市集": ["cn_stall", "cn_market", "cn_market_tower", "cn_stage"],
+		"商铺": ["cn_shop"],
+	}
+	for gname in groups:
+		var res := {"palace": 0, "market": 0, "ward": 0, "wall": 0, "outside": 0, "samples": []}
+		for nm in groups[gname]:
+			if not _inst.has(nm):
+				continue
+			for it in (_inst[nm] as Array):
+				var p: Vector3 = _inst_pos(it)
+				var in_pal: bool = absf(p.x) < 300.0 and absf(p.z + 450.0) < 260.0
+				var in_wall: bool = maxf(absf(p.x), absf(p.z)) > half - 30.0
+				var in_mkt: bool = false
+				for mr in _market_rects:
+					if absf(p.x - float(mr[0])) < float(mr[2]) and absf(p.z - float(mr[1])) < float(mr[3]):
+						in_mkt = true
+				var in_ward: bool = false
+				var wcen := Vector2.ZERO
+				for w in audit_wards:
+					if absf(p.x - float(w[0])) < float(w[2]) and absf(p.z - float(w[1])) < float(w[2]):
+						in_ward = true
+						wcen = Vector2(float(w[0]), float(w[1]))
+						break
+				if in_pal:
+					res["palace"] += 1
+				if in_mkt:
+					res["market"] += 1
+				if in_ward:
+					res["ward"] += 1
+				if in_wall:
+					res["wall"] += 1
+				if maxf(absf(p.x), absf(p.z)) > half:
+					res["outside"] += 1
+				if (in_pal or in_wall or in_ward or (in_mkt and gname not in ["市集"])) and res["samples"].size() < 6:
+					res["samples"].append("%s (%.0f,%.0f) ward=%s cen=(%.0f,%.0f)" % [nm, p.x, p.z, in_ward, wcen.x, wcen.y])
+		out[gname] = res
+	return out
 
 
 func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
@@ -819,7 +877,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# —— 御道两侧：规整地块（三排铺面）——
 	var gate_z: float = pal_z + pal_d * 0.5
 	var south_z: float = z + half * 0.88
-	_forecourt_plots(x, z, gate_z, south_z, road_w)
 
 	# 武库/仓
 	for sx: float in [-1.0, 1.0]:
@@ -992,6 +1049,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		terr = terr.get_parent()
 	if terr != null:
 		terr.set_road_blocks([[x, pal_z, pal_w * 0.5, pal_d * 0.5]], _market_rects)
+	_forecourt_plots(x, z, gate_z, south_z, road_w)
 	_capital_roads(x, z, half, span, pal_z, pal_w, pal_d, x + mx, mz, x - mx, mz, road_w,
 			[[bar_x, bar_z, 80.0, 60.0, 0.0], [tpl_x2, tpl_z2, 55.0, 45.0, 0.0],
 			[x, gate_z + 80.0, 120.0, 220.0, 0.0]])
@@ -1014,9 +1072,18 @@ func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
 
 
 ## 建筑落地：中心 + 四角取样取最低，再下埋 2 cm，保证不露底
-func _place_ground(nm: String, wx: float, wz: float, yaw: float, _hx: float, _hz: float) -> void:
-	# 城内已完全填平：直接用中心地面高度，不再采样/下埋
+func _place_ground(nm: String, wx: float, wz: float, yaw: float, hx: float, hz: float) -> void:
+	# 若落点落在坊内，跳过（地块不能进坊）
+	if _in_any_ward(wx, wz, hx, hz):
+		return
 	_place(nm, Vector3(wx, _ground_y(wx, wz), wz), yaw)
+
+
+func _in_any_ward(wx: float, wz: float, hw: float = 0.0, hd: float = 0.0) -> bool:
+	for w in audit_wards:
+		if absf(wx - float(w[0])) < float(w[2]) + hw and absf(wz - float(w[1])) < float(w[2]) + hd:
+			return true
+	return false
 
 
 func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
@@ -1051,7 +1118,7 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 				elif slot % 5 == 3:
 					_place_ground("cn_inn", px2, pz2, -side * PI * 0.5, 4.0, 6.2)
 					var stx: float = x + side * (rh + 55.0)
-					_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), pz2), -side * PI * 0.5)
+					_place_ground("cn_stable", stx, pz2, -side * PI * 0.5, 3.0, 2.0)
 				else:
 					_place_ground("cn_shop", px2, pz2, -side * PI * 0.5, 3.5, 4.0)
 			# 第三排：民居 b（14.8 宽，16 m 间距）
