@@ -277,6 +277,24 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 					wall_mat, true)
 		si += 1
 
+	# —— 城墙顶步道（cn_wall_walk，12 m 段）——
+	var walk_mesh: Mesh = _mod("cn_wall_walk")
+	if walk_mesh != null and capital_city:
+		var wy: float = h + wall_h
+		for sd2 in sides:
+			var d2: Vector3 = sd2["dir"]
+			var wyaw: float = yaw_of(d2)
+			var t2: float = -half + 6.0
+			while t2 < half - 6.0:
+				var p2 := Vector3(x + d2.x * (half - wall_t * 0.5), wy,
+						z + d2.z * (half - wall_t * 0.5))
+				if sd2["axis"] == "x":
+					p2.x = x + t2
+				else:
+					p2.z = z + t2
+				_place_module(walk_mesh, p2, wyaw, 1.0)
+				t2 += 12.0
+
 	# —— 角楼 ——
 	var tower_r := 16.0
 	for sx in [-1.0, 1.0]:
