@@ -1818,6 +1818,17 @@ static func city_relief(lon: float, lat: float) -> float:
 	return val
 
 
+## 是否落在任一已平整的定居点范围内（城内不长野树）
+static func in_settlement(lon: float, lat: float) -> bool:
+	_ensure_grade()
+	for g in _grade:
+		var dl: float = (lon - float(g["lon"])) * float(g["cos"]) * 111320.0
+		var db: float = (lat - float(g["lat"])) * 110540.0
+		if absf(dl) < float(g["half"]) + 12.0 and absf(db) < float(g["half"]) + 12.0:
+			return true
+	return false
+
+
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	var cb := city_blend(lon, lat)
 	var h := _macro(lon, lat, cb)
