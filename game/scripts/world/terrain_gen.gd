@@ -580,7 +580,7 @@ static func settlement_blend(lon: float, lat: float) -> Vector2:
 		var d: float = maxf(absf(dx), absf(dy))
 		if d >= float(g["lim"]):
 			continue
-		var r: float = float(g["half"])
+		var r: float = float(g["half"]) + 6.0
 		var bm: float = float(g.get("blend", GRADE_BLEND_M))
 		var ap: float = float(g.get("apron", 0.0))
 		var w: float = 1.0 - smoothstep(r + ap, r + ap + bm, d)
