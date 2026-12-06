@@ -289,6 +289,22 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	var pal_only: Array = [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]]
 	for er in extra:
 		rects.append(er)
+	# 御道两侧地块小径：每 30 m 一条，从路缘伸到地块深处（2.5 m 宽）
+	var lz: float = pal_z + pal_d * 0.5 + 30.0
+	var lane_i := 0
+	while lz < cz + span - 40.0:
+		if lane_i % 1 == 0:
+			_road_strip(st, [], cx + road_w * 0.5 + 2.0, lz, cx + road_w * 0.5 + 130.0, lz, 2.5, false)
+			_road_strip(st, [], cx - road_w * 0.5 - 86.0, lz, cx - road_w * 0.5 - 2.0, lz, 2.5, false)
+		lz += 30.0
+		lane_i += 1
+	# 正门（宫门）前的两条小径，接进两侧地块
+	var gz2: float = pal_z + pal_d * 0.5 + 14.0
+	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 130.0, gz2, 3.0, false)
+	_road_strip(st, [], cx - road_w * 0.5 - 86.0, gz2, cx - road_w * 0.5 - 2.0, gz2, 3.0, false)
+	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 130.0, gz2 + 8.0, 3.0, false)
+	_road_strip(st, [], cx - road_w * 0.5 - 86.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
+
 	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
 	var prx: float = pal_w * 0.5 + 22.0
 	var prz: float = pal_d * 0.5 + 22.0
@@ -730,83 +746,16 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		# 坡向 +X 是高端：转到 ±90° 后让高端贴城墙，低端朝城内
 		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), -PI * 0.5)
 
-	# —— 御道：宫门到南门，两侧列灯柱/阙 ——
+	# —— 御道两侧：规整地块（三排铺面）——
 	var gate_z: float = pal_z + pal_d * 0.5
 	var south_z: float = z + half * 0.88
-	var kz: float = gate_z + 40.0
-	while kz < south_z - 40.0:
-		var gyy: float = _ground_y(x, kz)
-		for sx3: float in [-1.0, 1.0]:
-			if absf(fposmod(kz - z, 300.0)) < 26.0 or absf(fposmod(kz - z, 300.0)) > 274.0:
-				continue   # 300 m 岔路口不摆建筑
-			var px: float = x + sx3 * (road_w * 0.5 + 7.0)
-			_place("cn_shop", Vector3(px, _ground_y(px, kz), kz), -sx3 * PI * 0.5)
-		kz += 16.0
-	# 前庭两侧：官署与廊庑（填掉御道两侧的大空场）
-	var fy: float = gate_z + 30.0
-	while fy < south_z - 60.0:
-		for sxf: float in [-1.0, 1.0]:
-			if absf(fposmod(fy - z, 300.0)) < 30.0 or absf(fposmod(fy - z, 300.0)) > 270.0:
-				continue
-			var fxp: float = x + sxf * (road_w * 0.5 + 34.0)
-			if int(fy) % 80 < 40:
-				_place("cn_yamen", Vector3(fxp, _ground_y(fxp, fy), fy), sxf * PI * 0.5)
-			else:
-				_place("cn_corridor", Vector3(fxp, _ground_y(fxp, fy), fy), sxf * PI * 0.5)
-		fy += 40.0
-
-	# —— 酒肆 + 酒旗（御道两侧，每 150 m 一座） ——
-	var wz3: float = gate_z + 72.0
-	var wine_i := 0
-	while wz3 < south_z - 60.0:
-		if absf(fposmod(wz3 - z, 300.0)) < 30.0 or absf(fposmod(wz3 - z, 300.0)) > 270.0:
-			wz3 += 150.0
-			continue
-		for sxw3: float in [-1.0, 1.0]:
-			var wx3: float = x + sxw3 * (road_w * 0.5 + 14.0)
-			_place("cn_wine_house", Vector3(wx3, _ground_y(wx3, wz3), wz3), -sxw3 * PI * 0.5)
-			var fx3: float = x + sxw3 * (road_w * 0.5 + 4.5)
-			_place("cn_wine_flag", Vector3(fx3, _ground_y(fx3, wz3), wz3), 0.0)
-			wine_i += 1
-		wz3 += 150.0
-
-	# —— 客栈 + 马厩（御道外一排，每 240 m） ——
-	var iz3: float = gate_z + 120.0
-	while iz3 < south_z - 80.0:
-		if absf(fposmod(iz3 - z, 300.0)) < 40.0 or absf(fposmod(iz3 - z, 300.0)) > 260.0:
-			iz3 += 240.0
-			continue
-		for sxi: float in [-1.0, 1.0]:
-			var ix3: float = x + sxi * (road_w * 0.5 + 52.0)
-			_place("cn_inn", Vector3(ix3, _ground_y(ix3, iz3), iz3), -sxi * PI * 0.5)
-			var sx3b: float = x + sxi * (road_w * 0.5 + 66.0)
-			_place("cn_stable", Vector3(sx3b, _ground_y(sx3b, iz3), iz3), -sxi * PI * 0.5)
-		iz3 += 240.0
+	_forecourt_plots(x, z, gate_z, south_z, road_w)
 
 	# 武库/仓
 	for sx: float in [-1.0, 1.0]:
 		var ax2: float = x + sx * half * 0.30
 		var az2: float = z - half * 0.55
 		_place("cn_armory", Vector3(ax2, _ground_y(ax2, az2), az2), 0.0)
-
-	# 檐廊：御道两侧连续廊庑（6 m 一段）
-	var cy: float = gate_z + 10.0
-	while cy < south_z - 10.0:
-		if absf(fposmod(cy - z, 300.0)) < 26.0 or absf(fposmod(cy - z, 300.0)) > 274.0:
-			cy += 6.0
-			continue
-		for sx4: float in [-1.0, 1.0]:
-			var cxp: float = x + sx4 * (road_w * 0.5 + 9.0)
-			_place("cn_corridor", Vector3(cxp, _ground_y(cxp, cy), cy), sx4 * PI * 0.5)
-		cy += 6.0
-
-	# 阙：沿御道每 120 m 一对（放在店铺外侧）
-	var qz: float = gate_z
-	while qz < south_z:
-		var gq: float = _ground_y(x, qz)
-		_place("cn_paifang", Vector3(x - 34.0, gq, qz), 0.0)
-		_place("cn_paifang", Vector3(x + 34.0, gq, qz), 0.0)
-		qz += 120.0
 
 	# —— 东西市（300×300，围墙 + 市门）——
 	var mx: float = half * 0.50
@@ -936,8 +885,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var wz: float = z + 150.0 + pitch * float(iz)
 			if absf(wx - x) < pal_w * 0.5 + 148.0 and absf(wz - pal_z) < pal_d * 0.5 + 148.0:
 				continue
-			if absf(wx - x) < road_w * 0.5 + 180.0:
-				continue
+			if absf(wx - x) < 160.0:
+				continue   # 御道两侧留给地块（三/四排铺面）
 			if absf(absf(wx - x) - mx) < 295.0 and absf(wz - mz) < 295.0:
 				continue
 			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.78) < 12.0:
@@ -977,6 +926,47 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 ## 坊间大街：沿 300 m 坊格边界铺 20 m 宽的土路，高度跟随城内起伏
 func _market_tint(cx: float, cz: float, half_size: float) -> void:
 	_market_rects.append([cx, cz, half_size, half_size])
+
+
+## 御道两侧：地块 30 m 宽 × 三排（铺面 34 / 酒肆客栈 62 / 民居 92）
+func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
+	var rh: float = road_w * 0.5
+	var zi: float = gate_z + 30.0
+	var idx := 0
+	while zi < south_z - 40.0:
+		var near := absf(fposmod(zi - z, 300.0)) < 28.0 or absf(fposmod(zi - z, 300.0)) > 272.0
+		for side: float in [-1.0, 1.0]:
+			if not near:
+				# 第一排：两间铺面（各 8 m，退 1 m）
+				for k: int in 2:
+					var pz1: float = zi - 15.0 + 7.0 + 15.0 * float(k)
+					var px1: float = x + side * (rh + 12.0)
+					_place("cn_shop", Vector3(px1, _ground_y(px1, pz1), pz1), -side * PI * 0.5)
+				# 第二排：每 4 个月 1 座酒肆 / 1 座客栈，其余铺面
+				var px2: float = x + side * (rh + 40.0)
+				var pz2: float = zi
+				if idx % 4 == 1:
+					_place("cn_wine_house", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					var fx: float = x + side * (rh + 29.0)
+					_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
+				elif idx % 4 == 3:
+					_place("cn_inn", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+					var stx: float = x + side * (rh + 53.0)
+					_place("cn_stable", Vector3(stx, _ground_y(stx, pz2), stx * 0.0 + pz2), -side * PI * 0.5)
+				else:
+					_place("cn_shop", Vector3(px2, _ground_y(px2, pz2), pz2), -side * PI * 0.5)
+				# 第四排：民居（10 m 一宅）
+				for k4: int in 3:
+					var pz4: float = zi - 12.0 + 12.0 * float(k4)
+					var px4: float = x + side * (rh + 100.0)
+					_place("cn_house_a", Vector3(px4, _ground_y(px4, pz4), pz4), -side * PI * 0.5)
+				# 第三排：民居（10 m 一宅）
+				for k2: int in 3:
+					var pz3: float = zi - 12.0 + 12.0 * float(k2)
+					var px3: float = x + side * (rh + 70.0)
+					_place("cn_house_b", Vector3(px3, _ground_y(px3, pz3), pz3), -side * PI * 0.5)
+		zi += 30.0
+		idx += 1
 
 
 func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> void:
