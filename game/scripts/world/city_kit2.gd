@@ -286,6 +286,7 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pal_only: Array = [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]]
 	for er in extra:
 		rects.append(er)
 	# 宫城前庭：宫墙以南到南墙之间不铺网格路，只留御道
@@ -298,14 +299,14 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	while kx <= int(span / 300.0) + 1:
 		var px: float = cx + 300.0 * float(kx)
 		if absf(px - cx) < 1.0:
-			_road_strip(st, [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]], px, cz - span, px, cz + span, road_w * 0.5, true)
+			_road_strip(st, pal_only, px, cz - span, px, cz + span, road_w * 0.5, true)
 		else:
-			_road_strip(st, rects, px, cz - span, px, cz + span, 10.0, true)
+			_road_strip(st, pal_only, px, cz - span, px, cz + span, 10.0, true)
 		kx += 1
 	var kz: int = -int(span / 300.0) - 1
 	while kz <= int(span / 300.0) + 1:
 		var pz: float = cz + 300.0 * float(kz)
-		_road_strip(st, rects, cx - span, pz, cx + span, pz, 10.0, false)
+		_road_strip(st, pal_only, cx - span, pz, cx + span, pz, 10.0, false)
 		kz += 1
 	# 坊内巷：沿院落缝隙（34 / 28 网格）
 	for wd in _wards:
@@ -349,14 +350,6 @@ func _bake_road_mask(cx: float, cz: float, half: float) -> void:
 		for py in range(z0, z1 + 1):
 			for px in range(x0, x1 + 1):
 				img.set_pixel(px, py, Color(1, 0, 0))
-	# 集市/宫殿：强制无路（把这两块在遮罩里刷黑）
-	for mr in _market_rects:
-		for py2 in range(int((float(mr[1]) - float(mr[3]) - (cz - half)) * px_per_m),
-				int((float(mr[1]) + float(mr[3]) - (cz - half)) * px_per_m) + 1):
-			for px2 in range(int((float(mr[0]) - float(mr[2]) - (cx - half)) * px_per_m),
-					int((float(mr[0]) + float(mr[2]) - (cx - half)) * px_per_m) + 1):
-				if px2 >= 0 and px2 < n and py2 >= 0 and py2 < n:
-					img.set_pixel(px2, py2, Color(0, 0, 0))
 	var lit := 0
 	for yy in n:
 		for xx in n:
@@ -767,7 +760,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		qz += 120.0
 
 	# —— 东西市（300×300，围墙 + 市门）——
-	var mx: float = half * 0.55
+	var mx: float = half * 0.50
 	var mz: float = z + half * 0.10
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
@@ -825,10 +818,10 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			pzt += 16.0
 
 	# —— 军营（东南）与 太庙/祠堂（西南）：静态片区的最后两块 ——
-	var bar_x: float = x + half * 0.55
+	var bar_x: float = x + half * 0.50
 	var bar_z: float = z - half * 0.28
 	_barracks_compound(bar_x, bar_z, 0.0, rng)
-	var tpl_x2: float = x - half * 0.55
+	var tpl_x2: float = x - half * 0.50
 	var tpl_z2: float = z - half * 0.28
 	_temple_compound(tpl_x2, tpl_z2, _ground_y(tpl_x2, tpl_z2), 0.25)
 	audit_fixed.append(["barracks", bar_x, bar_z, 80.0, 60.0])
