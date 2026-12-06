@@ -1068,14 +1068,10 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 				_place_ground("cn_house_b", px3, pz3, -side * PI * 0.5, 4.0, 7.4)
 			# 第四/远排：民居 a（9.8 宽）
 			# 后排混排：民居 / 作坊 / 仓廪，别整片都是民居
-			var kinds: Array = ["cn_house_a", "cn_house_b", "cn_house_a", "cn_house_b",
-					"cn_house_a", "cn_house_b"]
+			var kinds: Array = ["cn_house_a", "cn_house_b", "cn_house_a", "cn_house_a",
+					"cn_house_b", "cn_house_a"]
 			for row_i in 6:
 				var rx: float = rh + 100.0 + 30.0 * float(row_i)
-				if row_i % 2 == 1:
-					if not _hit_cross(zi, 7.0, z):
-						_place_ground("cn_courtyard_house", x + side * rx, zi, -side * PI * 0.5, 9.6, 7.6)
-					continue
 				var nm4: String = String(kinds[row_i % kinds.size()])
 				for k4 in 2:
 					var pz4: float = zi - 8.0 + 16.0 * float(k4)
