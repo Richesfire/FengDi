@@ -202,6 +202,11 @@ var _flags := {}                    # 上面参数的集合，避免逐帧 OS.ge
 
 
 func _ready() -> void:
+	if not InputMap.has_action("sprint"):
+		InputMap.add_action("sprint", 0.2)
+		var sk := InputEventKey.new()
+		sk.keycode = KEY_SHIFT
+		InputMap.action_add_event("sprint", sk)
 	process_priority = 100   # 灵魂相机要在玩家镜头跟随之后写
 	_parse_args()
 	if _flags.has("--speedcheck"):
@@ -3733,7 +3738,7 @@ func _setup_world() -> void:
 	env.fog_light_color = Color(0.58, 0.68, 0.82)
 	env.fog_density = 0.0000018
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.78
+	env.tonemap_exposure = 0.58
 	if _flags.has("--no-fog"):
 		print("[诊断] 雾已关闭")
 	we.environment = env
