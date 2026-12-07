@@ -1283,6 +1283,183 @@ func _debug_travel_torture() -> void:
 	get_tree().quit()
 
 
+# =====================================================================
+#  T6 取证：骑马高速转弯抖动（用户："旅行一次好、再旅行一次又抖"）
+#  只测量、不改行为。三个数各自指一种病：
+#    ① 玩家变换变了多少次 / 物理帧数  → >1 表示有东西在渲染帧动玩家
+#    ② 渲染帧里"没动"的比例           → 越高说明画面按物理节拍跳（时间基准不一致）
+#    ③ 相机-玩家距的摆动 + 节点数     → 涨了就是每次旅行多叠了一层
+#  日志同时写 user://t6.log（print 在管道里是块缓冲，会看不到进度）
+# =====================================================================
+const T6_POINTS := [Vector2(112.9, 28.2), Vector2(117.2, 39.1), Vector2(104.1, 30.6)]
+
+func _t6_log(s: String) -> void:
+	print(s)
+	var f := FileAccess.open("user://t6.log", FileAccess.READ_WRITE)
+	if f != null:
+		f.seek_end()
+		f.store_line(s)
+		f.close()
+
+func _t6_sample(tag: String) -> void:
+	if player == null or _cam == null:
+		_t6_log("[T6] %s｜没有玩家/相机，跳过" % tag)
+		return
+	var t0 := Time.get_ticks_msec()
+	var frames := 0
+	var p_chg := 0
+	var c_chg := 0
+	var p_max_step := 0.0
+	var gap_min := 1e9
+	var gap_max := -1e9
+	var gap_jump := 0.0
+	var last_gap := -1.0
+	# 「人物相对马」的鞍座偏移：骑马时理论上恒定，它一摆就是用户说的"人物抖"
+	var rel_min := Vector3(1e9, 1e9, 1e9)
+	var rel_max := Vector3(-1e9, -1e9, -1e9)
+	# 「相机相对马」：相机抖动时这里也会摆
+	var crel_min := Vector3(1e9, 1e9, 1e9)
+	var crel_max := Vector3(-1e9, -1e9, -1e9)
+	var phys0 := Engine.get_physics_frames()
+	var frac_min := 2.0
+	var frac_max := -1.0
+	var mount: Node3D = player.get("mount_horse")
+	# 抖动的触发条件：先加速到疾驰（>16 m/s），再按住转向
+	Input.action_press("move_forward", 1.0)
+	var waited := 0
+	while mount != null and absf(float(mount.get("speed"))) < 16.0 and waited < 8000:
+		await get_tree().process_frame
+		waited = Time.get_ticks_msec() - t0
+	Input.action_press("move_right", 1.0)
+	var t1 := Time.get_ticks_msec()
+	var prev_p: Vector3 = player.global_position
+	var prev_c: Vector3 = _cam.global_position
+	while Time.get_ticks_msec() - t1 < 2000:
+		await get_tree().process_frame
+		frames += 1
+		var p: Vector3 = player.global_position
+		var c: Vector3 = _cam.global_position
+		var moved: float = p.distance_to(prev_p)
+		if moved > 0.000001:
+			p_chg += 1
+			p_max_step = maxf(p_max_step, moved)
+		if c.distance_to(prev_c) > 0.000001:
+			c_chg += 1
+		prev_p = p
+		prev_c = c
+		var gap: float = p.distance_to(c)
+		var fr := Engine.get_physics_interpolation_fraction()
+		frac_min = minf(frac_min, fr)
+		frac_max = maxf(frac_max, fr)
+		gap_min = minf(gap_min, gap)
+		gap_max = maxf(gap_max, gap)
+		if last_gap >= 0.0:
+			gap_jump = maxf(gap_jump, absf(gap - last_gap))
+		last_gap = gap
+		if mount != null and is_instance_valid(mount):
+			var inv: Transform3D = mount.global_transform.affine_inverse()
+			var rel: Vector3 = inv * p
+			rel_min = Vector3(minf(rel_min.x, rel.x), minf(rel_min.y, rel.y), minf(rel_min.z, rel.z))
+			rel_max = Vector3(maxf(rel_max.x, rel.x), maxf(rel_max.y, rel.y), maxf(rel_max.z, rel.z))
+			var crel: Vector3 = inv * c
+			crel_min = Vector3(minf(crel_min.x, crel.x), minf(crel_min.y, crel.y), minf(crel_min.z, crel.z))
+			crel_max = Vector3(maxf(crel_max.x, crel.x), maxf(crel_max.y, crel.y), maxf(crel_max.z, crel.z))
+	Input.action_release("move_forward")
+	Input.action_release("move_right")
+	var ms := Time.get_ticks_msec() - t1
+	var phys := Engine.get_physics_frames() - phys0
+	var horses := get_tree().get_nodes_in_group("horse").size()
+	var cams := 0
+	var pivots := 0
+	var pscripts := 0
+	for n in get_tree().root.find_children("*", "Camera3D", true, false):
+		cams += 1
+	for n in get_tree().root.find_children("CameraPivot", "Node3D", true, false):
+		pivots += 1
+	for n in get_tree().root.find_children("*", "Node3D", true, false):
+		var s = n.get_script()
+		if s != null and String(s.resource_path).ends_with("action/scripts/player.gd"):
+			pscripts += 1
+	_t6_log("[T6] %s｜%.0f ms：渲染帧 %d（%.0f fps）/ 物理帧 %d｜玩家每物理帧变了 %.2f 次（单步最大 %.2f m）｜静止帧占 %.0f%%"
+			% [tag, float(ms), frames, 1000.0 * float(frames) / maxf(float(ms), 1.0), phys,
+			float(p_chg) / maxf(float(phys), 1.0), p_max_step,
+			100.0 * float(frames - p_chg) / maxf(float(frames), 1.0)])
+	_t6_log("[T6] %s｜相机变了 %d 次｜相机-玩家距 %.2f~%.2f（摆动 %.2f，单帧最大跳 %.3f）"
+			% [tag, c_chg, gap_min, gap_max, gap_max - gap_min, gap_jump])
+	_t6_log("[T6] %s｜人物相对马(鞍座偏移) 摆幅 x%.3f y%.3f z%.3f｜相机相对马 摆幅 x%.3f y%.3f z%.3f"
+			% [tag, rel_max.x - rel_min.x, rel_max.y - rel_min.y, rel_max.z - rel_min.z,
+			crel_max.x - crel_min.x, crel_max.y - crel_min.y, crel_max.z - crel_min.z])
+	_t6_log("[T6] %s｜物理插值进度 fraction %.2f~%.2f" % [tag, frac_min, frac_max])
+	_t6_log("[T6] %s｜对象数：Object %d / Node %d / Resource %d / 本帧渲染物件 %d / 3D 活跃物理体 %d / 内存 %.0f MB"
+			% [tag, int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+			int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+			int(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)),
+			float(Performance.get_monitor(Performance.MEMORY_STATIC)) / 1048576.0])
+	_t6_log("[T6] %s｜节点：主场景子 %d / 玩家子 %d / Pivot 子 %d / Camera3D %d / Pivot %d / horse 组 %d / player.gd 实例 %d｜physics_priority=%d cam.top_level=%s riding=%s 马速=%.1f"
+			% [tag, get_child_count(), player.get_child_count(), cam_pivot.get_child_count() if cam_pivot else -1,
+			cams, pivots, horses, pscripts, player.process_physics_priority, str(_cam.top_level),
+			str(player.get("riding")),
+			absf(float(player.get("mount_horse").get("speed"))) if player.get("mount_horse") else 0.0])
+
+## 只数 6 个数（T6 诊断口径）：节点总数 / 对象总数 / Camera3D / CameraPivot / 玩家子节点 / 玩家 incoming 连接
+func _t6_counts(tag: String) -> void:
+	var cams := 0
+	for n in get_tree().root.find_children("*", "Camera3D", true, false):
+		cams += 1
+	var pivots := 0
+	for n in get_tree().root.find_children("CameraPivot", "Node3D", true, false):
+		pivots += 1
+	var kids := -1
+	var conns := -1
+	if player != null:
+		kids = player.get_child_count()
+		conns = player.get_incoming_connections().size()
+	_t6_log("[T6] %s｜node_count %d｜object %d｜Camera3D %d｜CameraPivot %d｜玩家子 %d｜玩家连接 %d"
+			% [tag, get_tree().get_node_count(), int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+			cams, pivots, kids, conns])
+
+func _debug_t6() -> void:
+	var n_travel := T6_POINTS.size()
+	for a in _argv:
+		if str(a).begins_with("--t6n="):
+			n_travel = clampi(int(str(a).substr(6)), 0, T6_POINTS.size())
+		if str(a).begins_with("--t6fps="):
+			Engine.max_fps = int(str(a).substr(8))   # 0=不限；用来模拟"渲染帧率 ≠ 物理 60"
+	_t6_log("[T6] 设置：physics_ticks=%d max_fps=%d vsync=%d 日志=%s"
+			% [Engine.physics_ticks_per_second, Engine.max_fps,
+			DisplayServer.window_get_vsync_mode() if DisplayServer.get_name() != "headless" else -1,
+			ProjectSettings.globalize_path("user://t6.log")])
+	await get_tree().create_timer(1.2).timeout
+	if player == null:
+		_t6_log("[T6] 没有玩家，退出")
+		get_tree().quit()
+		return
+	var horse: Node3D = null
+	for n in get_children():
+		if String(n.name).begins_with("Horse"):
+			horse = n as Node3D
+			break
+	if horse == null or not player.has_method("_mount"):
+		_t6_log("[T6] 没有马，退出")
+		get_tree().quit()
+		return
+	player.call("_mount", horse, 0)
+	await get_tree().create_timer(0.8).timeout
+	_t6_log("[T6] 已上马 riding=%s" % str(player.get("riding")))
+	await get_tree().create_timer(2.5).timeout      # 等 terrain.build + 植被重建落定再数（中途数只会掉）
+	_t6_counts("旅前")
+	for i in n_travel:
+		var tt := Time.get_ticks_msec()
+		await _travel_ll(T6_POINTS[i])
+		_t6_log("[T6] 第 %d 次旅行耗时 %d ms" % [i + 1, Time.get_ticks_msec() - tt])
+		await get_tree().create_timer(2.5).timeout  # 同上：旧网格先留、新网格挂上才释放
+		_t6_counts("旅 %d 次后" % (i + 1))
+	_t6_log("[T6] 采样结束")
+	get_tree().quit()
+
+
 ## 菜单自检：ESC 打开暂停 → 设置面板能建起来 → 继续游戏恢复
 func _debug_menutest() -> void:
 	get_window().size = Vector2i(1600, 900)
@@ -1553,6 +1730,8 @@ func _start_game() -> void:
 		_debug_soul_test()
 	if _flags.has("--traveltorture"):
 		_debug_travel_torture()
+	if _flags.has("--t6"):
+		_debug_t6()
 
 	if _flags.has("--menutest"):
 		_debug_menutest()
