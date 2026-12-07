@@ -2115,6 +2115,12 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	if bool(player.get("riding")) and mount != null:
 		mount.global_position = Vector3(tsp.x + 1.5, tsp.y + 0.1, tsp.z + 1.5)
 	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
+	# 重建那几十秒里世界是停的，但马和玩家还在跑物理：地面已经换了，`is_on_floor()` 变 false
+	# 就会一直吃重力，落点把这份竖直速度带进新世界 → 落地后一次"人马错位"的顿挫。
+	# T6 实测：旅行 1 次后「人物相对马」y 摆幅 1.05 m（其余各次只有 0.1 m），就是这条。
+	if mount != null and is_instance_valid(mount):
+		mount.velocity = Vector3.ZERO
+	player.velocity = Vector3.ZERO
 	_traveling = false
 
 	_boot_text("正在布置植被……")
