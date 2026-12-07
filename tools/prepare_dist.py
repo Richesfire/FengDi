@@ -19,7 +19,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(ROOT, "game")
 PRESET = os.path.join(GAME, "export_presets.cfg")
-DEFAULT_DST = os.path.join(ROOT, "dist", "锋镝")
+DEFAULT_DST = os.path.join(os.path.dirname(ROOT), "FengDi_发布", "dist", "锋镝")
 
 
 def export_path() -> str:
