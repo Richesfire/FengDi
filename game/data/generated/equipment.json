@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "generated_by": "tools/test/gen_equipment.py",
+  "sources": {
+    "armor": "C:\\Users\\12980\\Desktop\\甘\\作品\\护甲属性表_秦.xlsx",
+    "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2"
+  },
+  "note": "别手改本文件：护甲改 xlsx 重跑脚本；武器改 gen_equipment.py 的 WEAPONS 表",
+  "slots": {
+    "armor": [
+      "头",
+      "身",
+      "手",
+      "腿",
+      "内衬"
+    ],
+    "weapon": [
+      "武1",
+      "武2",
+      "武3",
+      "武4"
+    ]
+  },
+  "rules": {
+    "armor_durability_max": 100,
+    "durability_battle_loss": "1–3 点/场（按被打中次数加权；本脚本不动，代码里做）",
+    "durability_zero_armor_mult": 0.5,
+    "strength_short_armor_mult": 0.6,
+    "strength_short_move_mult": 0.9,
+    "sell_price": "基础价 × 0.5 × (1 + 交易 × 0.03)",
+    "cart_capacity": 150,
+    "backpack_capacity": 25,
+    "horse_bonus": 15
+  },
+  "count": {
+    "armor": 30,
+    "weapon": 18,
+    "total": 48
+  },
+  "items": [
+    {"kind": "armor", "id": "qin_helm_t1", "name": "秦·布巾", "slot": "头", "head": 4, "body": 0, "leg": 0, "weight": 0.25, "price": 20, "strength": 0, "tier": 1},
+    {"kind": "armor", "id": "qin_helm_t2", "name": "秦·皮弁", "slot": "头", "head": 8, "body": 0, "leg": 0, "weight": 0.34, "price": 70, "strength": 0, "tier": 2},
+    {"kind": "armor", "id": "qin_helm_t3", "name": "秦·小兜鍪", "slot": "头", "head": 13, "body": 0, "leg": 0, "weight": 0.47, "price": 240, "strength": 0, "tier": 3},
+    {"kind": "armor", "id": "qin_helm_t4", "name": "秦·兜鍪", "slot": "头", "head": 20, "body": 0, "leg": 0, "weight": 0.65, "price": 840, "strength": 0, "tier": 4},
+    {"kind": "armor", "id": "qin_helm_t5", "name": "秦·朱缨兜鍪", "slot": "头", "head": 30, "body": 0, "leg": 0, "weight": 0.8, "price": 2800, "strength": 0, "tier": 5},
+    {"kind": "armor", "id": "qin_helm_t6", "name": "秦·精制兜鍪", "slot": "头", "head": 46, "body": 0, "leg": 0, "weight": 0.95, "price": 9600, "strength": 0, "tier": 6},
+    {"kind": "armor", "id": "qin_body_t1", "name": "秦·布衣", "slot": "身", "head": 0, "body": 8, "leg": 2, "weight": 1.4, "price": 60, "strength": 2, "tier": 1},
+    {"kind": "armor", "id": "qin_body_t2", "name": "秦·皮甲", "slot": "身", "head": 0, "body": 15, "leg": 4, "weight": 1.89, "price": 210, "strength": 3, "tier": 2},
+    {"kind": "armor", "id": "qin_body_t3", "name": "秦·小札甲", "slot": "身", "head": 0, "body": 26, "leg": 7, "weight": 2.66, "price": 720, "strength": 4, "tier": 3},
+    {"kind": "armor", "id": "qin_body_t4", "name": "秦·札甲", "slot": "身", "head": 0, "body": 40, "leg": 11, "weight": 3.64, "price": 2520, "strength": 5, "tier": 4},
+    {"kind": "armor", "id": "qin_body_t5", "name": "秦·加片札甲", "slot": "身", "head": 0, "body": 61, "leg": 17, "weight": 4.48, "price": 8400, "strength": 7, "tier": 5},
+    {"kind": "armor", "id": "qin_body_t6", "name": "秦·精制札甲", "slot": "身", "head": 0, "body": 92, "leg": 26, "weight": 5.32, "price": 28800, "strength": 9, "tier": 6},
+    {"kind": "armor", "id": "qin_arm_t1", "name": "秦·布袖", "slot": "手", "head": 0, "body": 0, "leg": 0, "weight": 0.12, "price": 12, "strength": 0, "tier": 1},
+    {"kind": "armor", "id": "qin_arm_t2", "name": "秦·皮护腕", "slot": "手", "head": 0, "body": 1, "leg": 0, "weight": 0.16, "price": 42, "strength": 0, "tier": 2},
+    {"kind": "armor", "id": "qin_arm_t3", "name": "秦·皮护臂", "slot": "手", "head": 0, "body": 1, "leg": 1, "weight": 0.23, "price": 144, "strength": 0, "tier": 3},
+    {"kind": "armor", "id": "qin_arm_t4", "name": "秦·窄护臂", "slot": "手", "head": 0, "body": 2, "leg": 1, "weight": 0.31, "price": 504, "strength": 0, "tier": 4},
+    {"kind": "armor", "id": "qin_arm_t5", "name": "秦·宽护臂", "slot": "手", "head": 0, "body": 3, "leg": 2, "weight": 0.38, "price": 1680, "strength": 0, "tier": 5},
+    {"kind": "armor", "id": "qin_arm_t6", "name": "秦·铜护臂", "slot": "手", "head": 0, "body": 4, "leg": 2, "weight": 0.46, "price": 5760, "strength": 0, "tier": 6},
+    {"kind": "armor", "id": "qin_boot_t1", "name": "秦·布鞋", "slot": "腿", "head": 0, "body": 0, "leg": 3, "weight": 0.35, "price": 18, "strength": 1, "tier": 1},
+    {"kind": "armor", "id": "qin_boot_t2", "name": "秦·草鞋", "slot": "腿", "head": 0, "body": 0, "leg": 6, "weight": 0.47, "price": 63, "strength": 2, "tier": 2},
+    {"kind": "armor", "id": "qin_boot_t3", "name": "秦·短靴", "slot": "腿", "head": 0, "body": 0, "leg": 10, "weight": 0.66, "price": 216, "strength": 3, "tier": 3},
+    {"kind": "armor", "id": "qin_boot_t4", "name": "秦·长靴", "slot": "腿", "head": 0, "body": 0, "leg": 15, "weight": 0.91, "price": 756, "strength": 4, "tier": 4},
+    {"kind": "armor", "id": "qin_boot_t5", "name": "秦·胫甲", "slot": "腿", "head": 0, "body": 0, "leg": 23, "weight": 1.12, "price": 2520, "strength": 6, "tier": 5},
+    {"kind": "armor", "id": "qin_boot_t6", "name": "秦·铜胫甲", "slot": "腿", "head": 0, "body": 0, "leg": 34, "weight": 1.33, "price": 8640, "strength": 8, "tier": 6},
+    {"kind": "armor", "id": "qin_cloth_t1", "name": "秦·葛布衣", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 0.5, "price": 25, "strength": 0, "tier": 1},
+    {"kind": "armor", "id": "qin_cloth_t2", "name": "秦·麻衣", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 0.68, "price": 87, "strength": 0, "tier": 2},
+    {"kind": "armor", "id": "qin_cloth_t3", "name": "秦·夹衣", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 0.95, "price": 300, "strength": 0, "tier": 3},
+    {"kind": "armor", "id": "qin_cloth_t4", "name": "秦·细麻", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 1.3, "price": 1050, "strength": 0, "tier": 4},
+    {"kind": "armor", "id": "qin_cloth_t5", "name": "秦·精细麻", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 1.6, "price": 3500, "strength": 0, "tier": 5},
+    {"kind": "armor", "id": "qin_cloth_t6", "name": "秦·丝绸", "slot": "内衬", "head": 0, "body": 1, "leg": 1, "weight": 1.9, "price": 12000, "strength": 0, "tier": 6},
+    {"id": "w_sword_t1", "name": "青铜短剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 80, "strength": 0},
+    {"id": "w_sword_t2", "name": "铁剑", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 240, "strength": 0},
+    {"id": "w_sword_t3", "name": "环首刀", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 720, "strength": 0},
+    {"id": "w_shield_t1", "name": "木盾", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 60, "strength": 0},
+    {"id": "w_shield_t2", "name": "皮盾", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 180, "strength": 0},
+    {"id": "w_shield_t3", "name": "铁盾", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 540, "strength": 0},
+    {"id": "w_spear_t1", "name": "木矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 90, "strength": 0},
+    {"id": "w_spear_t2", "name": "铁矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 270, "strength": 0},
+    {"id": "w_spear_t3", "name": "长铍", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 810, "strength": 0},
+    {"id": "w_bow_t1", "name": "猎弓", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 70, "strength": 0},
+    {"id": "w_bow_t2", "name": "角弓", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 210, "strength": 0},
+    {"id": "w_bow_t3", "name": "强弓", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 630, "strength": 0},
+    {"id": "w_arrow_t1", "name": "箭（30 支）", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0},
+    {"id": "w_arrow_t2", "name": "精箭（30 支）", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0},
+    {"id": "w_arrow_t3", "name": "铁镞箭（30 支）", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0},
+    {"id": "w_javelin_t1", "name": "掷矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0},
+    {"id": "w_javelin_t2", "name": "铁掷矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0},
+    {"id": "w_javelin_t3", "name": "重掷矛", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0}
+  ]
+}
