@@ -1441,6 +1441,18 @@ func _t6_counts(tag: String) -> void:
 			cams, pivots, kids, conns, Engine.get_frames_per_second(),
 			float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0])
 
+## 物理开销：按 600 个渲染帧平均 TIME_PHYSICS_PROCESS（单帧读数抖动太大，不算数）
+func _t6_physms(tag: String, frames := 600) -> void:
+	var acc := 0.0
+	var n := 0
+	for i in frames:
+		await get_tree().process_frame
+		acc += float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS))
+		n += 1
+	_t6_log("[T6] 物理开销 %s｜%d 帧平均 %.3f ms/帧｜tick=%d｜fps %.0f"
+			% [tag, n, 1000.0 * acc / maxf(float(n), 1.0),
+			Engine.physics_ticks_per_second, Engine.get_frames_per_second()])
+
 func _debug_t6() -> void:
 	var n_travel := T6_POINTS.size()
 	for a in _argv:
@@ -1469,6 +1481,16 @@ func _debug_t6() -> void:
 	player.call("_mount", horse, 0)
 	await get_tree().create_timer(0.8).timeout
 	_t6_log("[T6] 已上马 riding=%s" % str(player.get("riding")))
+	# 物理开销 A/B：锁 60 fps，只改步频，这样「每帧几个物理步」= 1 vs 2，ms/帧 可直接比
+	if _flags.has("--t6physms"):
+		Engine.max_fps = 60
+		for tk in [60, 120, 60]:
+			Engine.physics_ticks_per_second = tk
+			await get_tree().create_timer(0.5).timeout
+			await _t6_physms("tick %d" % tk)
+		_t6_log("[T6] 物理开销 A/B 结束")
+		get_tree().quit()
+		return
 	# 原地 A/B：同一地点、同一段「疾驰 + 右转」，只改物理步频，看 fps / 物理毫秒 / 静止帧占比
 	if _flags.has("--t6ab"):
 		for tk in [60, 120, 60]:
