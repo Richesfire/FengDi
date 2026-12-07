@@ -216,6 +216,17 @@ func _ready() -> void:
 		InputMap.action_add_event("sprint", sk)
 	process_priority = 100   # 灵魂相机要在玩家镜头跟随之后写
 	_parse_args()
+	# 诊断用：--tick=N 改物理步频、--fpscap=N 改渲染上限。
+	# 用来在真机上做「同一次转弯、两个步频」的 A/B，不改 project.godot。
+	var tick_set := false
+	for a in _argv:
+		if str(a).begins_with("--tick="):
+			Engine.physics_ticks_per_second = clampi(int(str(a).substr(7)), 30, 240)
+			tick_set = true
+			print("[诊断] physics_ticks_per_second = ", Engine.physics_ticks_per_second)
+		elif str(a).begins_with("--fpscap="):
+			Engine.max_fps = clampi(int(str(a).substr(9)), 0, 480)
+			print("[诊断] max_fps = ", Engine.max_fps)
 	if _flags.has("--speedcheck"):
 		print("[速度] 本次取 %.0f km/日（单人 70 / 部队 30 / 车 22）" % _march_km_per_day())
 		get_tree().quit()
