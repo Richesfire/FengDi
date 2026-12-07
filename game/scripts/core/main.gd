@@ -1399,8 +1399,9 @@ func _t6_sample(tag: String) -> void:
 		var s = n.get_script()
 		if s != null and String(s.resource_path).ends_with("action/scripts/player.gd"):
 			pscripts += 1
-	_t6_log("[T6] %s｜%.0f ms：渲染帧 %d（%.0f fps）/ 物理帧 %d｜玩家每物理帧变了 %.2f 次（单步最大 %.2f m）｜静止帧占 %.0f%%"
+	_t6_log("[T6] %s｜%.0f ms：渲染帧 %d（%.0f fps）/ 物理帧 %d｜物理 %.2f ms｜玩家每物理帧变了 %.2f 次（单步最大 %.2f m）｜静止帧占 %.0f%%"
 			% [tag, float(ms), frames, 1000.0 * float(frames) / maxf(float(ms), 1.0), phys,
+			float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0,
 			float(p_chg) / maxf(float(phys), 1.0), p_max_step,
 			100.0 * float(frames - p_chg) / maxf(float(frames), 1.0)])
 	_t6_log("[T6] %s｜相机变了 %d 次｜相机-玩家距 %.2f~%.2f（摆动 %.2f，单帧最大跳 %.3f）"
@@ -1435,9 +1436,10 @@ func _t6_counts(tag: String) -> void:
 	if player != null:
 		kids = player.get_child_count()
 		conns = player.get_incoming_connections().size()
-	_t6_log("[T6] %s｜node_count %d｜object %d｜Camera3D %d｜CameraPivot %d｜玩家子 %d｜玩家连接 %d"
+	_t6_log("[T6] %s｜node_count %d｜object %d｜Camera3D %d｜CameraPivot %d｜玩家子 %d｜玩家连接 %d｜fps %.0f｜物理 %.2f ms"
 			% [tag, get_tree().get_node_count(), int(Performance.get_monitor(Performance.OBJECT_COUNT)),
-			cams, pivots, kids, conns])
+			cams, pivots, kids, conns, Engine.get_frames_per_second(),
+			float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0])
 
 func _debug_t6() -> void:
 	var n_travel := T6_POINTS.size()
@@ -1467,6 +1469,15 @@ func _debug_t6() -> void:
 	player.call("_mount", horse, 0)
 	await get_tree().create_timer(0.8).timeout
 	_t6_log("[T6] 已上马 riding=%s" % str(player.get("riding")))
+	# 原地 A/B：同一地点、同一段「疾驰 + 右转」，只改物理步频，看 fps / 物理毫秒 / 静止帧占比
+	if _flags.has("--t6ab"):
+		for tk in [60, 120, 60]:
+			Engine.physics_ticks_per_second = tk
+			await get_tree().create_timer(0.8).timeout
+			await _t6_sample("步频 %d" % tk)
+		_t6_log("[T6] A/B 结束")
+		get_tree().quit()
+		return
 	await get_tree().create_timer(2.5).timeout      # 等 terrain.build + 植被重建落定再数（中途数只会掉）
 	_t6_counts("旅前")
 	for i in n_travel:
