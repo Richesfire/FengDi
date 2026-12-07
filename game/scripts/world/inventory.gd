@@ -261,6 +261,67 @@ func has_catalog() -> bool:
 	return not _items.is_empty()
 
 
+# ---------------------------------------------------------------- 原子两本账（T16）
+
+## 穿上：**两本账一起改**（equipment 的 soldier.equip + 本类 stock/equipped）。
+## 任何一步失败 → 两边一起回滚，返回 false，绝不留下"装备穿了但库存没扣"的半成功。
+## 调用方：inventory.equip_to(soldier, slot, id, equipment)，**不要再单独调 equipment.equip**。
+func equip_to(soldier: Dictionary, slot: String, item_id: String, equipment) -> bool:
+	var sid := str(soldier.get("id", ""))
+	if sid == "" or slot == "" or item_id == "":
+		printerr("[inv] equip_to: 参数不全（id=%s slot=%s item=%s）" % [sid, slot, item_id])
+		return false
+	if equipment == null:
+		printerr("[inv] equip_to: 没有传 equipment")
+		return false
+
+	var had_equip := soldier.has("equip") and typeof(soldier["equip"]) == TYPE_DICTIONARY
+	var equip_before: Dictionary = (soldier["equip"] as Dictionary).duplicate(true) if had_equip else {}
+	var stock_before: Dictionary = stock.duplicate(true)
+	var worn_before: Dictionary = equipped.duplicate(true)
+
+	# 第一本账：装备侧（可能把槽里原来的件换下来）
+	if not equipment.equip(soldier, slot, item_id):
+		_restore_books(stock_before, worn_before)
+		return false
+	# 第二本账：库存侧（没货 / 槽位不符 → 这里会失败）
+	if not mark_equipped(sid, slot, item_id):
+		_rollback_soldier(soldier, had_equip, equip_before)
+		_restore_books(stock_before, worn_before)
+		printerr("[inv] equip_to: 库存侧失败，已回滚（%s / %s）" % [sid, item_id])
+		return false
+	return true
+
+
+## 脱下：同样两本账一起改、失败一起回滚。
+func unequip_from(soldier: Dictionary, slot: String, equipment) -> bool:
+	var sid := str(soldier.get("id", ""))
+	if sid == "" or slot == "":
+		printerr("[inv] unequip_from: 参数不全")
+		return false
+	if equipment == null:
+		printerr("[inv] unequip_from: 没有传 equipment")
+		return false
+	if _slot_of(sid, slot) == "":
+		printerr("[inv] unequip_from: 库存账上没有 %s 的 %s（两本账已经不一致，不硬来）" % [sid, slot])
+		return false
+
+	var had_equip := soldier.has("equip") and typeof(soldier["equip"]) == TYPE_DICTIONARY
+	var equip_before: Dictionary = (soldier["equip"] as Dictionary).duplicate(true) if had_equip else {}
+	var stock_before: Dictionary = stock.duplicate(true)
+	var worn_before: Dictionary = equipped.duplicate(true)
+
+	if not equipment.unequip(soldier, slot):
+		_restore_books(stock_before, worn_before)
+		return false
+	if not mark_unequipped(sid, slot):
+		_rollback_soldier(soldier, had_equip, equip_before)
+		_restore_books(stock_before, worn_before)
+		printerr("[inv] unequip_from: 库存侧失败，已回滚（%s / %s）" % [sid, slot])
+		return false
+	return true
+
+
 # ---------------------------------------------------------------- 内部
 
 func _resolve(path: String) -> String:
@@ -277,6 +338,20 @@ func _slot_of(soldier_id: String, slot: String) -> String:
 
 
 ## 第一次用到时懒加载装备表；读不到不报死（只是不知道槽位细节）。
+## 两本账的库存侧整体还原。
+func _restore_books(stock_before: Dictionary, worn_before: Dictionary) -> void:
+	stock = stock_before.duplicate(true)
+	equipped = worn_before.duplicate(true)
+
+
+## 士兵身上的 equip 字典整体还原（原来没有这个键就删掉）。
+func _rollback_soldier(soldier: Dictionary, had_equip: bool, equip_before: Dictionary) -> void:
+	if had_equip:
+		soldier["equip"] = equip_before.duplicate(true)
+	else:
+		soldier.erase("equip")
+
+
 func _ensure_catalog() -> void:
 	if _catalog_tried:
 		return
