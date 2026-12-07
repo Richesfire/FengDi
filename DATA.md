@@ -161,9 +161,12 @@ mklink /J "game\data" "D:\已有数据\game\data"   :: 复用已有数据（本�
 
 ### 发布步骤
 
-1. 编辑器 → 导出（预设已指向 `dist/锋镝/锋镝.exe`）
-2. `python tools\prepare_dist.py` —— 把 `game/data` 拷到 `dist/锋镝/data`
-3. 整个 `dist/锋镝/` 目录一起发（exe + data）
+1. 编辑器 → 导出（预设已指向 `..\FengDi_发布\dist\锋镝\锋镝.exe`）
+2. `python tools\prepare_dist.py` —— 把 `game/data` 拷到 `FengDi_发布\dist\锋镝\data`
+3. 整个 `FengDi_发布\dist\锋镝\` 目录一起发（exe + data）
+
+> 2026-12-07：`dist/` 已移出仓库（1.3 GB 构建产物不该躺在工程里），新位置 `Desktop\FengDi_发布\dist\`。
+> 导出预设和 `prepare_dist.py` 已同步改；**旧命令不要再指向仓库内的 `dist/`**。
 
 ### 自检
 
