@@ -552,7 +552,7 @@ func _build_ui() -> void:
 	menu_box.add_child(band)
 
 	var title := Label.new()
-	title.text = "锋　　镝"
+	title.text = "锋镝"
 	title.add_theme_font_size_override("font_size", 58)
 	title.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
 	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
@@ -562,7 +562,7 @@ func _build_ui() -> void:
 	menu_box.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "秦末 · 二〇九 B C　｜　长寿之人　·　关中咸阳，渭水之北"
+	sub.text = "秦末 · 二〇九 B C　｜　天下之兵 · 关中咸阳，渭水之北"
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(0.66, 0.58, 0.42))
 	sub.position = Vector2(146, 246)
@@ -592,14 +592,14 @@ func _build_ui() -> void:
 	menu_box.add_child(setbtn)
 
 	var hint := Label.new()
-	hint.text = "WASD 行走　·　左键挥砍　·　右键格挡　·　TAB 轮盘　·　M 地图"
+	hint.text = "WASD 行走　·　左键挥砍　·　右键格挡　·　长按F 轮盘　·　TAB 城池快捷栏"
 	hint.add_theme_font_size_override("font_size", 15)
 	hint.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
 	hint.position = Vector2(146, 448)
 	menu_box.add_child(hint)
 
 	var ver := Label.new()
-	ver.text = "地形数据：Terrarium 2.4km 全球 · 太行 300m 近场　｜　Godot 4.7"
+	ver.text = "该游戏由牛闪闪和大肥鱼倾情制作　｜　Godot 4.7"
 	ver.add_theme_font_size_override("font_size", 13)
 	ver.add_theme_color_override("font_color", Color(0.42, 0.38, 0.42))
 	ver.position = Vector2(24, 24)
