@@ -1,15 +1,21 @@
 """在"验证副本"里做导入/测试，绝不碰正在编辑的工程目录。
 
 用法：
-    python tools/verify.py                 # 同步副本 + 导入 + 启动检查
-    python tools/verify.py --smoke         # 副本里跑动作冒烟
-    python tools/verify.py --gate          # 副本里跑六项功能测试（推送闸门用）
+    python tools/verify.py                      # 同步副本 + 导入 + 启动检查
+    python tools/verify.py --smoke              # 副本里跑动作冒烟
+    python tools/verify.py --gate               # 副本里跑六项功能测试（推送闸门用）
+    python tools/verify.py --gate --only citytest,seamtest   # 只跑相关几项（本地自测用）
 
 原理：
-    - 代码镜像到 %TEMP%\\fengdi_verify（排除 .godot / game/data / artifacts）
+    - 代码镜像到 %TEMP%\\fengdi_verify（排除 .git / dist / .godot / game/data / artifacts）
     - game/data 用目录联接指向真实数据（不复制 1.15 GB）
+    - **导入缓存复用**：上次的 `.godot` 在重建副本前先挪到 %TEMP%\\fengdi_verify_godot，
+      拷完再放回去，省掉每次冷导入
     - 所有 godot --import / 场景运行都在副本里执行
     - 工程目录里不会出现第二个 Godot 实例，`.godot` 缓存不会被抢
+
+2026-12-07 T8：加了 SKIP_DIRS(.git/dist)、导入缓存复用、--only 子集、
+每次 Godot 调用带 --quit-after 且单项超时 120 s 判 FAIL（以前挂死会等到 900 s）。
 """
 import argparse
 import os
@@ -21,12 +27,16 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPY = os.path.join(tempfile.gettempdir(), "fengdi_verify")
+CACHE = os.path.join(tempfile.gettempdir(), "fengdi_verify_godot")   # 复用的 .godot
 GODOT_CANDIDATES = [
     r"C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe",
     r"C:\Program Files\Godot\godot.exe",
     r"C:\Program Files (x86)\Godot\godot.exe",
 ]
-SKIP_DIRS = {".godot", "artifacts", "__pycache__"}
+# .git（数百 MB）和 dist（发布包）在验证里完全用不上，拷进来纯浪费时间
+SKIP_DIRS = {".godot", "artifacts", "__pycache__", ".git", "dist"}
+# 单项测试上限：以前 900 s，挂死一条就卡 15 分钟；现在 120 s 直接判 FAIL
+TEST_TIMEOUT = 120
 
 # 六项功能测试：名称 / 参数 / 成功标志 / 失败标志
 GATE_TESTS = [
@@ -49,12 +59,43 @@ def godot_exe():
     sys.exit("找不到 Godot，可设环境变量 GODOT_EXE")
 
 
+def _stash_cache() -> None:
+    """把副本里的 .godot 挪到 CACHE，等副本重建完再放回去。"""
+    cache = os.path.join(COPY, "game", ".godot")
+    if not os.path.isdir(cache):
+        return
+    if os.path.isdir(CACHE):
+        shutil.rmtree(CACHE, ignore_errors=True)
+    try:
+        os.replace(cache, CACHE)
+    except OSError:
+        pass   # 挪不动就算了，冷导入一次
+
+
+def _restore_cache() -> None:
+    cache = os.path.join(COPY, "game", ".godot")
+    if not os.path.isdir(CACHE) or os.path.isdir(cache):
+        return
+    os.makedirs(os.path.join(COPY, "game"), exist_ok=True)
+    try:
+        os.replace(CACHE, cache)
+        print("导入缓存: 复用（%s）" % cache)
+    except OSError:
+        print("导入缓存: 放不回去，这次冷导入")
+
+
 def mirror():
+    _stash_cache()
     if os.path.isdir(COPY):
         link = os.path.join(COPY, "game", "data")
         if os.path.isdir(link):
             subprocess.run(["cmd", "/c", "rmdir", link], capture_output=True)
         shutil.rmtree(COPY, ignore_errors=True)
+        # .git 里的 pack 是只读的，rmtree 有时删不干净；兜底用 rd /s /q
+        if os.path.isdir(COPY):
+            subprocess.run(["cmd", "/c", "rd", "/s", "/q", COPY], capture_output=True)
+            if os.path.isdir(COPY):
+                sys.exit("副本清理失败：%s（可能有 Godot/编辑器占着文件）" % COPY)
     os.makedirs(COPY, exist_ok=True)
     for base, dirs, files in os.walk(ROOT):
         rel = os.path.relpath(base, ROOT)
@@ -90,24 +131,59 @@ def mirror():
                 time.sleep(0.5)
         if not os.path.isdir(link):
             sys.exit("副本的 game/data 联接创建失败（可能有 Godot 进程还占着文件），关掉后再试")
-    print("副本就绪:", COPY)
+    _restore_cache()
+    n = 0
+    size = 0
+    game_dir = os.path.join(COPY, "game")
+    for base, dirs, files in os.walk(COPY):
+        if os.path.abspath(base) == os.path.abspath(game_dir):
+            dirs[:] = [d for d in dirs if d != "data"]   # 联接指向 1.15 GB 真数据，不算镜像体积
+        for f in files:
+            n += 1
+            try:
+                size += os.path.getsize(os.path.join(base, f))
+            except OSError:
+                pass
+    print("副本就绪: %s（%d 文件 / %.1f MB，不含 game/data 联接）" % (COPY, n, size / (1024.0 * 1024.0)))
 
 
-def run(args, timeout=600):
+def run(args, timeout=TEST_TIMEOUT, tag=""):
+    """跑一次 Godot。超时不抛异常，返回带 [TIMEOUT] 的输出，由调用方判 FAIL。"""
     exe = godot_exe()
-    p = subprocess.run([exe, "--headless", "--path", os.path.join(COPY, "game")] + args,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=timeout)
-    return (p.stdout or "") + (p.stderr or "")
+    cmd = [exe, "--headless", "--path", os.path.join(COPY, "game")] + args
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
+        return (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        got = ""
+        for stream in (e.stdout, e.stderr):
+            if not stream:
+                continue
+            got += stream if isinstance(stream, str) else stream.decode("utf-8", "replace")
+        label = tag or " ".join(args)
+        return got + "\n[TIMEOUT] %s 超过 %d 秒\n" % (label, timeout)
 
 
-def run_gate() -> int:
-    """六项功能测试，全部通过返回 0。"""
+def run_gate(only=None) -> int:
+    """功能测试，全部通过返回 0。only 给定时只跑其中的名字。"""
+    t_all = time.time()
+    tests = GATE_TESTS
+    if only:
+        names = {t[0] for t in GATE_TESTS}
+        unknown = [n for n in only if n not in names]
+        if unknown:
+            sys.exit("--only 里有未知测试: %s（可选：%s）"
+                     % (", ".join(unknown), ", ".join(t[0] for t in GATE_TESTS)))
+        tests = [t for t in GATE_TESTS if t[0] in only]
+        print("[闸门] 只跑: %s" % ", ".join(t[0] for t in tests))
+
     mirror()
     print("---- import ----")
-    out = run(["--import"], timeout=900)
+    t0 = time.time()
+    out = run(["--import"], timeout=600, tag="import")
     errs = [l for l in out.splitlines() if "ERROR" in l]
-    print("导入错误:", len(errs))
+    print("导入错误: %d（%.1f s）" % (len(errs), time.time() - t0))
     for l in errs[:5]:
         print("  ", l.strip())
     if errs:
@@ -115,19 +191,27 @@ def run_gate() -> int:
         return 1
 
     fails = []
-    for name, arg, expect in GATE_TESTS:
-        out = run(["--quit-after", "4000", "--", "--start", "--fresh", arg], timeout=900)
-        ok = (expect in out) and ("有失败项" not in out) and ("FAIL" not in out)
-        print(("  {:<10} PASS" if ok else "  {:<10} FAIL").format(name))
+    for name, arg, expect in tests:
+        t0 = time.time()
+        out = run(["--quit-after", "4000", "--", "--start", "--fresh", arg],
+                  timeout=TEST_TIMEOUT, tag=name)
+        secs = time.time() - t0
+        ok = ((expect in out) and ("有失败项" not in out) and ("FAIL" not in out)
+              and ("[TIMEOUT]" not in out))
+        print(("  {:<10} PASS {:6.1f}s" if ok else "  {:<10} FAIL {:6.1f}s").format(name, secs))
         if not ok:
             fails.append(name)
-            tail = [l.strip() for l in out.splitlines() if "回归" in l or "FAIL" in l][-6:]
+            tail = [l.strip() for l in out.splitlines()
+                    if "回归" in l or "FAIL" in l or "TIMEOUT" in l][-6:]
             for l in tail:
                 print("      ", l)
+    total = time.time() - t_all
     if fails:
-        print("[闸门] %d 项失败，拒绝推送：%s" % (len(fails), ", ".join(fails)))
+        print("[闸门] %d 项失败，拒绝推送：%s（总耗时 %.1f s）"
+              % (len(fails), ", ".join(fails), total))
         return 1
-    print("[闸门] 六项全过")
+    print("[闸门] %s全过（总耗时 %.1f s）"
+          % ("六项" if len(tests) == 6 else "%d 项" % len(tests), total))
     return 0
 
 
@@ -137,29 +221,35 @@ def main():
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--tests", action="store_true")
     ap.add_argument("--gate", action="store_true", help="六项功能测试（推送闸门）")
+    ap.add_argument("--only", default="",
+                    help="配合 --gate：只跑这些（逗号分隔，如 citytest,seamtest）")
     a = ap.parse_args()
 
+    only = [s.strip() for s in a.only.split(",") if s.strip()]
+
     if a.gate:
-        sys.exit(run_gate())
+        sys.exit(run_gate(only))
+    if only:
+        sys.exit("--only 只能和 --gate 一起用")
 
     mirror()
     print("---- import ----")
-    out = run(["--import"], timeout=900)
+    out = run(["--import"], timeout=600, tag="import")
     errs = [l for l in out.splitlines() if "ERROR" in l]
     print("导入错误:", len(errs))
     for l in errs[:5]:
         print("  ", l.strip())
     if a.boot or not (a.smoke or a.tests):
         print("---- boot ----")
-        out = run(["--quit-after", "1500", "--", "--start", "--fresh"], timeout=900)
-        bad = [l for l in out.splitlines() if "SCRIPT ERROR" in l or "Parse Error" in l]
+        out = run(["--quit-after", "1500", "--", "--start", "--fresh"], timeout=TEST_TIMEOUT, tag="boot")
+        bad = [l for l in out.splitlines() if "SCRIPT ERROR" in l or "Parse Error" in l or "TIMEOUT" in l]
         print("启动错误:", len(bad))
         for l in bad[:5]:
             print("  ", l.strip())
     if a.smoke:
         print("---- smoke ----")
         out = run(["--quit-after", "9000", "res://scenes/tests/action_smoke.tscn", "--", "--smoke"],
-                  timeout=900)
+                  timeout=TEST_TIMEOUT, tag="smoke")
         lines = [l.strip() for l in out.splitlines() if "冒烟" in l]
         if not lines:
             print("  （没抓到冒烟输出，最后 15 行）")
