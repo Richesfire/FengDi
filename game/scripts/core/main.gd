@@ -227,6 +227,14 @@ func _ready() -> void:
 		elif str(a).begins_with("--fpscap="):
 			Engine.max_fps = clampi(int(str(a).substr(9)), 0, 480)
 			print("[诊断] max_fps = ", Engine.max_fps)
+	# 展示节拍对齐刷新率（T6）：物理 60 Hz + 120 Hz 屏 = 每两帧只有一帧在动，
+	# 高速转弯时表现为人物/画面"抖、重影"。实测 118 fps 下 50% 的帧画面完全没变；
+	# 把物理步频提到跟刷新率一致后是 0%。60 Hz 屏不动，行为与以前完全一样。
+	if not tick_set:
+		var hz := int(round(DisplayServer.screen_get_refresh_rate()))
+		if hz >= 90:
+			Engine.physics_ticks_per_second = mini(hz, 144)
+			print("[显示] 刷新率 %d Hz → 物理步频对齐到 %d Hz" % [hz, Engine.physics_ticks_per_second])
 	if _flags.has("--speedcheck"):
 		print("[速度] 本次取 %.0f km/日（单人 70 / 部队 30 / 车 22）" % _march_km_per_day())
 		get_tree().quit()
