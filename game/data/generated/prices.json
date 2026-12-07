@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "generated_by": "手写（05 是 markdown，没有机器可读源）",
+  "source": "Desktop\\文工作区\\机制\\05_经济与产业_V0.1.md §1–§4；§5 二十等爵是提案，未实现",
+  "note": "价格表是静态表（05 §7）。改数值只改本文件；装备价不在这里，从 equipment.json 读（单一真源）",
+  "currency": {
+    "unit": "钱",
+    "denom": 1,
+    "money_per_weight": 1000
+  },
+  "recruit": {
+    "min": 30,
+    "max": 80,
+    "base": 30,
+    "per_tier": 10,
+    "note": "05 §2 招募 30–80/人；这里按阶位线性 T1=30 … T6=80，与 troops.json 的 cost 同一条公式"
+  },
+  "upgrade": {
+    "base": 100,
+    "power": 2,
+    "note": "05 §2 升级到 T*n* = 100 × n²（T2=400、T4=1600、T6=3600）"
+  },
+  "repair": {
+    "per_point": 0.05,
+    "max_points": 80,
+    "note": "05 §2 修装备 = 价格 × 5% / 每点耐久；04 §4 每次最多修到 80"
+  },
+  "gift_morale": {
+    "per_point_per_man": 20,
+    "note": "05 §2 给钱提士气 = 20 钱 × 点数 × 人数（40 人补 20 点 = 16000）"
+  },
+  "food": [
+    { "id": "food_grain", "name": "谷物", "price": 10 },
+    { "id": "food_dried", "name": "干果", "price": 12 },
+    { "id": "food_beans", "name": "豆", "price": 15 },
+    { "id": "food_veg", "name": "蔬", "price": 20 },
+    { "id": "food_meat", "name": "肉", "price": 25 },
+    { "id": "food_fish", "name": "鱼", "price": 30 },
+    { "id": "food_wine", "name": "酒", "price": 35 },
+    { "id": "food_salt", "name": "盐", "price": 40 }
+  ],
+  "industry": [
+    { "id": "workshop", "name": "工坊", "cost": 5000, "income": 1500, "swing": 0.0 },
+    { "id": "farm", "name": "田庄", "cost": 3000, "income": 900, "swing": 0.0 },
+    { "id": "trading_house", "name": "商号", "cost": 8000, "income": 2200, "swing": 0.4 }
+  ],
+  "loot": {
+    "min": 300,
+    "max": 2000,
+    "note": "05 §3 战场缴获 300–2000/场（未实现掷骰：归战斗结算）"
+  },
+  "bounty": {
+    "min": 200,
+    "max": 2000,
+    "note": "05 §3 任务赏金 200–2000（任务系统未做）"
+  }
+}
