@@ -260,7 +260,7 @@ transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0
 
 [node name="character" parent="CharacterRig" unique_id=1351488556 instance=ExtResource("2_g2els")]
 
-[node name="Skeleton3D" parent="CharacterRig/character/ren" parent_id_path=PackedInt32Array(1351488556, 1883372421) index="0" unique_id=196489348]
+[node name="Skeleton3D" parent="CharacterRig/character/ren" parent_id_path=PackedInt32Array(1351488556, 1654604296) index="0" unique_id=116018567]
 bones/0/position = Vector3(-0.00015434623, 0.90970546, -0.04585922)
 bones/0/rotation = Quaternion(0.013501823, 0.70697796, 0.013501851, 0.70697784)
 bones/1/position = Vector3(-9.843191e-09, -7.073728e-08, 0.10345649)
@@ -290,7 +290,7 @@ bones/18/rotation = Quaternion(0.1779948, -0.12803103, 0.04015019, 0.97484046)
 bones/19/position = Vector3(-5.1501225e-08, 0.105500795, 5.0688705e-08)
 bones/19/rotation = Quaternion(0.13056092, 0.09597193, 0.118110254, 0.9796904)
 
-[node name="Body" parent="CharacterRig/character/ren/Skeleton3D" index="0" unique_id=1921974086]
+[node name="Body" parent="CharacterRig/character/ren/Skeleton3D" index="0" unique_id=1294798295]
 transform = Transform3D(0.99692655, 0, 0, 0, 0.99692655, 0, 0, 0, 0.99692655, 0, 0, 0)
 
 [node name="WeaponSocket" type="BoneAttachment3D" parent="CharacterRig/character/ren/Skeleton3D" index="1" unique_id=1965197613]
