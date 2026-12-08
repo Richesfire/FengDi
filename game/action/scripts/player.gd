@@ -1,7 +1,5 @@
 extends CharacterBody3D
 
-const RideTwistModifier := preload("res://action/scripts/ride_twist_modifier.gd")
-
 # ============================================================
 # 玩家控制器 —— 上半身(战斗) / 下半身(移动) 分层状态机
 #   move_sm:  走路/待机的全身基底（下半身用它持续走路）
@@ -183,10 +181,6 @@ var _saved_mask: int = 1
 @export var ride_aim_front_free_blend_deg: float = 8.0   # 低于阈值后 min 从 0 渐变到完整值的过渡角度（防止瞬间转向）
 var _ride_anchor: Transform3D = Transform3D()     # 当前鞍座（骨骼锚点）世界变换
 var _ride_twist: float = 0.0                      # 平滑后的扭转量(-1..1)
-## 只读暴露：RideTwistModifier 在骨架更新链路里读这个值（不再由 player 自己写骨骼覆盖）
-var ride_twist: float:
-	get:
-		return _ride_twist
 var _ride_aim_yaw: float = 0.0                    # 平滑后的骑乘攻击水平角（相对马正前）
 var _ride_aim_side: int = 1                       # 当前攻击侧：+1 左 / -1 右（越过中线即切）
 var _ride_aim_switching: bool = false             # 是否正在换侧限速过渡
@@ -238,7 +232,6 @@ func _ready():
 				_setup_ride_attack_anims(tree.get_node("attack_state"))
 		print("[player] body_blend 节点 = ", blend_node)
 	_setup_spring_bones()
-	_setup_ride_twist_modifier()
 
 	cam_target = cam_default_marker.position
 	camera_3d.position = cam_target
@@ -602,16 +595,22 @@ func _update_riding(_delta: float = 0.0):
 			gait = "gallop"
 		elif spd >= float(mount_horse.get("walk_speed")):
 			gait = "trot"
-		move_sm.travel(StringName("ride_" + gait))   # 步态前倾（按速度）
+		# 只在状态真的变了才 travel：以前每物理帧都 travel 到同一个状态，
+		# 状态机会被反复重入/重启过渡，表现就是骑乘时周期性闪一下（步态姿势被拍回）
+		var want_state := "ride_" + gait
+		if last_anim_state != want_state:
+			move_sm.travel(StringName(want_state))
+			last_anim_state = want_state
 	# 按住 ~ 时不要每帧覆盖机位（否则 ~ 的悬停机位会被立刻刷回骑乘机位 → 按了没反应）
 	if not is_holding_cam:
 		var ride_cam: Marker3D = _ride_cam_marker()
 		if ride_cam:
 			cam_target = _ride_cam_marker_pos(ride_cam)   # 上马动画期间按上马侧；动画结束左右共用同一骑乘机位
 	if spring_bones:
-		# T13 第 1–3 步：弹簧先整体关着，单独验扭转修改器；
-		# 第 4 步再把躯干链从 Chest→Head 改成 Neck→Head（Chest 让给扭转）并恢复开启。
-		spring_bones.set_active(false)
+		# 只在状态变化时调，别每帧设一次（每帧 set_active 会打断模拟）
+		var want_spring: bool = not is_mounting and not is_dismounting
+		if spring_bones.active != want_spring:
+			spring_bones.set_active(want_spring)   # 骑乘态才开弹簧骨骼
 	velocity = Vector3.ZERO
 
 func _setup_spring_bones() -> void:
@@ -639,25 +638,24 @@ func _setup_spring_bones() -> void:
 
 	spring_bones.set_active(false)   # 默认关；骑乘时开
 
-## 骑乘扭转交给骨架修改器（排在 spring_bones 之后，跑在它算完的姿势上）
-func _setup_ride_twist_modifier() -> void:
-	if skeleton == null:
-		return
-	var mod := RideTwistModifier.new()
-	mod.name = "RideTwist"
-	mod.player = self
-	skeleton.add_child(mod)
-
 func _apply_ride_twist(delta: float) -> void:
-	# 只负责算扭转量；改骨骼由 RideTwistModifier 在骨架更新链路里做。
-	# 旧的写法（clear override → 读 global pose → 乘扭转 → set override）读到的姿势可能已含
-	# 上一帧的覆盖，会逐帧累积，动画重算时被拍回 → 骑乘时周期性「闪回正前方」。
+	# 骑乘左右转：在【当前动画姿态】基础上叠世界竖直轴(yaw)扭转；平滑过渡、松手回正
 	if skeleton == null or mount_horse == null:
 		return
 	# 攻击/格挡时：不跟马转向、身体朝镜头（交给 _update_head_rotation）
 	var aiming: bool = is_charging or is_attacking or is_blocking or is_recovering
 	var turn: float = 0.0 if aiming else Input.get_axis("move_left", "move_right")
 	_ride_twist = move_toward(_ride_twist, turn, ride_twist_speed * delta)
+	for pair in [["Spine", deg_to_rad(3.5)], ["Chest", deg_to_rad(5.5)]]:
+		var idx: int = skeleton.find_bone(pair[0])
+		if idx < 0:
+			continue
+		skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)   # 每帧都先清本骨覆盖（回正不残留、也不累加自转）
+		if absf(_ride_twist) < 0.001:
+			continue
+		var cur: Transform3D = skeleton.get_bone_global_pose(idx)
+		var q: Quaternion = Quaternion(Vector3.UP, -float(pair[1]) * _ride_twist)
+		skeleton.set_bone_global_pose_override(idx, Transform3D(Basis(q) * cur.basis, cur.origin), 1.0, true)
 
 func _add_combo_transition(from_state: StringName, to_state: StringName, fade: float) -> void:
 	if _attack_sm_node.has_transition(from_state, to_state):
