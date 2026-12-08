@@ -1512,67 +1512,6 @@ func _debug_t6() -> void:
 	get_tree().quit()
 
 
-## 骑乘扭转稳定性检查（T13 闪回）：上马后按住 A 60 秒，每秒打一次 Spine/Chest/Head 的
-## 骨架空间朝向与 twist 值。判据：稳定在同一个偏移上（不漂、不跳）；漂移 = 还在逐帧累积。
-func _debug_twisttest() -> void:
-	await get_tree().create_timer(1.0).timeout
-	if player == null:
-		print("[TWIST] 没有玩家")
-		get_tree().quit()
-		return
-	var horse: Node3D = null
-	for n in get_children():
-		if String(n.name).begins_with("Horse"):
-			horse = n as Node3D
-			break
-	if horse == null or not player.has_method("_mount"):
-		print("[TWIST] 没有马")
-		get_tree().quit()
-		return
-	player.call("_mount", horse, 0)
-	await get_tree().create_timer(1.2).timeout
-	var sk = player.get("skeleton")
-	var spine: int = sk.find_bone("Spine")
-	var chest: int = sk.find_bone("Chest")
-	var head: int = sk.find_bone("Head")
-	var mod: Node = sk.get_node_or_null("RideTwist")
-	print("[TWIST] 上马 riding=%s｜Spine=%d Chest=%d Head=%d｜修改器=%s"
-			% [str(player.get("riding")), spine, chest, head, str(mod != null)])
-	# 先取 3 个「没按 A」的基准
-	for s in 3:
-		await get_tree().create_timer(0.3).timeout
-		var sp0 := rad_to_deg(sk.get_bone_global_pose(spine).basis.get_euler().y)
-		var ch0 := rad_to_deg(sk.get_bone_global_pose(chest).basis.get_euler().y)
-		print("[TWIST] 基准 twist=%.3f spine=%.1f chest=%.1f"
-				% [float(player.get("ride_twist")), sp0, ch0])
-	Input.action_press("move_left", 1.0)
-	for s in 60:
-		await get_tree().create_timer(1.0).timeout
-		var sp := rad_to_deg(sk.get_bone_global_pose(spine).basis.get_euler().y)
-		var ch := rad_to_deg(sk.get_bone_global_pose(chest).basis.get_euler().y)
-		var hd := rad_to_deg(sk.get_bone_global_pose(head).basis.get_euler().y)
-		print("[TWIST] t=%2ds twist=%.3f spine=%.1f chest=%.1f head=%.1f"
-				% [s + 1, float(player.get("ride_twist")), sp, ch, hd])
-	# 直接验「修改器有没有真的转」：按住 A 的同一时刻开关它，比较 Spine 全局基的夹角。
-	# 期望：Spine ≈ 3.5°，Chest（含父骨）≈ 9°；0° 就是修改器没生效。
-	var b_on: Basis = sk.get_bone_global_pose(spine).basis
-	var c_on: Basis = sk.get_bone_global_pose(chest).basis
-	if mod != null:
-		mod.set("active", false)
-		await get_tree().physics_frame
-		await get_tree().physics_frame
-		var b_off: Basis = sk.get_bone_global_pose(spine).basis
-		var c_off: Basis = sk.get_bone_global_pose(chest).basis
-		mod.set("active", true)
-		var qs: Quaternion = (b_off.inverse() * b_on).get_rotation_quaternion()
-		var qc: Quaternion = (c_off.inverse() * c_on).get_rotation_quaternion()
-		print("[TWIST] 修改器开/关夹角：Spine %.2f°｜Chest %.2f°"
-				% [rad_to_deg(qs.get_angle()), rad_to_deg(qc.get_angle())])
-	Input.action_release("move_left")
-	print("[TWIST] 结束")
-	get_tree().quit()
-
-
 ## 菜单自检：ESC 打开暂停 → 设置面板能建起来 → 继续游戏恢复
 func _debug_menutest() -> void:
 	get_window().size = Vector2i(1600, 900)
@@ -1845,8 +1784,6 @@ func _start_game() -> void:
 		_debug_travel_torture()
 	if _flags.has("--t6"):
 		_debug_t6()
-	if _flags.has("--twisttest"):
-		_debug_twisttest()
 
 	if _flags.has("--menutest"):
 		_debug_menutest()
