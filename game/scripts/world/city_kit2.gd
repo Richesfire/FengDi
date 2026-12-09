@@ -350,17 +350,19 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		_road_strip(st, [], cx + dvec.x * (half - 30.0), cz + dvec.z * (half - 30.0),
 				cx + dvec.x * (half + 110.0), cz + dvec.z * (half + 110.0),
 				12.0, absf(dvec.z) > 0.5)
-	# 坊内巷：沿院落缝隙（34 / 28 网格）
+	# 坊内巷：落在「两排院子之间的缝心」上
+	#   院心 = 16 + 32k（_ward / 填院落两处都按这个排）
+	#   缝心 = 32 + 32k（= 32 的整数倍）← 巷道必须走这条，以前拿 -inn 起排，正好差 16 m，压到院墙上
 	for wd in _wards:
 		var wcx: float = float(wd[0])
 		var wcz: float = float(wd[1])
 		var wsz: float = float(wd[2])
 		var inn: float = wsz * 0.5 - 8.0
-		var ax: float = -inn
+		var ax: float = -floor(inn / 32.0) * 32.0
 		while ax <= inn:
 			_road_strip(st, [], wcx + ax, wcz - inn, wcx + ax, wcz + inn, 2.2, true)
-			ax += 32.0      # 次级巷：32 m 一道，与院落模数（中心 16 + 32k）对齐
-		var az: float = -inn
+			ax += 32.0
+		var az: float = -floor(inn / 28.0) * 28.0
 		while az <= inn:
 			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
 			az += 28.0
@@ -1278,17 +1280,19 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 		var ttz: float = cz + sxt2 * (size * 0.5 - 10.0)
 		_place("cn_tree_small", Vector3(ttx, _ground_y(ttx, ttz), ttz), 0.0)
 	var hw: float = size * 0.5 - 8.0
-	var step_x := 34.0
+	var step_x := 32.0
 	var step_z := 28.0
-	var nx: int = int(hw * 2.0 / step_x)
-	var nz: int = int(hw * 2.0 / step_z)
+	# 院心与御道地块统一：x = 16 + 32k、z = 14 + 28k
+	# 这样坊内巷（32 的整数倍 / 28 的整数倍）正好落在两排院子中间的 4 m 缝里（院落 28 宽 → 缝 4 m，巷 2.2 m 居中）
+	var nx: int = int((hw * 2.0 - 20.0) / step_x)
+	var nz: int = int((hw * 2.0 - 20.0) / step_z)
 	for ix in nx:
 		for iz in nz:
 			# 坊内空地：以前是 0（满铺），现在 26%
 			if rng.randf() < 0.26:
 				continue
-			var bx: float = cx - hw + step_x * (float(ix) + 0.5)
-			var bz: float = cz - hw + step_z * (float(iz) + 0.5)
+			var bx: float = cx + 16.0 + (float(ix) - float(nx - 1) * 0.5) * step_x
+			var bz: float = cz + 14.0 + (float(iz) - float(nz - 1) * 0.5) * step_z
 			var yaw: float = 0.0 if (iz % 2 == 0) else PI
 			_courtyard_sized(bx, bz, _ground_y(bx, bz), YARD_W, YARD_D, yaw, rng, false)
 
