@@ -341,6 +341,14 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		var pz: float = cz + 300.0 * float(kz)
 		_road_strip(st, pal_only, cx - span, pz, cx + span, pz, 10.0, false)
 		kz += 1
+	# 城门洞与城外引道：主路到 ±span 就断了 → 门洞里是草地。从墙内 30 m 一直铺到墙外 110 m，
+	# 遮罩范围也同步放大（见下面的 _bake_road_mask），否则外面那段会被裁掉
+	for gd: Array in [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI],
+			[Vector3(1, 0, 0), PI * 0.5], [Vector3(-1, 0, 0), -PI * 0.5]]:
+		var dvec: Vector3 = gd[0]
+		_road_strip(st, [], cx + dvec.x * (half - 30.0), cz + dvec.z * (half - 30.0),
+				cx + dvec.x * (half + 110.0), cz + dvec.z * (half + 110.0),
+				12.0, absf(dvec.z) > 0.5)
 	# 坊内巷：沿院落缝隙（34 / 28 网格）
 	for wd in _wards:
 		var wcx: float = float(wd[0])
@@ -356,7 +364,8 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
 			az += 28.0
 	# 不再生成路面几何：路面完全走着色器纹理
-	_bake_road_mask(cx, cz, half)
+	# 遮罩范围比城墙大 120 m，好让城门引道延伸到城外（以前裁在 ±half，门外没路）
+	_bake_road_mask(cx, cz, half + 120.0)
 	print("[城池] 路网：几何面 + 遮罩（主路 + 御道 + 坊内巷）")
 
 
@@ -827,16 +836,16 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_lp_scaled(x, pal_z - pal_d * 0.5, PI, "cn_yard_gate", 2.4, 0.0, 0.0)
 	_lp_scaled(x - pal_w * 0.5, pal_z, -PI * 0.5, "cn_yard_gate", 2.4, 0.0, 0.0)
 	_lp_scaled(x + pal_w * 0.5, pal_z, PI * 0.5, "cn_yard_gate", 2.4, 0.0, 0.0)
-	# 阙楼：宫门两侧
+	# 阙楼：宫门两侧。净距 60 m（内侧各距中轴 30 m），高度不缩放（18 m）
 	for sx: float in [-1.0, 1.0]:
-		var qx: float = x + sx * 46.0
+		var qx: float = x + sx * 36.0
 		var qz: float = pal_z + pal_d * 0.5 + 18.0
-		_lp_scaled(qx, qz, 0.0, "cn_que", 1.3, 0.0, 0.0)
-	# 正殿（专用件）
-	var hz: float = pal_z - pal_d * 0.02
+		_place("cn_que", Vector3(qx, _ground_y(qx, qz), qz), 0.0)
+	# 正殿：后移，前面留 60 m 广场（门洞内侧到殿前）
+	var hz: float = pal_z + pal_d * 0.5 - 72.0
 	_place("cn_palace_hall", Vector3(x, _ground_y(x, hz), hz), 0.0)
-	# 后寝：小一号（缩放 0.75）
-	_lp_scaled(x, pal_z - pal_d * 0.30, 0.0, "cn_palace_hall", 0.75, 0.0, 0.0)
+	# 后寝：正殿 0.6 倍（24×14.4），贴正殿背后留 20 m 间距
+	_lp_scaled(x, hz - 39.2, 0.0, "cn_palace_hall", 0.6, 0.0, 0.0)
 	# 廊庑：正殿前东西两列
 	for sx: float in [-1.0, 1.0]:
 		for k in 7:
@@ -976,11 +985,22 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			_place("cn_drain", Vector3(dxx, _ground_y(dxx, trans_z), trans_z), PI * 0.5)
 		tree_k += 1
 		trans_z += 12.0
-	# 宫内甬道：宫门到正殿
-	var pz2: float = gate_z - 6.0
-	while pz2 > hz + 14.0:
-		_place("cn_palace_path", Vector3(x, _ground_y(x, pz2), pz2), PI * 0.5)
-		pz2 -= 6.0
+	# 宫前广场：门洞内侧到殿前 60 m、宽 80 m，先用 cn_palace_path 拼铺（cn_plaza 等甘补）
+	var plz0: float = gate_z - 1.5
+	var plz1: float = hz + 12.0
+	var iz2: int = 0
+	var pzp: float = plz0
+	while pzp > plz1:
+		var ixp: int = 0
+		var pxp: float = x - 36.0
+		while ixp < 13:
+			_place("cn_palace_path", Vector3(pxp, _ground_y(pxp, pzp), pzp), 0.0)
+			pxp += 6.0
+			ixp += 1
+		pzp -= 3.0
+		iz2 += 1
+		if iz2 > 20:
+			break
 	# 宫内两列树（东西墙内）
 	for sxp: float in [-1.0, 1.0]:
 		var pzt: float = pal_z - pal_d * 0.5 + 30.0
