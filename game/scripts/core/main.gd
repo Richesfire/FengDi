@@ -1703,22 +1703,26 @@ func _start_game() -> void:
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
-		# 默认关：EV 区间还没在真机上标定好（实测 <=-0.35 全黑、>=+0.2 全白），
-		# 先用 --autoexp 显式打开，标定好了再改默认。
-		if not _flags.has("--autoexp"):
+		# 自动曝光：CameraAttributesPractical 挂在相机上。EV 区间用 --exp=min,max 在标定阶段覆盖。
+		if _flags.has("--no-autoexp"):
 			_cam.attributes = null
-			print("[显示] 自动曝光 OFF（默认，--autoexp 可开）")
+			print("[显示] 自动曝光 OFF（--no-autoexp）")
 		else:
 			var ca := CameraAttributesPractical.new()
 			ca.auto_exposure_enabled = true
-			# 曝光倍率 0.7–1.6 换成 EV：log2(0.7)=-0.51、log2(1.6)=0.68。
-			# 注意这两个是"测光灵敏度"的上下限（EV），不是曝光倍率本身；直接卡 -0.51..0.68 会整屏过曝。
-			# 实测取 -6..-1（相对场景亮度的一个合理夹紧），再按真机观感微调。
-			ca.auto_exposure_min_sensitivity = -0.75
-			ca.auto_exposure_max_sensitivity = -0.35
+			var ev_min := 100.0     # ISO：见 CameraAttributesPractical，单位是感光度 ISO，不是 EV
+			var ev_max := 400.0
+			for a in _argv:
+				if str(a).begins_with("--exp="):
+					var pp2 := str(a).substr(6).split(",")
+					if pp2.size() == 2:
+						ev_min = float(pp2[0])
+						ev_max = float(pp2[1])
+			ca.auto_exposure_min_sensitivity = ev_min
+			ca.auto_exposure_max_sensitivity = ev_max
 			ca.auto_exposure_speed = 0.5
 			_cam.attributes = ca
-			print("[显示] 自动曝光 ON（EV -0.51..0.68，speed 0.5）")
+			print("[显示] 自动曝光 ON（EV %.2f..%.2f，speed 0.5）" % [ev_min, ev_max])
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
 	var sp := _spawn_position()
