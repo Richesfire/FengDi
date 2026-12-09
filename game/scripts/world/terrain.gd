@@ -35,6 +35,7 @@ var _mask_rect := Vector4(0, 0, 0, 0)
 var _pal_rect := Vector4(0, 0, 0, 0)
 var _sync_tick := 0
 var _sync_logged := false
+var _mask_dirty := false        # 刚清过遮罩：要再走一遍材质把旧 uniform 抹掉
 var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
@@ -78,6 +79,9 @@ const BUILD_FRAME_MS := 16
 
 
 func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
+	# 换区域重建：先把上一座城留下的路网/城址遮罩清干净。
+	# 不清的话新地形会照旧参数画——雪地上出现旧城的路、别处出现咸阳的纹理（同一份 uniform 污染）。
+	_reset_road_state()
 	# 旧网格先留着：第二遍重建时玩家已经在跑了，不能让他站在空气里。
 	# 新网格挂上去之后再释放旧的。
 	var old_mesh := _mesh
@@ -873,8 +877,9 @@ func _abs_path(rel: String) -> String:
 
 
 func _sync_road_uniforms() -> void:
-	if _mask_rect.z <= 1.0 or _mask_tex == null:
-		return
+	var has_mask: bool = _mask_tex != null and _mask_rect.z > 1.0
+	if not has_mask and not _mask_dirty:
+		return                      # 没遮罩、也不是刚清过：什么都不用做
 	var stack: Array = [get_tree().root]
 	var patched := 0
 	while not stack.is_empty():
@@ -888,17 +893,53 @@ func _sync_road_uniforms() -> void:
 				var mm: Material = mi.mesh.surface_get_material(0)
 				if mm is ShaderMaterial:
 					sm = mm
-			if sm != null:
-				sm.set_shader_parameter("road_mask", _mask_tex)
-				sm.set_shader_parameter("road_mask_rect", _mask_rect)
-				if _pal_rect.z > 1.0:
-					sm.set_shader_parameter("palace_rect", _pal_rect)
+			# 只碰地形着色器：以前这里对所有 ShaderMaterial 一律写 road_mask/palace_rect，
+			# 会把地形遮罩怼到别的材质上——这也是"纹理串味"的一条来源
+			if sm != null and sm.shader != null \
+					and String(sm.shader.resource_path).ends_with("shaders/terrain.gdshader"):
+				if has_mask:
+					sm.set_shader_parameter("road_mask", _mask_tex)
+					sm.set_shader_parameter("road_mask_rect", _mask_rect)
+					if _pal_rect.z > 1.0:
+						sm.set_shader_parameter("palace_rect", _pal_rect)
+				else:
+					sm.set_shader_parameter("road_mask", null)
+					sm.set_shader_parameter("road_mask_rect", Vector4.ZERO)
+					sm.set_shader_parameter("palace_rect", Vector4.ZERO)
 				patched += 1
 		for c in n.get_children():
 			stack.append(c)
-	if patched > 0 and not _sync_logged:
+	if has_mask and patched > 0 and not _sync_logged:
 		_sync_logged = true
 		print("[地形] 重贴路网 uniform：%d 个材质" % patched)
+	elif not has_mask and patched > 0:
+		print("[地形] 已清掉 %d 个材质上的路网遮罩" % patched)
+	_mask_dirty = false
+
+
+## 清掉上一座城留下的路网/城址遮罩（只动「城与道路」这一组，不碰玩家/相机/植被）
+func _reset_road_state() -> void:
+	_mask_tex = null
+	_mask_rect = Vector4.ZERO
+	_pal_rect = Vector4.ZERO
+	_road_blocks = []
+	_road_markets = []
+	_sync_logged = false
+	_mask_dirty = true
+	if _mat_cache != null:
+		_mat_cache.set_shader_parameter("road_mask", null)
+		_mat_cache.set_shader_parameter("road_mask_rect", Vector4.ZERO)
+		_mat_cache.set_shader_parameter("palace_rect", Vector4.ZERO)
+		_mat_cache.set_shader_parameter("block_count", 0)
+		_mat_cache.set_shader_parameter("market_count", 0)
+		var zb: Array[Vector4] = []
+		for i in 6:
+			zb.append(Vector4.ZERO)
+		_mat_cache.set_shader_parameter("road_block", zb)
+		var zm: Array[Vector4] = []
+		for i in 2:
+			zm.append(Vector4.ZERO)
+		_mat_cache.set_shader_parameter("market_rect", zm)
 
 
 func _process(_dt: float) -> void:
