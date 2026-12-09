@@ -1822,6 +1822,9 @@ func _start_game() -> void:
 					_soul_pos = Vector3(float(pp[0]), float(pp[1]), float(pp[2]))
 					_cam.global_position = _soul_pos
 					print("[调试] 灵魂机位 -> ", _soul_pos)
+			if str(a).begins_with("--soulyaw="):
+				_soul_yaw = deg_to_rad(float(str(a).substr(11)))
+				print("[调试] 灵魂朝向 -> %.0f°" % rad_to_deg(_soul_yaw))
 		_soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
 
 	# 每 30 秒自动存

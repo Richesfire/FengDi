@@ -998,6 +998,28 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_granary_l", Vector3(cx + 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
 		_market_tint(cx, mz, 130.0)
+		# 市墙：300 m 一边 = 12 m × 25 段，四边共 100 段；市门 12 m 整段替换、朝主路
+		# 西市（sx<0）的临街面是东侧（x 在 300 m 网格路上），东市是西侧
+		var mh: float = 150.0
+		for sd: int in 4:
+			var yaw2: float = 0.0 if sd < 2 else PI * 0.5
+			var gate_slot: int = -1
+			if sd == 3 and sx < 0.0:
+				gate_slot = 12          # 东侧中间一段
+			elif sd == 2 and sx > 0.0:
+				gate_slot = 12          # 西侧中间一段
+			for k in 25:
+				var off: float = -144.0 + 12.0 * float(k)
+				var is_gate: bool = (k == gate_slot)
+				var nm: String = "cn_market_gate" if is_gate else "cn_market_wall"
+				if sd < 2:
+					var pz2: float = mz + (mh if sd == 0 else -mh)
+					var px2: float = cx + off
+					_place(nm, Vector3(px2, _ground_y(px2, pz2), pz2), yaw2)
+				else:
+					var px3: float = cx + (mh if sd == 3 else -mh)
+					var pz3: float = mz + off
+					_place(nm, Vector3(px3, _ground_y(px3, pz3), pz3), yaw2)
 
 	# —— 御道：行道树 + 明沟 + 宫门踏道 + 宫内甬道 ——
 	var trans_z: float = gate_z + 18.0
