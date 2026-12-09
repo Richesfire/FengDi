@@ -979,7 +979,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
 		var g0: float = _ground_y(cx, mz)
-		audit_fixed.append(["market", cx, mz, 130.0, 130.0])
+		audit_fixed.append(["market", cx, mz, 144.0, 144.0])
 		for i in 3:
 			for j in 3:
 				var px: float = cx - 90.0 + 90.0 * float(i)
@@ -998,9 +998,10 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_granary_l", Vector3(cx + 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
 		_market_tint(cx, mz, 130.0)
-		# 市墙：300 m 一边 = 12 m × 25 段，四边共 100 段；市门 12 m 整段替换、朝主路
+		# 市墙：四边各内缩 6 m（300 → 288 = 12 m × 24 段），四面都不压 64 m 巷的街心；
+		# 市门仍只保留临主路一侧的一座，整段替换。巷子到墙为止是有意为之（市是封闭院落）。
 		# 西市（sx<0）的临街面是东侧（x 在 300 m 网格路上），东市是西侧
-		var mh: float = 150.0
+		var mh: float = 144.0
 		for sd: int in 4:
 			var yaw2: float = 0.0 if sd < 2 else PI * 0.5
 			var gate_slot: int = -1
@@ -1008,8 +1009,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 				gate_slot = 12          # 东侧中间一段
 			elif sd == 2 and sx > 0.0:
 				gate_slot = 12          # 西侧中间一段
-			for k in 25:
-				var off: float = -144.0 + 12.0 * float(k)
+			for k in 24:
+				var off: float = -138.0 + 12.0 * float(k)
 				var is_gate: bool = (k == gate_slot)
 				var nm: String = "cn_market_gate" if is_gate else "cn_market_wall"
 				if sd < 2:
