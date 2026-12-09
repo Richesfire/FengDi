@@ -402,9 +402,10 @@ func _bake_road_mask(cx: float, cz: float, half: float) -> void:
 	while terr != null and not terr.has_method("set_road_mask"):
 		terr = terr.get_parent()
 	if terr != null:
-		# 地形可能在城市之后重建 → 延迟一帧再设，保证落在最终材质上
-		terr.set_road_mask(img, Vector4(cx, cz, half, half))
-		terr.call_deferred("set_road_mask", img, Vector4(cx, cz, half, half))
+		# 带上 build 序号：地形可能在城市之后重建，晚到的延迟调用会被丢掉（旧城遮罩不能再写回新地形）
+		var seq: int = int(terr.get("build_seq")) if terr.get("build_seq") != null else -1
+		terr.set_road_mask(img, Vector4(cx, cz, half, half), seq)
+		terr.call_deferred("set_road_mask", img, Vector4(cx, cz, half, half), seq)
 
 
 func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float, bz: float,

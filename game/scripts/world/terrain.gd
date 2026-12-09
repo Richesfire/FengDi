@@ -36,6 +36,8 @@ var _pal_rect := Vector4(0, 0, 0, 0)
 var _sync_tick := 0
 var _sync_logged := false
 var _mask_dirty := false        # 刚清过遮罩：要再走一遍材质把旧 uniform 抹掉
+var build_seq := 0              # terrain.build() 的序号：城遮罩带着它，晚到的旧遮罩会被丢弃
+var _mask_seq := -1             # 当前这份遮罩属于哪一次 build
 var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
@@ -81,6 +83,7 @@ const BUILD_FRAME_MS := 16
 func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 	# 换区域重建：先把上一座城留下的路网/城址遮罩清干净。
 	# 不清的话新地形会照旧参数画——雪地上出现旧城的路、别处出现咸阳的纹理（同一份 uniform 污染）。
+	build_seq += 1
 	_reset_road_state()
 	# 旧网格先留着：第二遍重建时玩家已经在跑了，不能让他站在空气里。
 	# 新网格挂上去之后再释放旧的。
@@ -919,6 +922,8 @@ func _sync_road_uniforms() -> void:
 
 ## 清掉上一座城留下的路网/城址遮罩（只动「城与道路」这一组，不碰玩家/相机/植被）
 func _reset_road_state() -> void:
+	print("[地形] build#%d 清城态（清前 mask=%s rect=%s）"
+			% [build_seq, str(_mask_tex != null), str(_mask_rect)])
 	_mask_tex = null
 	_mask_rect = Vector4.ZERO
 	_pal_rect = Vector4.ZERO
@@ -926,6 +931,7 @@ func _reset_road_state() -> void:
 	_road_markets = []
 	_sync_logged = false
 	_mask_dirty = true
+	_mask_seq = -1
 	if _mat_cache != null:
 		_mat_cache.set_shader_parameter("road_mask", null)
 		_mat_cache.set_shader_parameter("road_mask_rect", Vector4.ZERO)
@@ -1002,13 +1008,27 @@ func set_palace_rect(rect: Vector4) -> void:
 		_apply_mask_uniforms(_mat_cache)
 
 
-func set_road_mask(img: Image, rect: Vector4) -> void:
+func set_road_mask(img: Image, rect: Vector4, seq: int = -1) -> void:
+	# seq 是 city_kit2 建城那一刻的 terrain.build 序号：晚到的延迟调用（上一轮重建留下的）
+	# 直接丢掉，否则会把新地形刚清好的遮罩又写回旧城的数据。
+	if seq >= 0 and seq != build_seq:
+		print("[地形] 丢弃过期遮罩（来自 build#%d，当前 build#%d）" % [seq, build_seq])
+		return
 	_mask_tex = ImageTexture.create_from_image(img)
 	_mask_rect = rect
+	_mask_seq = build_seq
 	if _mat_cache != null:
 		_apply_mask_uniforms(_mat_cache)
 	call_deferred("_sync_road_uniforms")
-	print("[地形] 道路遮罩 %dx%d rect=%s" % [img.get_width(), img.get_height(), str(rect)])
+	var lit := 0
+	var n := img.get_width() * img.get_height()
+	for y in range(0, img.get_height(), 4):
+		for x in range(0, img.get_width(), 4):
+			if img.get_pixel(x, y).r > 0.5:
+				lit += 1
+	print("[地形] 道路遮罩 %dx%d rect=%s｜build#%d｜白像素约 %d/%d"
+			% [img.get_width(), img.get_height(), str(rect), build_seq,
+			lit * 16, n])
 
 
 func _apply_mask_uniforms(m: ShaderMaterial) -> void:
