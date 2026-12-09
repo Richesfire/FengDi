@@ -349,8 +349,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			wi.mesh = weng_mesh
 			wi.position = Vector3(wx, h, wz)
 			wi.rotation.y = gyaw
-			# 现实瓮城约 70×48，模型 36×20 → 放大（高度只抬 5%，避免高过城墙）
-			const WS := Vector3(1.90, 1.05, 2.40)
+			# 现实瓮城约 70×48，模型 36×20；**宽度不缩放**，让内宽 24 与 cn_gate 的门洞对齐，
+			# 侧墙正好接在门洞两侧（以前 X 放大 1.9 倍 → 内宽 45.6，墙体与门洞错台）
+			const WS := Vector3(1.0, 1.05, 2.40)
 			wi.scale = WS
 			add_child(wi)
 			# 碰撞：左右墙 + 端墙（按放大后的尺寸）
