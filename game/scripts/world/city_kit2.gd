@@ -100,7 +100,7 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 
 	# ---------------- 填院落 ----------------
 	var span: float = half - 30.0
-	var pitch_x := 34.0
+	var pitch_x := 32.0
 	var pitch_z := 28.0
 	var per_x := int(span * 2.0 / pitch_x)
 	var per_z := int(span * 2.0 / pitch_z)
@@ -109,8 +109,8 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	var cand: Array = []
 	for iz in per_z:
 		for ix in per_x:
-			# 对齐巷道：中心在 16 + 32k，64 m 巷道正好落在两个街区之间的 4 m 缝
-			var bx: float = x + 17.0 + (float(ix) - float(per_x - 1) * 0.5) * pitch_x
+			# 对齐巷道：中心在 16 + 32k，64 m 主巷正好落在两个街区之间的缝里
+			var bx: float = x + 16.0 + (float(ix) - float(per_x - 1) * 0.5) * pitch_x
 			var bz: float = z + 14.0 + (float(iz) - float(per_z - 1) * 0.5) * pitch_z
 			var dx: float = absf(bx - x)
 			var dz: float = absf(bz - z)
@@ -130,7 +130,8 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 					break
 			if blocked:
 				continue
-			if rng.randf() < 0.10:
+			# 空地率：用户要求 20–30%，别太整齐
+			if rng.randf() < 0.24:
 				continue
 			var jx: float = bx + rng.randf_range(-0.6, 0.6)
 			var jz: float = bz + rng.randf_range(-0.6, 0.6)
@@ -358,7 +359,7 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		var ax: float = -inn
 		while ax <= inn:
 			_road_strip(st, [], wcx + ax, wcz - inn, wcx + ax, wcz + inn, 2.2, true)
-			ax += 34.0
+			ax += 32.0      # 次级巷：32 m 一道，与院落模数（中心 16 + 32k）对齐
 		var az: float = -inn
 		while az <= inn:
 			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
@@ -1260,7 +1261,8 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 	var nz: int = int(hw * 2.0 / step_z)
 	for ix in nx:
 		for iz in nz:
-			if rng.randf() < 0.0:
+			# 坊内空地：以前是 0（满铺），现在 26%
+			if rng.randf() < 0.26:
 				continue
 			var bx: float = cx - hw + step_x * (float(ix) + 0.5)
 			var bz: float = cz - hw + step_z * (float(iz) + 0.5)
