@@ -27,6 +27,7 @@ var _x := 0.0
 var _z := 0.0
 var _market_rects: Array = []
 var _wards: Array = []
+var _ward_pts := {}      # 坊中心 -> 该坊已放院落中心（巷道按它的缝生成，保证不穿院子）
 var audit_yards: Array = []
 var audit_wards: Array = []
 var audit_roads: Array = []
@@ -350,22 +351,36 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		_road_strip(st, [], cx + dvec.x * (half - 30.0), cz + dvec.z * (half - 30.0),
 				cx + dvec.x * (half + 110.0), cz + dvec.z * (half + 110.0),
 				12.0, absf(dvec.z) > 0.5)
-	# 坊内巷：落在「两排院子之间的缝心」上
-	#   院心 = 16 + 32k（_ward / 填院落两处都按这个排）
-	#   缝心 = 32 + 32k（= 32 的整数倍）← 巷道必须走这条，以前拿 -inn 起排，正好差 16 m，压到院墙上
+	# 坊内巷：只走在两个院子之间的缝里（按已放院落的中点算，不穿院子整体）
 	for wd in _wards:
 		var wcx: float = float(wd[0])
 		var wcz: float = float(wd[1])
 		var wsz: float = float(wd[2])
 		var inn: float = wsz * 0.5 - 8.0
-		var ax: float = -floor(inn / 32.0) * 32.0
-		while ax <= inn:
-			_road_strip(st, [], wcx + ax, wcz - inn, wcx + ax, wcz + inn, 2.2, true)
-			ax += 32.0
-		var az: float = -floor(inn / 28.0) * 28.0
-		while az <= inn:
-			_road_strip(st, [], wcx - inn, wcz + az, wcx + inn, wcz + az, 2.2, false)
-			az += 28.0
+		var pts: Array = _ward_pts.get(Vector2i(int(wcx), int(wcz)), [])
+		if pts.is_empty():
+			continue
+		var xs := {}
+		var zs := {}
+		for pt in pts:
+			xs[snappedf(float(pt.x), 0.1)] = true
+			zs[snappedf(float(pt.y), 0.1)] = true
+		var xa: Array = xs.keys()
+		xa.sort()
+		for i in range(1, xa.size()):
+			var a: float = float(xa[i - 1])
+			var b: float = float(xa[i])
+			if b - a >= 24.0:                  # 两列院子之间有缝才画
+				var midx: float = (a + b) * 0.5
+				_road_strip(st, [], midx, wcz - inn, midx, wcz + inn, 2.2, true)
+		var za: Array = zs.keys()
+		za.sort()
+		for i in range(1, za.size()):
+			var a2: float = float(za[i - 1])
+			var b2: float = float(za[i])
+			if b2 - a2 >= 16.0:                # 两排院子之间有缝才画
+				var midz: float = (a2 + b2) * 0.5
+				_road_strip(st, [], wcx - inn, midz, wcx + inn, midz, 2.2, false)
 	# 不再生成路面几何：路面完全走着色器纹理
 	# 遮罩范围比城墙大 120 m，好让城门引道延伸到城外（以前裁在 ±half，门外没路）
 	_bake_road_mask(cx, cz, half + 120.0)
@@ -401,6 +416,41 @@ func _bake_road_mask(cx: float, cz: float, half: float) -> void:
 			if img.get_pixel(xx, yy).r > 0.5:
 				lit += 1
 	print("[城池] 路网遮罩 白像素 %d / %d" % [lit, n * n])
+	# —— 临时对照图（只看都级）：院墙红 / 巷道绿，画在同一坐标空间，用来判断是整体平移还是步长错 ——
+	if half > 1000.0 and OS.get_cmdline_user_args().has("--maskdebug"):
+		var dbg := Image.create(n, n, false, Image.FORMAT_RGB8)
+		dbg.fill(Color(0.10, 0.10, 0.12))
+		for yd in audit_yards:
+			var yx: float = float(yd[0])
+			var yz: float = float(yd[1])
+			var yw: float = float(yd[2])
+			var yh: float = float(yd[3])
+			var ax0: int = clampi(int((yx - yw - (cx - half)) * px_per_m), 0, n - 1)
+			var ax1: int = clampi(int((yx + yw - (cx - half)) * px_per_m), 0, n - 1)
+			var az0: int = clampi(int((yz - yh - (cz - half)) * px_per_m), 0, n - 1)
+			var az1: int = clampi(int((yz + yh - (cz - half)) * px_per_m), 0, n - 1)
+			for py in range(az0, az1 + 1):
+				for px in range(ax0, ax1 + 1):
+					dbg.set_pixel(px, py, Color(0.78, 0.22, 0.18))
+		for seg in audit_roads:
+			var mx2: float = float(seg[0])
+			var mz2: float = float(seg[1])
+			var hx2: float = float(seg[2])
+			var hz2: float = float(seg[3])
+			var bx0: int = clampi(int((mx2 - hx2 - (cx - half)) * px_per_m), 0, n - 1)
+			var bx1: int = clampi(int((mx2 + hx2 - (cx - half)) * px_per_m), 0, n - 1)
+			var bz0: int = clampi(int((mz2 - hz2 - (cz - half)) * px_per_m), 0, n - 1)
+			var bz1: int = clampi(int((mz2 + hz2 - (cz - half)) * px_per_m), 0, n - 1)
+			for py in range(bz0, bz1 + 1):
+				for px in range(bx0, bx1 + 1):
+					dbg.set_pixel(px, py, Color(0.25, 0.90, 0.35))
+		var out_path: String = ProjectSettings.globalize_path("res://../artifacts/mask_debug.png")
+		DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+		dbg.save_png(out_path)
+		var w0: Array = _wards[0] if _wards.size() > 0 else [0, 0, 0]
+		print("[对照] 城原点 (%.1f, %.1f)｜院 %d 个｜巷段 %d 条｜第一个坊原点 (%.1f, %.1f)｜mask rect 原点 (%.1f, %.1f)｜ext %.0f｜图 %s"
+				% [cx, cz, audit_yards.size(), audit_roads.size(),
+				float(w0[0]), float(w0[1]), cx - half, cz - half, half, out_path])
 	var terr := get_parent()
 	while terr != null and not terr.has_method("set_road_mask"):
 		terr = terr.get_parent()
@@ -1286,6 +1336,7 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 	# 这样坊内巷（32 的整数倍 / 28 的整数倍）正好落在两排院子中间的 4 m 缝里（院落 28 宽 → 缝 4 m，巷 2.2 m 居中）
 	var nx: int = int((hw * 2.0 - 20.0) / step_x)
 	var nz: int = int((hw * 2.0 - 20.0) / step_z)
+	var pts: Array = []
 	for ix in nx:
 		for iz in nz:
 			# 坊内空地：以前是 0（满铺），现在 26%
@@ -1295,6 +1346,8 @@ func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> voi
 			var bz: float = cz + 14.0 + (float(iz) - float(nz - 1) * 0.5) * step_z
 			var yaw: float = 0.0 if (iz % 2 == 0) else PI
 			_courtyard_sized(bx, bz, _ground_y(bx, bz), YARD_W, YARD_D, yaw, rng, false)
+			pts.append(Vector2(bx, bz))
+	_ward_pts[Vector2i(int(cx), int(cz))] = pts
 
 
 ## 墙圈；openings = [[侧(0=南1=北2=西3=东), 沿墙中心偏移, 半宽], ...] 用于开门洞
