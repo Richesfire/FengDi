@@ -1071,7 +1071,7 @@ func _open_wait() -> void:
 		toast("附近有敌人，无法等待")
 		return
 	player.set_process_input(false)
-	wait_menu.open("当前：%s　·　选一个时长" % _clock_text())
+	wait_menu.open(clock_min, "当前：%s" % _clock_text())
 
 
 func _do_wait(hours: int) -> void:
@@ -1084,6 +1084,8 @@ func _do_wait(hours: int) -> void:
 		hud_minimap.queue_redraw()
 	toast("等待 %d 小时" % hours)
 	print("[等待] +%d 小时 → %s" % [hours, _clock_text()])
+	# 等完回到操作状态：重新捕获鼠标（菜单期间是可见模式）
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _open_settings() -> void:
@@ -1847,6 +1849,9 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
 			and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT \
 			and not sheet_open and not map_open and not _soul \
+			and (wait_menu == null or not wait_menu.visible) \
+			and (pause_menu == null or not pause_menu.visible) \
+			and (settings_menu == null or not settings_menu.visible) \
 			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
