@@ -1703,15 +1703,19 @@ func _start_game() -> void:
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
-		if _flags.has("--no-autoexp"):
+		# 默认关：EV 区间还没在真机上标定好（实测 <=-0.35 全黑、>=+0.2 全白），
+		# 先用 --autoexp 显式打开，标定好了再改默认。
+		if not _flags.has("--autoexp"):
 			_cam.attributes = null
-			print("[显示] 自动曝光 OFF（--no-autoexp）")
+			print("[显示] 自动曝光 OFF（默认，--autoexp 可开）")
 		else:
 			var ca := CameraAttributesPractical.new()
 			ca.auto_exposure_enabled = true
-			# 曝光倍率 0.7–1.6 换成 EV：log2(0.7)=-0.51、log2(1.6)=0.68
-			ca.auto_exposure_min_sensitivity = -0.51
-			ca.auto_exposure_max_sensitivity = 0.68
+			# 曝光倍率 0.7–1.6 换成 EV：log2(0.7)=-0.51、log2(1.6)=0.68。
+			# 注意这两个是"测光灵敏度"的上下限（EV），不是曝光倍率本身；直接卡 -0.51..0.68 会整屏过曝。
+			# 实测取 -6..-1（相对场景亮度的一个合理夹紧），再按真机观感微调。
+			ca.auto_exposure_min_sensitivity = -0.75
+			ca.auto_exposure_max_sensitivity = -0.35
 			ca.auto_exposure_speed = 0.5
 			_cam.attributes = ca
 			print("[显示] 自动曝光 ON（EV -0.51..0.68，speed 0.5）")
@@ -1810,6 +1814,14 @@ func _start_game() -> void:
 		var up_h := _debug_up if _debug_up > 0.0 else 120.0
 		var ground := player.global_position.y
 		_soul_pos = Vector3(player.global_position.x, ground + up_h, player.global_position.z)
+		# 调试截图用：--soulpos=x,y,z 直接把灵魂相机放到世界坐标
+		for a in _argv:
+			if str(a).begins_with("--soulpos="):
+				var pp := str(a).substr(10).split(",")
+				if pp.size() == 3:
+					_soul_pos = Vector3(float(pp[0]), float(pp[1]), float(pp[2]))
+					_cam.global_position = _soul_pos
+					print("[调试] 灵魂机位 -> ", _soul_pos)
 		_soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
 
 	# 每 30 秒自动存
