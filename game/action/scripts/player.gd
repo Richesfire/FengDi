@@ -419,7 +419,8 @@ func _can_dismount() -> bool:
 	if cam_pitch > -0.55:            # 必须低头（往下看）
 		return false
 	var tier: int = int(mount_horse.get("_gait_tier"))
-	return tier == 2                 # 2 = trot 小跑
+	# 0=停 1=走 2=小跑 3=疾驰：停/走/小跑都能下，疾驰不让下（会摔）
+	return tier <= 2
 
 
 func _update_mount_prompt() -> void:
