@@ -4062,6 +4062,17 @@ func _setup_world() -> void:
 	env.fog_density = 0.0000011
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.46
+	# 自动曝光（用户 2026-12-09 选 A）：地形的明暗差太大，固定曝光会一边过曝一边发黑。
+	# 曝光倍率卡在 0.7–1.6，换成 Godot 的 EV（log2）：log2(0.7)=-0.51、log2(1.6)=0.68。
+	# 速度放慢到 0.5，免得镜头一转就"呼吸"。
+	if not _flags.has("--no-autoexp"):
+		env.auto_exposure_enabled = true
+		env.auto_exposure_min = -0.51
+		env.auto_exposure_max = 0.68
+		env.auto_exposure_speed = 0.5
+	else:
+		env.auto_exposure_enabled = false
+		print("[诊断] 自动曝光已关闭")
 	if _flags.has("--no-fog"):
 		print("[诊断] 雾已关闭")
 	we.environment = env

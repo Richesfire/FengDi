@@ -846,6 +846,34 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_place("cn_palace_hall", Vector3(x, _ground_y(x, hz), hz), 0.0)
 	# 后寝：正殿 0.6 倍（24×14.4），贴正殿背后留 20 m 间距
 	_lp_scaled(x, hz - 39.2, 0.0, "cn_palace_hall", 0.6, 0.0, 0.0)
+	# 阙楼台基：3.5 m 夯土台，cn_steps 收边（两层 × 四边）。不拉高模型，免得斗拱/檐口比例走样
+	for sx: float in [-1.0, 1.0]:
+		var qx: float = x + sx * 36.0
+		var qz: float = pal_z + pal_d * 0.5 + 18.0
+		var qy: float = _ground_y(qx, qz)
+		for lay in 2:
+			var ring: float = 6.6 - 1.3 * float(lay)
+			var ry: float = qy + 1.92 * float(lay)
+			_place("cn_steps", Vector3(qx, ry, qz + ring), 0.0)
+			_place("cn_steps", Vector3(qx, ry, qz - ring), PI)
+			_place("cn_steps", Vector3(qx + ring, ry, qz), PI * 0.5)
+			_place("cn_steps", Vector3(qx - ring, ry, qz), -PI * 0.5)
+	# 东西配殿（面阔 24：两间 12 m 并排，距中轴 43–67 m）+ 廊庑三面围合，中间留 60×80 广场
+	for sx2: float in [-1.0, 1.0]:
+		for k2 in 2:
+			var hx: float = x + sx2 * (49.0 + 12.0 * float(k2))
+			_place("cn_hall", Vector3(hx, _ground_y(hx, hz), hz), 0.0)
+		# 北边：配殿 ↔ 正殿
+		for k3 in 4:
+			var cx2: float = x + sx2 * (23.0 + 6.0 * float(k3))
+			_place("cn_corridor", Vector3(cx2, _ground_y(cx2, hz), hz), 0.0)
+		# 东/西边：沿广场两侧往南，到宫门内侧
+		var cz2: float = hz - 4.0
+		var gz_edge: float = pal_z + pal_d * 0.5
+		while cz2 > gz_edge - 10.0:
+			var cx3: float = x + sx2 * 43.0
+			_place("cn_corridor", Vector3(cx3, _ground_y(cx3, cz2), cz2), PI * 0.5)
+			cz2 -= 4.0
 	# 廊庑：正殿前东西两列
 	for sx: float in [-1.0, 1.0]:
 		for k in 7:
