@@ -1701,6 +1701,20 @@ func _start_game() -> void:
 		player = load("res://action/scenes/player.tscn").instantiate()
 		add_child(player)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
+	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
+	if _cam != null:
+		if _flags.has("--no-autoexp"):
+			_cam.attributes = null
+			print("[显示] 自动曝光 OFF（--no-autoexp）")
+		else:
+			var ca := CameraAttributesPractical.new()
+			ca.auto_exposure_enabled = true
+			# 曝光倍率 0.7–1.6 换成 EV：log2(0.7)=-0.51、log2(1.6)=0.68
+			ca.auto_exposure_min_sensitivity = -0.51
+			ca.auto_exposure_max_sensitivity = 0.68
+			ca.auto_exposure_speed = 0.5
+			_cam.attributes = ca
+			print("[显示] 自动曝光 ON（EV -0.51..0.68，speed 0.5）")
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
 	var sp := _spawn_position()
@@ -4062,17 +4076,8 @@ func _setup_world() -> void:
 	env.fog_density = 0.0000011
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.46
-	# 自动曝光（用户 2026-12-09 选 A）：地形的明暗差太大，固定曝光会一边过曝一边发黑。
-	# 曝光倍率卡在 0.7–1.6，换成 Godot 的 EV（log2）：log2(0.7)=-0.51、log2(1.6)=0.68。
-	# 速度放慢到 0.5，免得镜头一转就"呼吸"。
-	if not _flags.has("--no-autoexp"):
-		env.auto_exposure_enabled = true
-		env.auto_exposure_min = -0.51
-		env.auto_exposure_max = 0.68
-		env.auto_exposure_speed = 0.5
-	else:
-		env.auto_exposure_enabled = false
-		print("[诊断] 自动曝光已关闭")
+	# 自动曝光不在 Environment 上（那是 4.3 之前的 API），要挂在 Camera3D 的 CameraAttributes 上，
+	# 见 _start_game 里拿到 _cam 之后。这里只留 ACES 与基础曝光。
 	if _flags.has("--no-fog"):
 		print("[诊断] 雾已关闭")
 	we.environment = env
