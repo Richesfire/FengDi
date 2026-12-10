@@ -27,6 +27,8 @@ var _x := 0.0
 var _z := 0.0
 var _market_rects: Array = []
 var _wards: Array = []
+var _mesh_tris := {}
+var _mesh_cnt := {}
 var _ward_pts := {}      # 坊中心 -> 该坊已放院落中心（巷道按它的缝生成，保证不穿院子）
 var audit_yards: Array = []
 var audit_wards: Array = []
@@ -1123,6 +1125,13 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		iz2 += 1
 		if iz2 > 20:
 			break
+	# 御道：中央 12 m 单独用 cn_palace_path 再铺一层、抬高 6 cm（自己的牙石边就是甬道线），
+	# 不再靠 shader 给石板染色
+	var lz4: float = plz0
+	while lz4 > plz1:
+		for sxl2: float in [-3.0, 3.0]:
+			_place("cn_palace_path", Vector3(x + sxl2, _ground_y(x + sxl2, lz4) + 0.06, lz4), 0.0)
+		lz4 -= 3.0
 	# 宫内两列树（东西墙内）
 	for sxp: float in [-1.0, 1.0]:
 		var pzt: float = pal_z - pal_d * 0.5 + 30.0
@@ -1590,7 +1599,33 @@ func _flush_instances() -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(mmi)
 		total += list.size()
+		# 面数占比（--meshstats 时打印）：按构件名累计三角形数与实例数
+		if OS.get_cmdline_user_args().has("--meshstats"):
+			var tri := 0
+			var st := mesh.get_surface_count()
+			for si in st:
+				var arr := mesh.surface_get_arrays(si)
+				var idxs = arr[Mesh.ARRAY_INDEX]
+				if idxs != null and (idxs as PackedInt32Array).size() > 0:
+					tri += (idxs as PackedInt32Array).size() / 3
+				else:
+					var vs = arr[Mesh.ARRAY_VERTEX]
+					if vs != null:
+						tri += (vs as PackedVector3Array).size() / 3
+			_mesh_tris[base_nm] = int(_mesh_tris.get(base_nm, 0)) + tri * list.size()
+			_mesh_cnt[base_nm] = int(_mesh_cnt.get(base_nm, 0)) + list.size()
 	print("[城池] 合批 %d 件 / %d 种" % [total, _inst.size()])
+	if OS.get_cmdline_user_args().has("--meshstats"):
+		var rows: Array = []
+		for k in _mesh_tris.keys():
+			rows.append([k, int(_mesh_tris[k]), int(_mesh_cnt.get(k, 0))])
+		rows.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+		print("[面数] 按构件排序（三角形总数 / 实例数）：")
+		var acc := 0
+		for r in rows:
+			acc += int(r[1])
+			print("[面数]   %-24s %10d 面  ×%5d 件" % [String(r[0]), int(r[1]), int(r[2])])
+		print("[面数] 合计 %d 面" % acc)
 
 
 func _mesh(name: String) -> Mesh:
