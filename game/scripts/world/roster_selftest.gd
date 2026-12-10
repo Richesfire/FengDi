@@ -10,6 +10,24 @@ const Equip := preload("res://scripts/world/equipment.gd")
 const Inv := preload("res://scripts/world/inventory.gd")
 const TROOPS := "res://data/generated/troops.json"
 
+## 假库存：只为逼出 roster 的 "internal" 码（防御分支）。只实现 roster 用到的那几个方法。
+class DeadInventory extends RefCounted:
+	func count(_item_id: String) -> int:
+		return 1
+
+	func equipped_by(_soldier_id: String) -> Dictionary:
+		return {}
+
+	func equip_to(_soldier, _slot: String, _item_id: String, _equipment) -> bool:
+		return false
+
+	func unequip_from(_soldier, _slot: String, _equipment) -> bool:
+		return false
+
+	func list() -> Array:
+		return []
+
+
 var fails := 0
 var checks := 0
 
@@ -32,6 +50,8 @@ func _initialize() -> void:
 	_available()
 	_summary()
 	_no_side_effects()
+	_precheck()
+	_reasons()
 
 	print("")
 	if fails == 0:
@@ -90,6 +110,10 @@ func _bind() -> void:
 
 func near_zero(f: float) -> bool:
 	return absf(f) < 0.0001
+
+
+func j(v) -> String:
+	return JSON.stringify(v)
 
 
 # 3) 列表
@@ -239,3 +263,127 @@ func _no_side_effects() -> void:
 	ok(roster.avg_morale() > 0.0, "士气没被清零")
 	ok(party.count() == 2, "party.count() 一致")
 	ok(party.max_size() == 25, "party.max_size() 一致")
+
+# 11) can_equip 预检：只读、给 UI 置灰用
+func _precheck() -> void:
+	print("")
+	print("---- can_equip 预检 ----")
+	var unbound := Roster.new()
+	var p0: Dictionary = unbound.can_equip("s_0001", "头", "qin_helm_t1")
+	ok(not bool(p0["ok"]) and str(p0["reason"]).begins_with("not_bound"), "没 bind → not_bound")
+
+	world()
+	ok(bool(roster.bind(party, equip, inv)), "（这一段重新 bind）")
+	inv.add_item("qin_helm_t1", 1)
+	var pre: Dictionary = roster.can_equip("s_0001", "头", "qin_helm_t1")
+	for k in ["ok", "reason", "need", "have", "strength_ok"]:
+		ok(pre.has(k), "can_equip 返回有 %s" % k)
+	ok(typeof(pre["ok"]) == TYPE_BOOL, "ok 是 bool")
+	ok(typeof(pre["reason"]) == TYPE_STRING, "reason 是 String")
+	ok(typeof(pre["need"]) == TYPE_INT, "need 是 int")
+	ok(typeof(pre["have"]) == TYPE_INT, "have 是 int")
+	ok(typeof(pre["strength_ok"]) == TYPE_BOOL, "strength_ok 是 bool")
+	ok(bool(pre["ok"]) and str(pre["reason"]) == "", "有货 + 空槽 → ok，reason 空")
+	ok(int(pre["need"]) == 0 and bool(pre["strength_ok"]), "布巾不需力量，strength_ok true")
+
+	# 预检是只读的：调完什么都不许变
+	var stock_before := j(inv.to_dict())
+	var party_before := j(party.to_dict())
+	for i in 3:
+		roster.can_equip("s_0001", "头", "qin_helm_t1")
+	ok(j(inv.to_dict()) == stock_before and j(party.to_dict()) == party_before, "预检不改库存、不改队伍")
+	ok(roster.last_reason == "", "预检也不碰 last_reason")
+
+	var pre_no: Dictionary = roster.can_equip("s_0001", "身", "qin_body_t6")
+	ok(not bool(pre_no["ok"]) and str(pre_no["reason"]).begins_with("no_stock"), "没货 → no_stock")
+	ok(int(pre_no["need"]) == 9 and not bool(pre_no["strength_ok"]),
+		"顺便报 need 9（T6 札甲）/ strength_ok false（力 0）")
+
+	var pre_ws: Dictionary = roster.can_equip("s_0001", "头", "qin_body_t4")
+	ok(not bool(pre_ws["ok"]) and str(pre_ws["reason"]).begins_with("wrong_slot"), "身甲进头 → wrong_slot")
+	var pre_ws2: Dictionary = roster.can_equip("s_0001", "腰", "qin_body_t4")
+	ok(not bool(pre_ws2["ok"]) and str(pre_ws2["reason"]).begins_with("wrong_slot"), "没有的槽 → wrong_slot")
+	var pre_nf: Dictionary = roster.can_equip("s_9999", "头", "qin_helm_t1")
+	ok(not bool(pre_nf["ok"]) and str(pre_nf["reason"]).begins_with("not_found"), "坏兵 → not_found")
+	var pre_nf2: Dictionary = roster.can_equip("s_0001", "头", "没有这件")
+	ok(not bool(pre_nf2["ok"]) and str(pre_nf2["reason"]).begins_with("not_found"), "坏装备 → not_found")
+
+	# 已穿同一件：ok（幂等），但 reason 告诉 UI 是"同一件"
+	ok(bool(roster.equip("s_0001", "头", "qin_helm_t1")), "先穿上")
+	var pre_same: Dictionary = roster.can_equip("s_0001", "头", "qin_helm_t1")
+	ok(bool(pre_same["ok"]) and str(pre_same["reason"]).begins_with("same_item"), "已穿这件 → ok + same_item")
+
+	# 力量不足：ok 仍 true（04 §6 照穿打折），strength_ok false
+	inv.add_item("qin_body_t4", 1)
+	var pre_str: Dictionary = roster.can_equip("s_0001", "身", "qin_body_t4")
+	ok(bool(pre_str["ok"]), "力量不足也 ok（照穿）")
+	ok(not bool(pre_str["strength_ok"]), "但 strength_ok = false")
+	ok(int(pre_str["need"]) == 5 and int(pre_str["have"]) == 0, "need 5 / have 0")
+
+	# 武器：武位可以，护甲槽不行
+	inv.add_item("w_sword_t1", 1)
+	var pre_w: Dictionary = roster.can_equip("s_0001", "武1", "w_sword_t1")
+	ok(bool(pre_w["ok"]), "武器进武1 → ok")
+	var pre_w2: Dictionary = roster.can_equip("s_0001", "头", "w_sword_t1")
+	ok(not bool(pre_w2["ok"]) and str(pre_w2["reason"]).begins_with("wrong_slot"), "武器进头 → wrong_slot")
+
+
+# 12) last_reason：每个码都要出现过
+func _reasons() -> void:
+	print("")
+	print("---- last_reason 代码 ----")
+	world()
+	ok(bool(roster.bind(party, equip, inv)), "（这一段重新 bind）")
+	inv.add_item("qin_helm_t1", 1)
+	inv.add_item("qin_body_t4", 1)
+
+	ok(roster.last_reason == "", "一开始是空的")
+	ok(typeof(roster.last_reason) == TYPE_STRING, "last_reason 是 String")
+
+	ok(bool(roster.equip("s_0001", "头", "qin_helm_t1")), "成功穿一件")
+	ok(roster.last_reason == "", "成功后 last_reason 清空")
+
+	ok(not bool(roster.equip("s_0001", "身", "qin_body_t6")), "穿没货的 T6 → 失败")
+	ok(roster.last_reason.begins_with("no_stock: "), "码是 no_stock（%s）" % roster.last_reason)
+
+	ok(not bool(roster.equip("s_9999", "头", "qin_helm_t1")), "坏兵 → 失败")
+	ok(roster.last_reason.begins_with("not_found: "), "码是 not_found（%s）" % roster.last_reason)
+
+	ok(not bool(roster.equip("s_0001", "头", "没有这件")), "坏装备 → 失败")
+	ok(roster.last_reason.begins_with("not_found: "), "码还是 not_found（%s）" % roster.last_reason)
+
+	ok(not bool(roster.equip("s_0001", "头", "qin_body_t4")), "身甲进头 → 失败")
+	ok(roster.last_reason.begins_with("wrong_slot: "), "码是 wrong_slot（%s）" % roster.last_reason)
+
+	ok(not bool(roster.equip("s_0001", "腰", "qin_body_t4")), "没有的槽 → 失败")
+	ok(roster.last_reason.begins_with("wrong_slot: "), "码还是 wrong_slot（%s）" % roster.last_reason)
+
+	ok(not bool(roster.unequip("s_0001", "腿")), "脱空槽 → 失败")
+	ok(roster.last_reason.begins_with("empty_slot: "), "码是 empty_slot（%s）" % roster.last_reason)
+
+	ok(not bool(roster.unequip("s_9999", "头")), "脱坏兵 → 失败")
+	ok(roster.last_reason.begins_with("not_found: "), "码是 not_found（%s）" % roster.last_reason)
+
+	ok(not bool(roster.unequip("s_0001", "腰")), "脱坏槽 → 失败")
+	ok(roster.last_reason.begins_with("wrong_slot: "), "码是 wrong_slot（%s）" % roster.last_reason)
+
+	# 两本账不一致：绕过 roster 直接把装备穿上，库存账不知道
+	var s2: Dictionary = party.get_soldier("s_0002")
+	equip.equip(s2, "身", "qin_body_t4")
+	var stock_before := j(inv.to_dict())
+	ok(not bool(roster.unequip("s_0002", "身")), "库存账没有这件 → 不硬来")
+	ok(roster.last_reason.begins_with("ledger_mismatch: "), "码是 ledger_mismatch（%s）" % roster.last_reason)
+	ok(j(inv.to_dict()) == stock_before, "失败不动库存账")
+	ok(str(equip.get_in_slot(s2, "身").get("id", "")) == "qin_body_t4", "也不脱装备（宁可报错）")
+
+	# 失败之后再成功，要清空
+	ok(bool(roster.equip("s_0002", "身", "qin_body_t4")), "同一个兵走正规路径穿同一件（已穿 → 幂等成功）")
+	ok(roster.last_reason == "", "成功后 last_reason 再次清空")
+
+	# internal 码：库存侧"预检过了但写入失败"（防御分支），用假库存逼出来
+	var dead := Roster.new()
+	dead.bind(party, equip, DeadInventory.new())
+	inv.add_item("qin_helm_t4", 1)
+	var r3: bool = dead.equip("s_0001", "头", "qin_helm_t4")
+	ok(not r3, "假库存写入失败 → equip 返回 false")
+	ok(dead.last_reason.begins_with("internal: "), "码是 internal（%s）" % dead.last_reason)
