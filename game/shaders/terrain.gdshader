@@ -297,9 +297,7 @@ void fragment() {
 			vec3 slab = texture(palace_tex, wpos.xz / 12.0).rgb;
 			float slab_var = texture(noise_tex, wpos.xz * 0.0045).r;
 			slab *= 0.90 + 0.20 * slab_var;
-			// 御道：宫门直通正殿的 14 m 中央通道，比广场深一档（0.78），两侧各 0.8 m 深色石带
-			float lane = step(abs(pr.x), 7.0);
-			slab = mix(slab, slab * 0.78, lane);
+			// 御道：中央通道改用几何甬道（cn_palace_path 抬高 6 cm）铺，这里只留两侧 0.8 m 深色石带
 			float edge = step(abs(abs(pr.x) - 7.6), 0.4);
 			slab = mix(slab, vec3(0.34, 0.33, 0.30), edge * 0.75);
 			ground = mix(ground, slab, 0.94);
