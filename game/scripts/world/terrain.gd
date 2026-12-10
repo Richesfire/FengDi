@@ -2179,6 +2179,19 @@ func _mm_fill(mesh: Mesh, trs: Array, cols: Array) -> MultiMesh:
 	return mm
 
 
+## T25a：该点坡度（度）。用 44 m 间距的 DEM 差分，够判断"崖面不长树"
+func _slope_deg_at(ll: Vector2) -> float:
+	var d := 0.0004
+	var h0: float = TG.dem_at(ll.x, ll.y)
+	var hx: float = TG.dem_at(ll.x + d, ll.y)
+	var hy: float = TG.dem_at(ll.x, ll.y + d)
+	var mx: float = maxf(d * 111320.0 * cos(deg_to_rad(ll.y)), 1.0)
+	var my: float = d * 111320.0
+	var gx: float = (hx - h0) / mx
+	var gy: float = (hy - h0) / my
+	return rad_to_deg(atan(sqrt(gx * gx + gy * gy)))
+
+
 func _build_vegetation(progress: Callable = Callable()) -> void:
 	if not VEG_ENABLED:
 		return
@@ -2209,6 +2222,11 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 	var count := 9000
 	var placed := 0
 	var guard := 0
+	var skip_alt := 0
+	var skip_slope := 0
+	var skip_bare := 0
+	var h_max := 0.0
+	var sl_max := 0.0
 	var ft := Time.get_ticks_msec()
 	while placed < count and guard < 42000:
 		guard += 1
@@ -2238,6 +2256,23 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var density := TG.tree_density(biome)
 		if density <= 0.0 or rng.randf() > density:
 			continue
+		# T25a 分布约束：树线 2200 m 以上不长树；坡度 > 38° 的崖面裸岩不长树；
+		# 戈壁(27)/盐碱(28)/裸岩(93) 只留 12% 的零星灌木
+		if h_rough > 2200.0:
+			skip_alt += 1
+			continue
+		var sl_deg := _slope_deg_at(ll)
+		if sl_deg > sl_max:
+			sl_max = sl_deg
+		if h_rough > h_max:
+			h_max = h_rough
+		if sl_deg > 38.0:
+			skip_slope += 1
+			continue
+		if lf == 27 or lf == 28 or biome == 93:
+			if rng.randf() > 0.12:
+				skip_bare += 1
+				continue
 		# 按距离稀疏：近处密、远处疏。三次方收尾让边缘密度真正归零，
 		# 否则最外圈还剩 45% 的树，从高空看是"一块圆盘树林"
 		var lod := clampf(1.0 - pow(rad / radius, 3.0) * 1.15, 0.0, 1.0)
@@ -2343,4 +2378,6 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 			names += sp_name + " "
 	add_child(_veg)
 	print("[植被] %d 棵 / %d 个网格，树种：%s" % [placed, buckets.size(), names])
+	print("[植被] 采样峰值：海拔 %.0f m、坡度 %.1f°；T25a 剔除：海拔>2200 m %d 次、坡度>38° %d 次、戈壁/盐碱/裸岩 %d 次"
+			% [h_max, sl_max, skip_alt, skip_slope, skip_bare])
 	await _build_props(progress)
