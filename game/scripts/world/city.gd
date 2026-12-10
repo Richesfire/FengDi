@@ -338,9 +338,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	if capital_city:
 		# 南门门道两侧各一座阙楼，间距 24 m 夹住门道，高度略高于城墙
 		var que_mesh: Mesh = _mod("cn_que")
-		print("[阙楼] que_mesh=%s  根节点子数=%d  h=%.1f half=%.1f" % [str(que_mesh), get_child_count(), h, half])
 		if que_mesh != null:
-			print("[阙楼] aabb=%s  surface=%d" % [str(que_mesh.get_aabb()), que_mesh.get_surface_count()])
 			var n0 := get_child_count()
 			for sgn: float in [-1.0, 1.0]:
 				var qx: float = x + sgn * 12.0
@@ -349,19 +347,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 				# 这里直接给它挂宫殿材质
 				var qm := MeshInstance3D.new()
 				qm.mesh = que_mesh
-				qm.material_override = wall_mat
 				qm.position = Vector3(qx, h, qz)
 				qm.rotation.y = PI
 				qm.scale = Vector3(0.85, 0.85, 0.85)
 				add_child(qm)
-			for ci in range(n0, get_child_count()):
-				var mi := get_child(ci) as MeshInstance3D
-				if mi == null:
-					print("[阙楼] 子节点 %d 不是 MeshInstance3D" % ci)
-					continue
-				print("[阙楼] pos=%s visible=%s mesh=%s aabb=%s mat=%s"
-						% [str(mi.position), str(mi.visible), str(mi.mesh),
-						str(mi.get_aabb()), str(mi.material_override)])
 			# （调试标记已在定位后移除）
 			print("[城池] 南门阙楼 2 座（间距 24 m，高 18.3 m > 城墙 %.1f m），秦式无瓮城" % wall_h)
 	if weng_mesh != null and not capital_city:
