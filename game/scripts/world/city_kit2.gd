@@ -1581,37 +1581,30 @@ func _flush_instances() -> void:
 			mesh = _mesh(base_nm)
 		if mesh == null:
 			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = list.size()
-		for i in list.size():
-			if scaled:
-				var pair: Array = list[i]
-				var tr: Transform3D = pair[0]
-				var sc: float = float(pair[1])
-				tr.basis = tr.basis.scaled(Vector3(sc, sc, sc))
-				mm.set_instance_transform(i, tr)
-			else:
-				mm.set_instance_transform(i, list[i] as Transform3D)
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		add_child(mmi)
-		total += list.size()
-		# 面数占比（--meshstats 时打印）：按构件名累计三角形数与实例数
-		if OS.get_cmdline_user_args().has("--meshstats"):
-			var tri := 0
-			var st := mesh.get_surface_count()
-			for si in st:
-				var arr := mesh.surface_get_arrays(si)
-				var idxs = arr[Mesh.ARRAY_INDEX]
-				if idxs != null and (idxs as PackedInt32Array).size() > 0:
-					tri += (idxs as PackedInt32Array).size() / 3
+		# 墙类（占城内面数 60%）：按「离城心 700 m」分成近/远两组，远组换 LOD1。
+		# 静态分组、建城时算一次（不每帧算、不随玩家移动重建）。
+		var lod1: Mesh = _mesh(base_nm + "_lod1")
+		var near_list: Array = []
+		var far_list: Array = []
+		if lod1 != null and not scaled and not _far:
+			for it in list:
+				var tr0: Transform3D = it as Transform3D
+				var ddx: float = tr0.origin.x - _x
+				var ddz: float = tr0.origin.z - _z
+				if ddx * ddx + ddz * ddz > 700.0 * 700.0:
+					far_list.append(it)
 				else:
-					var vs = arr[Mesh.ARRAY_VERTEX]
-					if vs != null:
-						tri += (vs as PackedVector3Array).size() / 3
+					near_list.append(it)
+		else:
+			near_list = list
+		if _far:
+			total += _add_multimesh(mesh, list, scaled)
+		else:
+			total += _add_multimesh(mesh, near_list, scaled)
+			if not far_list.is_empty():
+				total += _add_multimesh(lod1, far_list, scaled)
+		var tri := _mesh_tris_of(mesh)
+		if OS.get_cmdline_user_args().has("--meshstats"):
 			_mesh_tris[base_nm] = int(_mesh_tris.get(base_nm, 0)) + tri * list.size()
 			_mesh_cnt[base_nm] = int(_mesh_cnt.get(base_nm, 0)) + list.size()
 	print("[城池] 合批 %d 件 / %d 种" % [total, _inst.size()])
@@ -1626,6 +1619,45 @@ func _flush_instances() -> void:
 			acc += int(r[1])
 			print("[面数]   %-24s %10d 面  ×%5d 件" % [String(r[0]), int(r[1]), int(r[2])])
 		print("[面数] 合计 %d 面" % acc)
+
+
+## 建一个 MultiMeshInstance3D；返回实例数
+func _add_multimesh(mesh: Mesh, list: Array, scaled: bool) -> int:
+	if mesh == null or list.is_empty():
+		return 0
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	for i in list.size():
+		if scaled:
+			var pair: Array = list[i]
+			var tr: Transform3D = pair[0]
+			var sc: float = float(pair[1])
+			tr.basis = tr.basis.scaled(Vector3(sc, sc, sc))
+			mm.set_instance_transform(i, tr)
+		else:
+			mm.set_instance_transform(i, list[i] as Transform3D)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(mmi)
+	return list.size()
+
+
+## 一个网格的三角形数
+func _mesh_tris_of(mesh: Mesh) -> int:
+	var tri := 0
+	for si in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(si)
+		var idxs = arr[Mesh.ARRAY_INDEX]
+		if idxs != null and (idxs as PackedInt32Array).size() > 0:
+			tri += (idxs as PackedInt32Array).size() / 3
+		else:
+			var vs = arr[Mesh.ARRAY_VERTEX]
+			if vs != null:
+				tri += (vs as PackedVector3Array).size() / 3
+	return tri
 
 
 func _mesh(name: String) -> Mesh:
