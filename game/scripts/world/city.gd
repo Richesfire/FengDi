@@ -331,18 +331,23 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
 
-	# —— 瓮城：南门必有，北门 gates>=2；模型 +Z 朝外，底部 −6 同城墙下沉 ——
-	# 南门换成「侧开门」版（cn_wengcheng_side）：外门开在东侧墙，进门必须拐 90° 才到主门，
-	# 不再一眼直通。其余三门沿用 U 形直通版（甘的 94bc3f8 只给了这一个侧开件）。
+	# —— 瓮城：秦式都城（咸阳）没有翁城，四门一律不做，南门改「门阙」——
+	# 普通城仍按老规矩做 U 形瓮城；甘的 cn_wengcheng_side 不删，留给别的文化/别的城用。
 	var weng_side: Mesh = _mod("cn_wengcheng_side")
 	var weng_mesh: Mesh = _mod("cn_wengcheng")
-	if weng_mesh != null:
+	if capital_city:
+		# 南门门道两侧各一座阙楼，间距 24 m 夹住门道，高度略高于城墙
+		var que_mesh: Mesh = _mod("cn_que")
+		if que_mesh != null:
+			for sgn: float in [-1.0, 1.0]:
+				var qx: float = x + sgn * 12.0
+				var qz: float = z + half + 12.0
+				_place_module(que_mesh, Vector3(qx, h, qz), PI, 0.85)
+			print("[城池] 南门阙楼 2 座（间距 24 m，高 18.3 m > 城墙 %.1f m），秦式无瓮城" % wall_h)
+	if weng_mesh != null and not capital_city:
 		var gate_poses: Array = [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI]]
 		if gates >= 2:
 			pass
-		if capital_city:
-			gate_poses = [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI],
-					[Vector3(1, 0, 0), PI * 0.5], [Vector3(-1, 0, 0), -PI * 0.5]]
 		for gp in gate_poses:
 			var gdir: Vector3 = gp[0]
 			var gyaw: float = float(gp[1])

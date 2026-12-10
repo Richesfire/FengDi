@@ -353,9 +353,7 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 		_road_strip(st, [], cx + dvec.x * (half - 30.0), cz + dvec.z * (half - 30.0),
 				cx + dvec.x * (half + 110.0), cz + dvec.z * (half + 110.0),
 				12.0, absf(dvec.z) > 0.5)
-	# 南门：侧开瓮城的进城路线——主路 (x=0) → 东折进 +X 侧门（x≈18）→ 院内向西 → 北进主门
-	_road_strip(st, [], cx, cz + half + 26.0, cx + 22.0, cz + half + 26.0, 6.0, false)
-	_road_strip(st, [], cx + 18.0, cz + half + 6.0, cx + 18.0, cz + half + 44.0, 5.0, true)
+	# 秦式：无瓮城，城外主路直对门道（以前为侧开瓮城加的东折段已删）
 	# 坊内巷：只走在两个院子之间的缝里（按已放院落的中点算，不穿院子整体）
 	for wd in _wards:
 		var wcx: float = float(wd[0])
