@@ -308,15 +308,20 @@ void fragment() {
 
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
-	// 远山大气透视：按相机距离混蓝灰、按距离降饱和、再略压对比。
-	// 3 km ≈ 22%，10 km ≈ 55%，20 km ≈ 81%；不加雾密度，只做颜色分层。
+	// 远山大气透视：上限 0.75（不做到全糊）、颜色用雾色（与 env.fog_light_color 一致，
+	// 避免 ACES 之后发白）、压对比只在近中距离生效，远山保持层次。
 	float haze_d = distance(wpos, CAMERA_POSITION_WORLD);
-	float hz = 1.0 - exp(-haze_d / 12000.0);
-	vec3 haze_col = vec3(0.52, 0.60, 0.72);
+	float hz = (1.0 - exp(-haze_d / 12000.0)) * 0.75;
+	vec3 haze_col = vec3(0.50, 0.60, 0.76);
 	float hz_lum = dot(ALBEDO, vec3(0.299, 0.587, 0.114));
-	ALBEDO = mix(ALBEDO, vec3(hz_lum), hz * 0.55);                  // 降饱和
-	ALBEDO = mix(ALBEDO, haze_col, hz);                              // 混蓝灰
-	ALBEDO = mix(ALBEDO, (ALBEDO - 0.5) * 0.85 + 0.5, hz * 0.60);    // 压对比
+	ALBEDO = mix(ALBEDO, vec3(hz_lum), hz * 0.45);                  // 降饱和（弱一点）
+	ALBEDO = mix(ALBEDO, haze_col, hz);                              // 混雾色
+	if (hz < 0.5) {                                                  // 只压近中距离的对比
+		ALBEDO = mix(ALBEDO, (ALBEDO - 0.5) * 0.85 + 0.5, hz * 0.60);
+	}
+	// 最外圈融进天空：45 km 裁剪边不再是一条硬线
+	float edge_fade = smoothstep(30000.0, 44000.0, haze_d);
+	ALBEDO = mix(ALBEDO, vec3(0.52, 0.60, 0.74), edge_fade);
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
 	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);

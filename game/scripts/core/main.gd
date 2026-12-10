@@ -4133,8 +4133,8 @@ func _setup_world() -> void:
 	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
 	_star_dome = MeshInstance3D.new()
 	var dome := SphereMesh.new()
-	dome.radius = 9000.0
-	dome.height = 18000.0
+	dome.radius = 38000.0
+	dome.height = 76000.0
 	dome.radial_segments = 32
 	dome.rings = 16
 	_star_dome.mesh = dome
