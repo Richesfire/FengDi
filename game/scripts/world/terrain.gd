@@ -2219,7 +2219,20 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20290
 	var radius := 3400.0
-	var count := 9000
+	# 目标棵数按「本区域平均树密度 × 面积」估，不再固定 9000 铺满（沙漠/高原应该少，密林多）
+	var aim := 9000
+	var dsum := 0.0
+	for i in 300:
+		var a2 := rng.randf() * TAU
+		var r2 := sqrt(rng.randf()) * radius
+		var q := lonlat_of(cos(a2) * r2, sin(a2) * r2)
+		var hq: float = TG.dem_at(q.x, q.y)
+		if hq > 2200.0:
+			continue
+		dsum += TG.tree_density(TG.biome_at(q.x, q.y, hq))
+	aim = clampi(int(dsum / 300.0 * 26000.0), 200, 9000)
+	var count := aim
+	print("[植被] 目标棵数 %d（平均密度 %.2f × 26000，上限 9000）" % [aim, dsum / 300.0])
 	var placed := 0
 	var guard := 0
 	var skip_alt := 0
@@ -2227,6 +2240,7 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 	var skip_bare := 0
 	var h_max := 0.0
 	var sl_max := 0.0
+	var dbg_n := 0
 	var ft := Time.get_ticks_msec()
 	while placed < count and guard < 42000:
 		guard += 1
@@ -2243,6 +2257,10 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
 			continue
 		var h_rough := TG.dem_at(ll.x, ll.y)
+		if dbg_n < 3:
+			dbg_n += 1
+			print("[植被] 样本%d: 局部(%.0f, %.0f) → ll(%.4f, %.4f) dem=%.1f m 中心(%.4f, %.4f)"
+					% [dbg_n, x, z, ll.x, ll.y, h_rough, center_lon, center_lat])
 		# 水下不长东西（海/湖）
 		if h_rough < 0.5 and TG.is_water(ll.x, ll.y):
 			continue
@@ -2250,29 +2268,31 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var rv := RiverSurface.profile(ll.x, ll.y)
 		if rv.y > 0.0 and rv.z > -900.0 and rv.x < rv.y + 8.0:
 			continue
+		# T25a 分布约束（放在密度抽签之前，否则高海拔/裸岩区密度本来就是 0，
+		# 这三条永远数不到、也永远不生效）：
+		#   树线 2200 m 以上不长树；坡度 > 38° 的崖面裸岩不长树；
+		#   戈壁(27)/盐碱(28)/裸岩(93) 只留 12% 的零星灌木
+		if h_rough > h_max:
+			h_max = h_rough
+		var sl_deg := _slope_deg_at(ll)
+		if sl_deg > sl_max:
+			sl_max = sl_deg
+		if h_rough > 2200.0:
+			skip_alt += 1
+			continue
+		if sl_deg > 38.0:
+			skip_slope += 1
+			continue
 		var biome := TG.biome_at(ll.x, ll.y, h_rough)
 		var lf := TG.kind_baked(ll.x, ll.y)
 		var band := TG._bands(biome)
 		var density := TG.tree_density(biome)
-		if density <= 0.0 or rng.randf() > density:
-			continue
-		# T25a 分布约束：树线 2200 m 以上不长树；坡度 > 38° 的崖面裸岩不长树；
-		# 戈壁(27)/盐碱(28)/裸岩(93) 只留 12% 的零星灌木
-		if h_rough > 2200.0:
-			skip_alt += 1
-			continue
-		var sl_deg := _slope_deg_at(ll)
-		if sl_deg > sl_max:
-			sl_max = sl_deg
-		if h_rough > h_max:
-			h_max = h_rough
-		if sl_deg > 38.0:
-			skip_slope += 1
-			continue
 		if lf == 27 or lf == 28 or biome == 93:
 			if rng.randf() > 0.12:
 				skip_bare += 1
 				continue
+		if density <= 0.0 or rng.randf() > density:
+			continue
 		# 按距离稀疏：近处密、远处疏。三次方收尾让边缘密度真正归零，
 		# 否则最外圈还剩 45% 的树，从高空看是"一块圆盘树林"
 		var lod := clampf(1.0 - pow(rad / radius, 3.0) * 1.15, 0.0, 1.0)
@@ -2378,6 +2398,6 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 			names += sp_name + " "
 	add_child(_veg)
 	print("[植被] %d 棵 / %d 个网格，树种：%s" % [placed, buckets.size(), names])
-	print("[植被] 采样峰值：海拔 %.0f m、坡度 %.1f°；T25a 剔除：海拔>2200 m %d 次、坡度>38° %d 次、戈壁/盐碱/裸岩 %d 次"
-			% [h_max, sl_max, skip_alt, skip_slope, skip_bare])
+	print("[植被] 中心(%.3f, %.3f) 采样峰值：海拔 %.0f m、坡度 %.1f°；T25a 剔除：海拔>2200 m %d 次、坡度>38° %d 次、戈壁/盐碱/裸岩 %d 次"
+			% [center_lon, center_lat, h_max, sl_max, skip_alt, skip_slope, skip_bare])
 	await _build_props(progress)
