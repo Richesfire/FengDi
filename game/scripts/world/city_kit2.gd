@@ -912,22 +912,36 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			_place("cn_steps", Vector3(qx, ry, qz - ring), PI)
 			_place("cn_steps", Vector3(qx + ring, ry, qz), PI * 0.5)
 			_place("cn_steps", Vector3(qx - ring, ry, qz), -PI * 0.5)
-	# 东西配殿（面阔 24：两间 12 m 并排，距中轴 43–67 m）+ 廊庑三面围合，中间留 60×80 广场
+	# 东西配殿（面阔 30：两间 15 m 并排，缩放 1.25）+ 廊庑三面围合，中间留 60×80 广场
 	for sx2: float in [-1.0, 1.0]:
 		for k2 in 2:
-			var hx: float = x + sx2 * (49.0 + 12.0 * float(k2))
-			_place("cn_hall", Vector3(hx, _ground_y(hx, hz), hz), 0.0)
-		# 北边：配殿 ↔ 正殿
+			var hx: float = x + sx2 * (47.5 + 15.0 * float(k2))
+			_lp_scaled(hx, hz, 0.0, "cn_hall", 1.25, 0.0, 0.0)
+		# 北边：配殿 ↔ 正殿（柱列朝广场）
 		for k3 in 4:
 			var cx2: float = x + sx2 * (23.0 + 6.0 * float(k3))
 			_place("cn_corridor", Vector3(cx2, _ground_y(cx2, hz), hz), 0.0)
-		# 东/西边：沿广场两侧往南，到宫门内侧
-		var cz2: float = hz - 4.0
-		var gz_edge: float = pal_z + pal_d * 0.5
-		while cz2 > gz_edge - 10.0:
-			var cx3: float = x + sx2 * 43.0
+		# 东/西边：沿广场两侧往南，到宫门内侧（柱列要能从地面看见，所以贴着 40 m 的广场边）
+		var cz2: float = hz - 6.0
+		var gz_edge2: float = pal_z + pal_d * 0.5
+		while cz2 > gz_edge2 - 12.0:
+			var cx3: float = x + sx2 * 40.0
 			_place("cn_corridor", Vector3(cx3, _ground_y(cx3, cz2), cz2), PI * 0.5)
 			cz2 -= 4.0
+	# 御道两侧：石灯一排（±9.5 m，每 16 m）+ 城树一排（±14 m，错开 8 m）
+	var lz3: float = pal_z + pal_d * 0.5 - 10.0
+	while lz3 > hz + 14.0:
+		for sxl: float in [-1.0, 1.0]:
+			_place("cn_lantern", Vector3(x + sxl * 9.5, _ground_y(x + sxl * 9.5, lz3), lz3), 0.0)
+		lz3 -= 16.0
+	var tz3: float = pal_z + pal_d * 0.5 - 18.0
+	var tk := 0
+	while tz3 > hz + 14.0:
+		for sxt2: float in [-1.0, 1.0]:
+			var tnm: String = "cn_tree_city_huai" if (tk % 2 == 0) else "cn_tree_city_liu"
+			_place(tnm, Vector3(x + sxt2 * 14.0, _ground_y(x + sxt2 * 14.0, tz3), tz3), 0.0)
+		tk += 1
+		tz3 -= 16.0
 	# 廊庑：正殿前东西两列
 	for sx: float in [-1.0, 1.0]:
 		for k in 7:
