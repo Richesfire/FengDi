@@ -342,14 +342,14 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			var n0 := get_child_count()
 			for sgn: float in [-1.0, 1.0]:
 				var qx: float = x + sgn * 12.0
-				var qz: float = z + half + 12.0
+				var qz: float = z + half + 16.0
 				# 手动装配：cn_que 的 glb 表面没有材质，走 _place_module 会「有节点但不出现」，
 				# 这里直接给它挂宫殿材质
 				var qm := MeshInstance3D.new()
 				qm.mesh = que_mesh
 				qm.position = Vector3(qx, h, qz)
 				qm.rotation.y = PI
-				qm.scale = Vector3(0.85, 0.85, 0.85)
+				qm.scale = Vector3.ONE
 				add_child(qm)
 			# （调试标记已在定位后移除）
 			print("[城池] 南门阙楼 2 座（间距 24 m，高 18.3 m > 城墙 %.1f m），秦式无瓮城" % wall_h)
