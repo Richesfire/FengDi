@@ -595,7 +595,7 @@ func _build_ui() -> void:
 	menu_box.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "秦末 · 二〇九 B C　｜　天下之兵 · 关中咸阳，渭水之北"
+	sub.text = "秦末 · 二〇九 B C　｜　天下之兵 · 渭水之北，关中咸阳"
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(0.66, 0.58, 0.42))
 	sub.position = Vector2(146, 246)
@@ -632,7 +632,7 @@ func _build_ui() -> void:
 	menu_box.add_child(hint)
 
 	var ver := Label.new()
-	ver.text = "该游戏由牛闪闪和大肥鱼倾情制作　｜　Godot 4.7"
+	ver.text = "该游戏由牛闪闪·甘|文|崔|兵，联合制作　｜　Godot 4.7"
 	ver.add_theme_font_size_override("font_size", 13)
 	ver.add_theme_color_override("font_color", Color(0.42, 0.38, 0.42))
 	ver.position = Vector2(24, 24)
@@ -1719,7 +1719,7 @@ func _start_game() -> void:
 	# 站在秦岭北麓看不到关中平原。near 保持 0.4（原 0.05，深度精度太浪费）。
 	if _cam != null:
 		_cam.near = 0.4
-		_cam.far = 30000.0
+		_cam.far = 45000.0
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
 		# 开关来自设置菜单（user://settings.cfg → [display] auto_exposure），--no-autoexp 可强制关
@@ -4746,6 +4746,8 @@ func _update_sun() -> void:
 		var top := Color(0.19, 0.37, 0.68).lerp(Color(0.02, 0.03, 0.08), 1.0 - lt)
 		var hor := Color(0.62, 0.74, 0.86).lerp(Color(0.06, 0.07, 0.12), 1.0 - lt)
 		hor = hor.lerp(Color(0.62, 0.36, 0.24), dusk * 0.55)
+		# 地平线往远山 haze 色靠，避免地形 haze 与天空之间出现一条白带
+		hor = hor.lerp(Color(0.50, 0.60, 0.76), 0.55 * lt)
 		_sky_mat.sky_top_color = top
 		_sky_mat.sky_horizon_color = hor
 		_sky_mat.ground_horizon_color = hor.lerp(Color(0.10, 0.09, 0.08), 0.35)
