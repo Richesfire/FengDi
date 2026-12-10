@@ -295,12 +295,24 @@ func _step4_equip() -> void:
 	inv.add_item("w_sword_t1", 1)
 	equip.set_strength(party.get_soldier(sid), 9)      # 面板上他"力 9"（札甲要 5）
 
+	# UI 会先拿 can_equip 决定置灰 / tooltip
+	var pre := need_dict(roster.can_equip(sid, "头", "qin_helm_t1"), "can_equip(头)",
+		["ok", "reason", "need", "have", "strength_ok"])
+	ok(bool(pre.get("ok", false)) and str(pre.get("reason", "x")) == "", "UI 预检：头能穿且 reason 空")
+	ok(int(pre.get("need", -1)) == 0 and bool(pre.get("strength_ok", false)), "布巾不需力量")
+
 	var r1: Variant = roster.equip(sid, "头", "qin_helm_t1")
 	ok(typeof(r1) == TYPE_BOOL and bool(r1), "equip(头) 返回 bool true")
 	var r2: Variant = roster.equip(sid, "身", "qin_body_t4")
 	ok(typeof(r2) == TYPE_BOOL and bool(r2), "equip(身) 返回 bool true")
 	var r3: Variant = roster.equip(sid, "武1", "w_sword_t1")
 	ok(typeof(r3) == TYPE_BOOL and bool(r3), "equip(武1) 返回 bool true")
+	ok(roster.last_reason == "", "三次成功之后 last_reason 清空")
+
+	var same := need_dict(roster.can_equip(sid, "头", "qin_helm_t1"), "can_equip(已穿同一件)",
+		["ok", "reason", "need", "have", "strength_ok"])
+	ok(bool(same.get("ok", false)) and str(same.get("reason", "")).begins_with("same_item"),
+		"已穿同一件再预检 → ok + same_item")
 
 	var card := need_dict(roster.soldier_card(sid), "soldier_card（穿完之后）",
 		["id", "name", "age", "tier", "morale", "slots", "armor", "weight", "worn", "strength"])
@@ -444,14 +456,22 @@ func _step9_rejections() -> void:
 	print("")
 	print("---- 9. 错误输入不能静默 ----")
 	var sid := "s_0002"
+	var pre_ns := need_dict(roster.can_equip(sid, "身", "qin_body_t6"), "can_equip(没货)",
+		["ok", "reason", "need", "have", "strength_ok"])
+	ok(not bool(pre_ns.get("ok", true)) and str(pre_ns.get("reason", "")).begins_with("no_stock"),
+		"预检没货 → no_stock")
+
 	var r1: Variant = roster.equip(sid, "腰", "qin_helm_t1")
 	ok(typeof(r1) == TYPE_BOOL and not bool(r1), "坏槽位 → bool false（不是 null）")
+	ok(roster.last_reason.begins_with("wrong_slot: "), "last_reason = wrong_slot（%s）" % roster.last_reason)
 	var r2: Variant = roster.equip("s_9999", "头", "qin_helm_t1")
 	ok(typeof(r2) == TYPE_BOOL and not bool(r2), "坏兵 id → bool false")
+	ok(roster.last_reason.begins_with("not_found: "), "last_reason = not_found（%s）" % roster.last_reason)
 	var r3: Variant = roster.equip(sid, "头", "没有这件")
 	ok(typeof(r3) == TYPE_BOOL and not bool(r3), "坏装备 id → bool false")
 	var r4: Variant = roster.unequip(sid, "腿")
 	ok(typeof(r4) == TYPE_BOOL and not bool(r4), "空槽 → bool false")
+	ok(roster.last_reason.begins_with("empty_slot: "), "last_reason = empty_slot（%s）" % roster.last_reason)
 	var card: Variant = roster.soldier_card("s_9999")
 	ok(typeof(card) == TYPE_DICTIONARY and (card as Dictionary).is_empty(), "坏兵 id 的卡 → 空字典（不是 null）")
 	var avail: Variant = roster.available_items("腰")

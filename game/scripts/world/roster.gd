@@ -20,6 +20,7 @@ const SLOTS := ["头", "身", "手", "腿", "内衬", "武1", "武2", "武3", "�
 const ARMOR_SLOTS := ["头", "身", "手", "腿", "内衬"]
 const WEAPON_SLOTS := ["武1", "武2", "武3", "武4"]
 
+var last_reason: String = ""
 var party = null
 var equipment = null
 var inventory = null
@@ -171,34 +172,110 @@ func avg_morale() -> float:
 
 # ---------------------------------------------------------------- 写（只走原子接口）
 
-## 穿。内部只调 `inventory.equip_to`（它自己会保证两本账一起改、失败一起回滚）。
-func equip(id: String, slot: String, item_id: String) -> bool:
+## 预检：**只读，不改任何状态**（连 last_reason 都不碰）。
+## UI 拿它决定置灰和 tooltip：
+##     {ok: bool, reason: String, need: int, have: int, strength_ok: bool}
+## 力量不足**不影响 ok**（04 §6：照穿，但该部位 ×0.6、移动 −10%），只把 strength_ok 置 false。
+## reason 的码：ok="" / "not_bound" / "not_found" / "wrong_slot" / "no_stock" / "same_item"
+func can_equip(soldier_id: String, slot: String, item_id: String) -> Dictionary:
 	if not is_bound():
-		printerr("[roster] equip: 还没 bind")
+		return _pre(false, "not_bound", "还没 bind", 0, 0, false)
+	var s := _find(soldier_id)
+	if s.is_empty():
+		return _pre(false, "not_found", "没有这个兵 %s" % soldier_id, 0, 0, false)
+	var it: Dictionary = equipment.get_item(item_id)
+	if it.is_empty():
+		return _pre(false, "not_found", "没有这件装备 %s" % item_id, 0, 0, false)
+	if not SLOTS.has(slot):
+		return _pre(false, "wrong_slot", "没有这个槽 %s" % slot, 0, 0, false)
+
+	var kind := str(it.get("kind", ""))
+	var fits := false
+	if WEAPON_SLOTS.has(slot):
+		fits = kind == "weapon"
+	else:
+		fits = str(it.get("slot", "")) == slot
+	if not fits:
+		return _pre(false, "wrong_slot", "装备不能进这个槽（%s → %s）" % [item_id, slot], 0, 0, false)
+
+	var have := int(equipment.check_strength(s).get("have", 0))
+	var need := int(it.get("strength", 0))
+	var strength_ok := have >= need
+
+	# 已经穿着同一件：ok（幂等），但要告诉 UI 是"同一件"
+	if str((equipment.get_in_slot(s, slot)).get("id", "")) == item_id:
+		return _pre(true, "same_item", "该槽已穿这件", need, have, strength_ok)
+
+	if int(inventory.count(item_id)) <= 0:
+		return _pre(false, "no_stock", "库存没有这件", need, have, strength_ok)
+
+	return _pre(true, "", "", need, have, strength_ok)
+
+
+## 穿。先 `can_equip` 预检（为了给出稳定原因），再走 `inventory.equip_to`（原子，两本账一起改）。
+## 失败时 `last_reason` = "码: 可读文本"；成功清空。
+func equip(id: String, slot: String, item_id: String) -> bool:
+	last_reason = ""
+	var pre := can_equip(id, slot, item_id)
+	if not bool(pre["ok"]):
+		last_reason = str(pre["reason"])
+		printerr("[roster] equip: %s" % last_reason)
+		return false
+	if str(pre["reason"]).begins_with("same_item"):
+		return true          # 已经穿着，幂等成功
+	var s := _find(id)
+	if not bool(inventory.equip_to(s, slot, item_id, equipment)):
+		last_reason = "internal: 库存侧失败（两本账已回滚）"
+		return false
+	return true
+
+
+## 脱。失败时同样写 `last_reason`；成功清空。
+func unequip(id: String, slot: String) -> bool:
+	last_reason = ""
+	if not is_bound():
+		last_reason = _reason("not_bound", "还没 bind")
+		printerr("[roster] unequip: %s" % last_reason)
 		return false
 	var s := _find(id)
 	if s.is_empty():
-		printerr("[roster] equip: 没有这个兵 %s" % id)
+		last_reason = _reason("not_found", "没有这个兵 %s" % id)
+		printerr("[roster] unequip: %s" % last_reason)
 		return false
 	if not SLOTS.has(slot):
-		printerr("[roster] equip: 没有槽位 %s" % slot)
+		last_reason = _reason("wrong_slot", "没有这个槽 %s" % slot)
+		printerr("[roster] unequip: %s" % last_reason)
 		return false
-	return bool(inventory.equip_to(s, slot, item_id, equipment))
-
-
-## 脱。内部只调 `inventory.unequip_from`。
-func unequip(id: String, slot: String) -> bool:
-	if not is_bound():
-		printerr("[roster] unequip: 还没 bind")
+	if equipment.get_in_slot(s, slot).is_empty():
+		last_reason = _reason("empty_slot", "这个槽没穿东西")
+		printerr("[roster] unequip: %s" % last_reason)
 		return false
-	var s := _find(id)
-	if s.is_empty():
-		printerr("[roster] unequip: 没有这个兵 %s" % id)
+	if not (inventory.equipped_by(id) as Dictionary).has(slot):
+		last_reason = _reason("ledger_mismatch", "库存账上没有这件（两本账不一致，不硬来）")
+		printerr("[roster] unequip: %s" % last_reason)
 		return false
-	return bool(inventory.unequip_from(s, slot, equipment))
+	if not bool(inventory.unequip_from(s, slot, equipment)):
+		last_reason = _reason("internal", "库存侧失败（已回滚）")
+		return false
+	return true
 
 
 # ---------------------------------------------------------------- 内部
+
+func _reason(code: String, text: String) -> String:
+	return "%s: %s" % [code, text]
+
+
+## can_equip 的返回形状（统一在这里拼，UI 不用记字段顺序）。
+func _pre(ok_: bool, code: String, text: String, need: int, have: int, strength_ok: bool) -> Dictionary:
+	return {
+		"ok": ok_,
+		"reason": "" if code == "" else _reason(code, text),
+		"code": code,
+		"need": need,
+		"have": have,
+		"strength_ok": strength_ok,
+	}
 
 ## 按 id 找队伍里那个人（队伍只有十几个到几百个，线性找够了）。
 func _find(id: String) -> Dictionary:
