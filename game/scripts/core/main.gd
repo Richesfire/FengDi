@@ -201,6 +201,18 @@ var _vel_px := Vector2.ZERO
 var _prev_center := Vector2(1e9, 1e9)
 var _prof_t := 0.0
 var _perf_acc := 0.0
+var _perf_shapes_c := -1
+var _perf_bodies_c := -1
+
+func _perf_shapes() -> int:
+	if _perf_shapes_c < 0:
+		_perf_shapes_c = get_tree().root.find_children("*", "CollisionShape3D", true, false).size()
+	return _perf_shapes_c
+
+func _perf_bodies() -> int:
+	if _perf_bodies_c < 0:
+		_perf_bodies_c = get_tree().root.find_children("*", "PhysicsBody3D", true, false).size()
+	return _perf_bodies_c
 var _perf_n := 0
 var _bb_d = null
 var _bb_t0 := 0
@@ -4489,7 +4501,7 @@ func _process(delta: float) -> void:
 		if _perf_acc >= 1.0:
 			_perf_acc = 0.0
 			_perf_n += 1
-			print("[perf] fps=%.0f frame=%.1f draw=%.0f prim=%.0f objs=%.0f nodes=%.0f phys=%.2fms proc=%.2fms"
+			print("[perf] fps=%.0f frame=%.1f draw=%.0f prim=%.0f objs=%.0f nodes=%.0f phys=%.2fms proc=%.2fms shapes=%d bodies=%d"
 					% [Engine.get_frames_per_second(),
 					delta * 1000.0,
 					Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
@@ -4497,7 +4509,9 @@ func _process(delta: float) -> void:
 					Performance.get_monitor(Performance.OBJECT_COUNT),
 					Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 					float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0,
-					float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0])
+					float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0,
+					_perf_shapes(),
+					_perf_bodies()])
 			if _perf_n >= 10:
 				print("[perf] 结束（10 行）")
 				get_tree().quit()

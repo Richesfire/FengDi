@@ -1607,7 +1607,7 @@ func _flush_instances() -> void:
 		if OS.get_cmdline_user_args().has("--meshstats"):
 			_mesh_tris[base_nm] = int(_mesh_tris.get(base_nm, 0)) + tri * list.size()
 			_mesh_cnt[base_nm] = int(_mesh_cnt.get(base_nm, 0)) + list.size()
-	print("[城池] 合批 %d 件 / %d 种" % [total, _inst.size()])
+	print("[城池] 合批 %d 件 / %d 种，城内碰撞形状 %d 个" % [total, _inst.size(), _col_count])
 	if OS.get_cmdline_user_args().has("--meshstats"):
 		var rows: Array = []
 		for k in _mesh_tris.keys():
@@ -1689,7 +1689,10 @@ func _find_mesh(n: Node) -> MeshInstance3D:
 	return null
 
 
+var _col_count := 0
+
 func _collider(pos: Vector3, size: Vector3, yaw: float = 0.0) -> void:
+	_col_count += 1
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
