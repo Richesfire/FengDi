@@ -332,6 +332,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 				_mat("merlon", kit["merlon_color"], 1.0))
 
 	# —— 瓮城：南门必有，北门 gates>=2；模型 +Z 朝外，底部 −6 同城墙下沉 ——
+	# 南门换成「侧开门」版（cn_wengcheng_side）：外门开在东侧墙，进门必须拐 90° 才到主门，
+	# 不再一眼直通。其余三门沿用 U 形直通版（甘的 94bc3f8 只给了这一个侧开件）。
+	var weng_side: Mesh = _mod("cn_wengcheng_side")
 	var weng_mesh: Mesh = _mod("cn_wengcheng")
 	if weng_mesh != null:
 		var gate_poses: Array = [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI]]
@@ -345,24 +348,39 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			var gyaw: float = float(gp[1])
 			var wx: float = x + gdir.x * (half + wall_t * 0.5)
 			var wz: float = z + gdir.z * (half + wall_t * 0.5)
+			var is_south: bool = gdir.z > 0.5          # 南门：世界 +Z
+			var use_side: bool = is_south and weng_side != null
 			var wi := MeshInstance3D.new()
-			wi.mesh = weng_mesh
+			wi.mesh = weng_side if use_side else weng_mesh
 			wi.position = Vector3(wx, h, wz)
 			wi.rotation.y = gyaw
-			# 现实瓮城约 70×48，模型 36×20；**宽度不缩放**，让内宽 24 与 cn_gate 的门洞对齐，
-			# 侧墙正好接在门洞两侧（以前 X 放大 1.9 倍 → 内宽 45.6，墙体与门洞错台）
+			# U 形：模型 36×20，宽度不缩放（内宽 24 与 cn_gate 门洞对齐），只拉深度和高度
+			# 侧开版：模型 37×48，尺寸已经是成品，只把整体下沉交给模型自带（底部 −6）
 			const WS := Vector3(1.0, 1.05, 2.40)
-			wi.scale = WS
+			wi.scale = Vector3.ONE if use_side else WS
 			add_child(wi)
-			# 碰撞：左右墙 + 端墙（按放大后的尺寸）
 			var basis := Basis(Vector3.UP, gyaw)
-			for sx: float in [-1.0, 1.0]:
-				var off := basis * Vector3(sx * 15.0 * WS.x, 0.0, 10.0 * WS.z)
-				_add_collider(Vector3(wx + off.x, h + 6.0, wz + off.z),
-						Vector3(6.0 * WS.x, 15.0, 20.0 * WS.z))
-			var end_off := basis * Vector3(0.0, 0.0, 20.0 * WS.z)
-			_add_collider(Vector3(wx + end_off.x, h + 6.0, wz + end_off.z),
-					Vector3(36.0 * WS.x, 15.0, 6.0 * WS.z))
+			if use_side:
+				# 侧开版：端墙实心；两侧墙各留中段 16 m 的缺口（外门在哪一侧都能走通，
+				# 不确定甘把门开在 +X 还是 -X，所以两侧都留）
+				var end2 := basis * Vector3(0.0, 0.0, 45.0)
+				_add_collider(Vector3(wx + end2.x, h + 6.0, wz + end2.z),
+						Vector3(37.0, 15.0, 6.0))
+				for sx: float in [-1.0, 1.0]:
+					for seg in 2:
+						var zz: float = 8.0 if seg == 0 else 40.0
+						var off2 := basis * Vector3(sx * 15.5, 0.0, zz)
+						_add_collider(Vector3(wx + off2.x, h + 6.0, wz + off2.z),
+								Vector3(6.0, 15.0, 16.0))
+			else:
+				# 碰撞：左右墙 + 端墙（按放大后的尺寸）
+				for sx: float in [-1.0, 1.0]:
+					var off := basis * Vector3(sx * 15.0 * WS.x, 0.0, 10.0 * WS.z)
+					_add_collider(Vector3(wx + off.x, h + 6.0, wz + off.z),
+							Vector3(6.0 * WS.x, 15.0, 20.0 * WS.z))
+				var end_off := basis * Vector3(0.0, 0.0, 20.0 * WS.z)
+				_add_collider(Vector3(wx + end_off.x, h + 6.0, wz + end_off.z),
+						Vector3(36.0 * WS.x, 15.0, 6.0 * WS.z))
 
 	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
 	var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
