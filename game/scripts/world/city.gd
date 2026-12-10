@@ -361,17 +361,22 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			add_child(wi)
 			var basis := Basis(Vector3.UP, gyaw)
 			if use_side:
-				# 侧开版：端墙实心；两侧墙各留中段 16 m 的缺口（外门在哪一侧都能走通，
-				# 不确定甘把门开在 +X 还是 -X，所以两侧都留）
+				# 侧开版：外门在 +X 侧墙、门洞中心距外端 18 m（= 模型局部 z≈30）。
+				# -X 整面封死；+X 只在门洞处留 8 m 缺口，其余补实心
 				var end2 := basis * Vector3(0.0, 0.0, 45.0)
 				_add_collider(Vector3(wx + end2.x, h + 6.0, wz + end2.z),
 						Vector3(37.0, 15.0, 6.0))
 				for sx: float in [-1.0, 1.0]:
-					for seg in 2:
-						var zz: float = 8.0 if seg == 0 else 40.0
-						var off2 := basis * Vector3(sx * 15.5, 0.0, zz)
-						_add_collider(Vector3(wx + off2.x, h + 6.0, wz + off2.z),
-								Vector3(6.0, 15.0, 16.0))
+					if sx < 0.0:
+						var offw := basis * Vector3(-15.5, 0.0, 24.0)
+						_add_collider(Vector3(wx + offw.x, h + 6.0, wz + offw.z),
+								Vector3(6.0, 15.0, 48.0))
+					else:
+						for seg in 2:
+							var zz: float = 13.0 if seg == 0 else 41.0
+							var off2 := basis * Vector3(15.5, 0.0, zz)
+							_add_collider(Vector3(wx + off2.x, h + 6.0, wz + off2.z),
+									Vector3(6.0, 15.0, 26.0))
 			else:
 				# 碰撞：左右墙 + 端墙（按放大后的尺寸）
 				for sx: float in [-1.0, 1.0]:
