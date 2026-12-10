@@ -424,6 +424,15 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 				Vector3(gate_w, 7.0, 14.0 * scale))
 	var free := half - (gate_w * 0.5 if has_gate else 0.0)
 	var n := int(free / seg_len)
+	# 碰撞合并：以前每一段墙一个 Box（都城四面合计 2000+ 个碰撞形状，物理 12–15 ms），
+	# 现在整面墙只留一个长条 Box，形状数量按段数缩到 1/100 级别，手感不变（墙面本来就是平的）
+	var t_begin: float = (gate_w * 0.5 if has_gate else 0.0)
+	if half > t_begin + 1.0:
+		var t_len: float = half - t_begin
+		for sgn2: float in [-1.0, 1.0]:
+			var cmid: Vector3 = base + tangent * (sgn2 * (t_begin + t_len * 0.5))
+			_add_collider(Vector3(cmid.x, h + wall_h * 0.5, cmid.z),
+					Vector3(t_len, wall_h, 12.0 * scale))
 	for i in n:
 		var tpos := (gate_w * 0.5 if has_gate else 0.0) + seg_len * (float(i) + 0.5)
 		for sgn in [-1.0, 1.0]:
@@ -431,8 +440,6 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 			if c.distance_to(base) > half - seg_len * 0.5:
 				continue
 			_place_module(wall_mesh, Vector3(c.x, h, c.z), yaw, scale)
-			_add_collider(Vector3(c.x, h + wall_h * 0.5, c.z),
-					Vector3(seg_len, wall_h, 12.0 * scale))
 			# 马面：每 4 段换成 cn_wall_b（自带马面）
 			if i % 4 == 2 and _mod("cn_wall_b") != null:
 				_place_module(_mod("cn_wall_b"), Vector3(c.x, h, c.z), yaw, scale)
@@ -538,7 +545,10 @@ func _add_merlons(x: float, z: float, half: float, top_y: float, wall_t: float,
 
 
 ## 只加碰撞、不画网格（给已用模型表示的部件用，例如墙段/门墩）
+var _col_n := 0
+
 func _add_collider(pos: Vector3, size: Vector3) -> void:
+	_col_n += 1
 	if _body == null:
 		return
 	var cs := CollisionShape3D.new()
