@@ -308,6 +308,15 @@ void fragment() {
 
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
+	// 远山大气透视：按相机距离混蓝灰、按距离降饱和、再略压对比。
+	// 3 km ≈ 22%，10 km ≈ 55%，20 km ≈ 81%；不加雾密度，只做颜色分层。
+	float haze_d = distance(wpos, CAMERA_POSITION_WORLD);
+	float hz = 1.0 - exp(-haze_d / 12000.0);
+	vec3 haze_col = vec3(0.52, 0.60, 0.72);
+	float hz_lum = dot(ALBEDO, vec3(0.299, 0.587, 0.114));
+	ALBEDO = mix(ALBEDO, vec3(hz_lum), hz * 0.55);                  // 降饱和
+	ALBEDO = mix(ALBEDO, haze_col, hz);                              // 混蓝灰
+	ALBEDO = mix(ALBEDO, (ALBEDO - 0.5) * 0.85 + 0.5, hz * 0.60);    // 压对比
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
 	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);

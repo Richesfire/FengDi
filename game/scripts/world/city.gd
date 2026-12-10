@@ -349,7 +349,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 				# 这里直接给它挂宫殿材质
 				var qm := MeshInstance3D.new()
 				qm.mesh = que_mesh
-				qm.material_override = palace_mat
+				qm.material_override = wall_mat
 				qm.position = Vector3(qx, h, qz)
 				qm.rotation.y = PI
 				qm.scale = Vector3(0.85, 0.85, 0.85)
