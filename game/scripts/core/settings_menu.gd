@@ -10,6 +10,7 @@ const CFG_PATH := "user://settings.cfg"
 var fullscreen := false
 var vsync := true
 var fps_cap := 0
+var auto_exposure := true      # 自动曝光：关掉等于 --no-autoexp（固定 ACES 0.46）
 var render_scale := 1.0
 var fov := 70.0
 var mouse_sens := 1.0
@@ -195,6 +196,7 @@ func _fill_content() -> void:
 			_fullscreen_row()
 			_vsync_row()
 			_fps_row()
+			_autoexp_row()
 			_render_scale_row()
 		1:
 			_fov_row()
@@ -252,6 +254,16 @@ func _vsync_row() -> void:
 	c.button_pressed = vsync
 	c.toggled.connect(func(on: bool) -> void:
 		vsync = on
+		_apply_display())
+	_row_head(box).add_child(c)
+
+
+func _autoexp_row() -> void:
+	var box := _row("自动曝光", "模拟人眼适应：低头看地、背光时自动变亮；关掉就是固定曝光，低头会明显发暗")
+	var c := CheckButton.new()
+	c.button_pressed = auto_exposure
+	c.toggled.connect(func(on: bool) -> void:
+		auto_exposure = on
 		_apply_display())
 	_row_head(box).add_child(c)
 
@@ -374,10 +386,31 @@ func _apply_display() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = fps_cap
+	_apply_auto_exposure()
 	var vp := get_viewport()
 	if vp != null:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = render_scale
+
+
+## 自动曝光挂在相机上（CameraAttributesPractical）；关掉 = attributes 置 null，回到固定 ACES
+func _apply_auto_exposure() -> void:
+	var cam: Camera3D = null
+	if _player != null:
+		var c = _player.get("camera_3d")
+		if c is Camera3D:
+			cam = c
+	if cam == null:
+		return
+	if not auto_exposure:
+		cam.attributes = null
+		return
+	var ca := CameraAttributesPractical.new()
+	ca.auto_exposure_enabled = true
+	ca.auto_exposure_min_sensitivity = 100.0    # ISO，不是 EV（默认 0 会整屏全白）
+	ca.auto_exposure_max_sensitivity = 400.0
+	ca.auto_exposure_speed = 0.5
+	cam.attributes = ca
 
 
 func _apply_gameplay() -> void:
@@ -393,6 +426,7 @@ func _reset_defaults() -> void:
 	fullscreen = false
 	vsync = true
 	fps_cap = 0
+	auto_exposure = true
 	render_scale = 1.0
 	fov = 70.0
 	mouse_sens = 1.0
@@ -410,6 +444,7 @@ func save_cfg() -> void:
 	c.set_value("display", "fullscreen", fullscreen)
 	c.set_value("display", "vsync", vsync)
 	c.set_value("display", "fps_cap", fps_cap)
+	c.set_value("display", "auto_exposure", auto_exposure)
 	c.set_value("display", "render_scale", render_scale)
 	c.set_value("video", "fov", fov)
 	c.set_value("audio", "master", master_volume)
@@ -426,6 +461,7 @@ func load_cfg() -> void:
 	fullscreen = bool(c.get_value("display", "fullscreen", fullscreen))
 	vsync = bool(c.get_value("display", "vsync", vsync))
 	fps_cap = int(c.get_value("display", "fps_cap", fps_cap))
+	auto_exposure = bool(c.get_value("display", "auto_exposure", auto_exposure))
 	render_scale = float(c.get_value("display", "render_scale", render_scale))
 	fov = float(c.get_value("video", "fov", fov))
 	master_volume = float(c.get_value("audio", "master", master_volume))
