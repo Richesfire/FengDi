@@ -200,6 +200,8 @@ var _pan_acc := 0.0
 var _vel_px := Vector2.ZERO
 var _prev_center := Vector2(1e9, 1e9)
 var _prof_t := 0.0
+var _perf_acc := 0.0
+var _perf_n := 0
 var _bb_d = null
 var _bb_t0 := 0
 var _harness: TestHarness = null   # 自检/基准（test_harness.gd）
@@ -4473,6 +4475,24 @@ func _clock_text() -> String:
 
 
 func _process(delta: float) -> void:
+	# T24 性能基线：只打印，不改任何渲染/物理参数。每秒一行，10 行后自动退出。
+	if _flags.has("--perf") and state == St.GAME and (boot_layer == null or not boot_layer.visible):
+		_perf_acc += delta
+		if _perf_acc >= 1.0:
+			_perf_acc = 0.0
+			_perf_n += 1
+			print("[perf] fps=%.0f frame=%.1f draw=%.0f prim=%.0f objs=%.0f nodes=%.0f phys=%.2fms proc=%.2fms"
+					% [Engine.get_frames_per_second(),
+					delta * 1000.0,
+					Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+					Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+					Performance.get_monitor(Performance.OBJECT_COUNT),
+					Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+					float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0,
+					float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0])
+			if _perf_n >= 10:
+				print("[perf] 结束（10 行）")
+				get_tree().quit()
 	_f_hold_tick()
 	_city_side_tick()
 	if _flags.has("--proftime") and delta > 0.025:
