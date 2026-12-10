@@ -1703,10 +1703,16 @@ func _start_game() -> void:
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
-		# 自动曝光：CameraAttributesPractical 挂在相机上。EV 区间用 --exp=min,max 在标定阶段覆盖。
+		# 开关来自设置菜单（user://settings.cfg → [display] auto_exposure），--no-autoexp 可强制关
+		var ae_on := true
+		var cfg := ConfigFile.new()
+		if cfg.load("user://settings.cfg") == OK:
+			ae_on = bool(cfg.get_value("display", "auto_exposure", true))
 		if _flags.has("--no-autoexp"):
+			ae_on = false
+		if not ae_on:
 			_cam.attributes = null
-			print("[显示] 自动曝光 OFF（--no-autoexp）")
+			print("[显示] 自动曝光 OFF")
 		else:
 			var ca := CameraAttributesPractical.new()
 			ca.auto_exposure_enabled = true
@@ -1722,7 +1728,7 @@ func _start_game() -> void:
 			ca.auto_exposure_max_sensitivity = ev_max
 			ca.auto_exposure_speed = 0.5
 			_cam.attributes = ca
-			print("[显示] 自动曝光 ON（EV %.2f..%.2f，speed 0.5）" % [ev_min, ev_max])
+			print("[显示] 自动曝光 ON（ISO %.0f..%.0f，speed 0.5）" % [ev_min, ev_max])
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
 	var sp := _spawn_position()
