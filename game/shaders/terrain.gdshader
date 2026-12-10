@@ -292,7 +292,11 @@ void fragment() {
 		vec2 pr = wpos.xz - palace_rect.xy;
 		float pin = step(abs(pr.x), palace_rect.z) * step(abs(pr.y), palace_rect.w);
 		if (pin > 0.5) {
-			vec3 slab = texture(palace_tex, wpos.xz / 3.0).rgb;
+			// 石板：以前按 3 m 一铺，4×4 板 = 0.75 m 一块，近处看就是一片方格缝；
+			// 改成 12 m 一铺（板 = 3 m），再叠一层低频噪声打断重复感
+			vec3 slab = texture(palace_tex, wpos.xz / 12.0).rgb;
+			float slab_var = texture(noise_tex, wpos.xz * 0.0045).r;
+			slab *= 0.90 + 0.20 * slab_var;
 			ground = mix(ground, slab, 0.94);
 		}
 	}
