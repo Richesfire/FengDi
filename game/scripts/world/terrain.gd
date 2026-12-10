@@ -2182,6 +2182,10 @@ func _mm_fill(mesh: Mesh, trs: Array, cols: Array) -> MultiMesh:
 func _build_vegetation(progress: Callable = Callable()) -> void:
 	if not VEG_ENABLED:
 		return
+	# 诊断：--noveg 不铺植被（只用于性能对照，不影响默认行为）
+	if OS.get_cmdline_user_args().has("--noveg"):
+		print("[诊断] 植被已跳过（--noveg）")
+		return
 	if _veg != null:
 		_veg.queue_free()
 		_veg = null
