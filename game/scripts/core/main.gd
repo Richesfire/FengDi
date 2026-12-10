@@ -1703,6 +1703,11 @@ func _start_game() -> void:
 		player = load("res://action/scenes/player.tscn").instantiate()
 		add_child(player)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
+	# 视距：地面网格本身一直铺到 90 km（R_MAX），以前相机 far=4000 把 4 km 外全裁掉了，
+	# 站在秦岭北麓看不到关中平原。near 保持 0.4（原 0.05，深度精度太浪费）。
+	if _cam != null:
+		_cam.near = 0.4
+		_cam.far = 30000.0
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
 		# 开关来自设置菜单（user://settings.cfg → [display] auto_exposure），--no-autoexp 可强制关
@@ -4101,6 +4106,9 @@ func _setup_world() -> void:
 	env.fog_enabled = not _flags.has("--no-fog")
 	env.fog_light_color = Color(0.50, 0.60, 0.76)
 	env.fog_density = 0.0000011
+	# 30 km 视距下只加很轻的"远山偏蓝"大气透视（0.35），密雾仍然很稀（1.1e-6），平原不会被盖住
+	env.fog_aerial_perspective = 0.35
+	env.fog_sky_affect = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.46
 	# 自动曝光不在 Environment 上（那是 4.3 之前的 API），要挂在 Camera3D 的 CameraAttributes 上，
