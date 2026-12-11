@@ -939,10 +939,13 @@ static func detail_fine(lon: float, lat: float, h: float) -> float:
 	var rp := RiverSurface.profile(lon, lat)
 	var bank_w := 60.0
 	if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + bank_w:
+		# 限深：长河段插值出的水面可能比本地 DEM 低几十上百米，硬按它削地会削出深坑。
+		# 这里封顶 8 m，水面永远跟着地形走。
 		var target: float = RiverSurface.section_height(rp.x, rp.y, rp.z)
+		target = maxf(target, h - 8.0)
 		if rp.x > rp.y:
 			var k: float = (rp.x - rp.y) / bank_w
-			target = lerpf(rp.z, h, k * k * (3.0 - 2.0 * k))
+			target = lerpf(maxf(rp.z, h - 8.0), h, k * k * (3.0 - 2.0 * k))
 		return target - h
 	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
@@ -1745,8 +1748,11 @@ static func preload_river_levels() -> void:
 			# 以前只取 3 点再减 2 m，等于凭空造一条 1.5 m 的堤：旁边真实地形还在 ±4 m 抖动，
 			# 于是岸和水一样高、有的地方比水面还低。取走廊最低点后，水面落在河谷底，
 			# 岸顶回到自然地形，河道才能真正比岸低。
-			s[5] = _corridor_min(ax, ay, px, py, dgx, dgy) - 1.5
-			s[6] = _corridor_min(bx, by, px, py, dgx, dgy) - 1.5
+			# 限深切：水面最多比中心线 DEM 低 8 m、最少 2 m（让水贴地形，不再削出巨坑）
+			var da: float = dem_at(ax, ay)
+			var db2: float = dem_at(bx, by)
+			s[5] = clampf(_corridor_min(ax, ay, px, py, dgx, dgy) - 1.5, da - 8.0, da - 2.0)
+			s[6] = clampf(_corridor_min(bx, by, px, py, dgx, dgy) - 1.5, db2 - 8.0, db2 - 2.0)
 			n += 1
 	RiverSurface._levels_ready = true
 	var _saved := RiverSurface.save_levels()
