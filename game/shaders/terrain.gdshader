@@ -326,5 +326,6 @@ void fragment() {
 	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);
 	ROUGHNESS = mix(0.97, 0.88, smoothstep(0.45, 0.8, slope));
-	SPECULAR = 0.06;
+	// 掠射角的高光在远处地平线会拉出一条白带：按距离把高光收掉
+	SPECULAR = 0.06 * (1.0 - smoothstep(6000.0, 26000.0, haze_d));
 }
