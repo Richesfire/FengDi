@@ -240,8 +240,17 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 				var jp2 := (j2 + 1) % N_THETA
 				var inn2 := 0 if i2 == 0 else bv - N_THETA + j2
 				var out2 := v2 if i2 == ring_last else bv + N_THETA + j2
-				wgt[v2] = 0.4 * float(src[v2]) + 0.15 * (float(src[bv + jm2]) + float(src[bv + jp2])
-						+ float(src[inn2]) + float(src[out2]))
+				wgt[v2] = clampf(0.4 * float(src[v2]) + 0.15 * (float(src[bv + jm2]) + float(src[bv + jp2])
+						+ float(src[inn2]) + float(src[out2])), 0.0, 1.0)
+
+	# 边界加 20~50 m 尺度的 ±0.15 抖动：把平滑后仍成直线的边界打碎（用户看到的平行色带）
+	for i3 in total:
+		var bv3 := 1 + i3 * N_THETA
+		for j3 in N_THETA:
+			var v3 := bv3 + j3
+			var p3: Vector3 = verts[v3]
+			var jn: float = TG._vnoise(p3.x * 0.02, p3.z * 0.02, 7717) - 0.5
+			wgt[v3] = clampf(float(wgt[v3]) + jn * 0.30, 0.0, 1.0)
 
 	var uv2 := PackedVector2Array()
 	uv2.resize(verts.size())

@@ -117,6 +117,12 @@ void fragment() {
 	vec2 tuv = fract(uv) * 0.985 + 0.0075;
 	vec2 cellN = vec2(float(t0 % 4), floor(float(t0) / 4.0)) * 0.25;   // 法线图固定 4 列 512px
 	vec3 tn = texture(ground_normal, cellN + tuv * 0.25).rgb * 2.0 - 1.0;
+	// 法线也跟着 wb 混：颜色混了法线不混，交界处会留一条细线
+	if (wb > 0.002) {
+		vec2 cellN2 = vec2(float(b0 % 4), floor(float(b0) / 4.0)) * 0.25;
+		vec3 tn2 = texture(ground_normal, cellN2 + tuv * 0.25).rgb * 2.0 - 1.0;
+		tn = mix(tn, tn2, wb);
+	}
 	float nstr = normal_strength * (1.0 - smoothstep(200.0, 1100.0, distance(wpos, CAMERA_POSITION_WORLD)));
 
 	// 两套尺度混合：近尺度 13m、远尺度 78m，压掉重复感
