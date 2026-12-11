@@ -227,6 +227,22 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 			pid2[v] = b_hi
 			wgt[v] = w
 
+	# T：wb 是 0/0.25/0.5/0.75 的离散值，边界处一个三角形内就从 0 跳到 0.75，
+	# 远处三角形很大，看上去就是一道顺着三角形走的硬边（用户报的「圆环」）。
+	# 做两遍邻域平滑，把过渡带从"一个三角形"拉宽到 3~4 个三角形，边界不再是一条线。
+	for _pass in 2:
+		var src := wgt.duplicate()
+		for i2 in total:
+			var bv := 1 + i2 * N_THETA
+			for j2 in N_THETA:
+				var v2 := bv + j2
+				var jm2 := (j2 - 1 + N_THETA) % N_THETA
+				var jp2 := (j2 + 1) % N_THETA
+				var inn2 := 0 if i2 == 0 else bv - N_THETA + j2
+				var out2 := v2 if i2 == ring_last else bv + N_THETA + j2
+				wgt[v2] = 0.4 * float(src[v2]) + 0.15 * (float(src[bv + jm2]) + float(src[bv + jp2])
+						+ float(src[inn2]) + float(src[out2]))
+
 	var uv2 := PackedVector2Array()
 	uv2.resize(verts.size())
 	for i in verts.size():
@@ -977,6 +993,13 @@ func _mat() -> ShaderMaterial:
 	m.set_shader_parameter("palace_tex", _palace_tex)
 	m.set_shader_parameter("market_tex", _market_tex)
 	m.set_shader_parameter("road_tex", _road_tex)
+	var dbg := 0
+	for a in OS.get_cmdline_user_args():
+		if str(a) == "--dbg=wb":
+			dbg = 1
+		elif str(a) == "--dbg=id":
+			dbg = 2
+	m.set_shader_parameter("dbg_mode", dbg)
 	m.set_shader_parameter("tex_scale", 0.075)
 	# 远景底色：宏观配色底图（bake_map 的第 1 张）+ 地理范围，用来给 10 km 外的地形上色。
 	# 以前远景用顶点色（接近白），远山就是一条白带。
