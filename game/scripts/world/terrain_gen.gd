@@ -1754,6 +1754,28 @@ static func preload_river_levels() -> void:
 			s[5] = clampf(_corridor_min(ax, ay, px, py, dgx, dgy) - 1.5, da - 8.0, da - 2.0)
 			s[6] = clampf(_corridor_min(bx, by, px, py, dgx, dgy) - 1.5, db2 - 8.0, db2 - 2.0)
 			n += 1
+	# —— 沿中心线的不变量（v6）：下游单调 + 平滑，水面夹在 [地形−8, 地形−1] ——
+	# _segs 是按 rivers.bin 的线顺序追加的，同一行河的相邻段坐标连续，可以顺着做。
+	var segs: Array = RiverSurface._segs
+	var smooth_fix := 0
+	for i in range(1, segs.size()):
+		var pv: PackedFloat32Array = segs[i - 1]
+		var cv: PackedFloat32Array = segs[i]
+		if pv[5] < -900.0 or cv[5] < -900.0:
+			continue
+		var gap := maxf(absf(pv[2] - cv[0]), absf(pv[3] - cv[1]))
+		if gap > 0.01:          # 不同河（或断开的段）：不跨线平滑
+			continue
+		# 平滑 + 下游单调：下游（后一段）的水面不高于上游
+		var sm := 0.5 * (pv[6] + cv[5])
+		cv[5] = minf(sm, pv[6])
+		cv[6] = minf(0.5 * (cv[5] + cv[6]), cv[5])
+		var db_lo: float = dem_at(cv[0], cv[1])
+		var db_hi: float = dem_at(cv[2], cv[3])
+		cv[5] = clampf(cv[5], db_lo - 8.0, db_lo - 1.0)
+		cv[6] = clampf(cv[6], db_hi - 8.0, db_hi - 1.0)
+		smooth_fix += 1
+	print("[水系] 水位平滑/单调/夹紧：处理 %d 段" % smooth_fix)
 	RiverSurface._levels_ready = true
 	var _saved := RiverSurface.save_levels()
 	print("[水系] 预加载水位：%d 段（横断面最低点）；载入 %d ms，算水位 %d ms，校验和 %.1f，缓存 → %s"
