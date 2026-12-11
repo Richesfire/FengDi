@@ -1701,6 +1701,22 @@ func _start_game() -> void:
 	# （试过"先粗后细"的渐进加载，能操作时间压到 2.8 s，但进游戏那几秒是半成品画面，
 	#   反而更难受 —— 玩家看到的应该是一个完整的世界，宁可等加载条。）
 	await terrain.build(_on_build_progress)
+	if _flags.has("--dbgnomesh") and terrain != null:
+		var hid := 0
+		for c in terrain.get_children():
+			if c is MeshInstance3D:
+				var mmi := c as MeshInstance3D
+				var sh := "-"
+				if mmi.mesh != null and mmi.mesh.get_surface_count() > 0:
+					var m := mmi.mesh.surface_get_material(0)
+					if m is ShaderMaterial:
+						sh = str((m as ShaderMaterial).shader.resource_path)
+					elif m != null:
+						sh = str(m.get_class())
+				print("[诊断] 地形子网格 %s  material=%s" % [mmi.name, sh])
+				mmi.visible = false
+				hid += 1
+		print("[诊断] 地形网格已隐藏（%d 个 MeshInstance3D）" % hid)
 	_boot_text("正在布置植被……")
 	_boot_set(0.88)
 	await get_tree().process_frame
@@ -4115,7 +4131,7 @@ func _setup_world() -> void:
 	env.ambient_light_color = Color(0.70, 0.75, 0.82)
 	env.ambient_light_energy = 0.32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.fog_enabled = not _flags.has("--no-fog")
+	env.fog_enabled = not (_flags.has("--no-fog") or _flags.has("--dbgnofog"))
 	env.fog_light_color = Color(0.50, 0.60, 0.76)
 	env.fog_density = 0.0000011
 	# 30 km 视距下只加很轻的"远山偏蓝"大气透视（0.35），密雾仍然很稀（1.1e-6），平原不会被盖住
@@ -4145,6 +4161,9 @@ func _setup_world() -> void:
 	_star_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_star_dome.extra_cull_margin = 16384.0
 	add_child(_star_dome)
+	if _flags.has("--dbgnodome"):
+		_star_dome.visible = false
+		print("[诊断] 星空穹顶已隐藏")
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42.0, -128.0, 0.0)
@@ -4749,7 +4768,7 @@ func _update_sun() -> void:
 		# 地平线往远山 haze 色靠，避免地形 haze 与天空之间出现一条白带
 		hor = hor.lerp(Color(0.50, 0.60, 0.76), 0.55 * lt)
 		_sky_mat.sky_top_color = top
-		_sky_mat.sky_horizon_color = hor
+		_sky_mat.sky_horizon_color = Color(1, 0, 0) if _flags.has("--dbgskyred") else hor
 		_sky_mat.ground_horizon_color = hor.lerp(Color(0.10, 0.09, 0.08), 0.35)
 		_sky_mat.ground_bottom_color = Color(0.24, 0.22, 0.18).lerp(Color(0.02, 0.02, 0.03), 1.0 - lt)
 	if _star_mat != null:
