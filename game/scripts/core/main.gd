@@ -4133,9 +4133,9 @@ func _setup_world() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = not (_flags.has("--no-fog") or _flags.has("--dbgnofog"))
 	env.fog_light_color = Color(0.50, 0.60, 0.76)
-	env.fog_density = 0.0000011
+	env.fog_density = 0.000012   # 远景 10 km ≈14%、30 km ≈36% 的青灰大气；只走雾，不手混
 	# 30 km 视距下只加很轻的"远山偏蓝"大气透视（0.35），密雾仍然很稀（1.1e-6），平原不会被盖住
-	env.fog_aerial_perspective = 0.35
+	env.fog_aerial_perspective = 1.0
 	env.fog_sky_affect = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.46

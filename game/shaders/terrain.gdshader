@@ -20,6 +20,7 @@ uniform float veg_center = 0.75;
 uniform float world_lon = 0.0;
 uniform float world_lat = 0.0;
 uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec4 world_rect = vec4(-180.0, 90.0, 180.0, -90.0);   // lon0, lat0, lon1, lat1
 
 // —— 城内道路（纹理绘制，不建几何）——
 uniform int road_count = 0;
@@ -199,7 +200,12 @@ void fragment() {
 	float far_n2 = texture(noise_tex, wpos.xz * 0.0040 + vec2(0.57, 0.19)).r;
 	float far_mix = smoothstep(700.0, 2200.0, distance(wpos, CAMERA_POSITION_WORLD));
 	far_n = mix(far_n, far_n * 0.6 + far_n2 * 0.4, far_mix);
-	vec3 ground_far = c * (0.86 + 0.30 * far_n);
+	// 远景底色改采宏观配色底图（2.4 km 一张）：森林/黄土/岩石都在里面
+	vec2 far_ll = vec2(world_lon + wpos.x / (111320.0 * cos(radians(world_lat))), world_lat - wpos.z / 110540.0);
+	vec2 far_uv = vec2((far_ll.x - world_rect.x) / max(world_rect.z - world_rect.x, 0.001),
+			(world_rect.y - far_ll.y) / max(world_rect.y - world_rect.w, 0.001));
+	vec3 far_src = texture(world_color, clamp(far_uv, vec2(0.0005), vec2(0.9995))).rgb;
+	vec3 ground_far = far_src * (0.86 + 0.30 * far_n);
 
 	// —— 城内道路：十字主街 + 环路 + 城门引道，全部按世界坐标算 ——
 	float road_m = 0.0;
@@ -308,24 +314,10 @@ void fragment() {
 
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
-	// 远山大气透视：上限 0.75（不做到全糊）、颜色用雾色（与 env.fog_light_color 一致，
-	// 避免 ACES 之后发白）、压对比只在近中距离生效，远山保持层次。
-	float haze_d = distance(wpos, CAMERA_POSITION_WORLD);
-	float hz = (1.0 - exp(-haze_d / 12000.0)) * 0.75;
-	vec3 haze_col = vec3(0.50, 0.60, 0.76);
-	float hz_lum = dot(ALBEDO, vec3(0.299, 0.587, 0.114));
-	ALBEDO = mix(ALBEDO, vec3(hz_lum), hz * 0.45);                  // 降饱和（弱一点）
-	ALBEDO = mix(ALBEDO, haze_col, hz);                              // 混雾色
-	if (hz < 0.5) {                                                  // 只压近中距离的对比
-		ALBEDO = mix(ALBEDO, (ALBEDO - 0.5) * 0.85 + 0.5, hz * 0.60);
-	}
-	// 最外圈融进天空：45 km 裁剪边不再是一条硬线
-	float edge_fade = smoothstep(30000.0, 44000.0, haze_d);
-	ALBEDO = mix(ALBEDO, vec3(0.52, 0.60, 0.74), edge_fade);
+
 	float hump = texture(noise_tex, wpos.xz * 0.021).r - texture(noise_tex, wpos.xz * 0.047 + vec2(5.7, 2.3)).r;
 	vec3 bump_n = vec3(hump * 0.55, 0.0, hump * 0.55) * (1.0 - smoothstep(120.0, 700.0, distance(wpos, CAMERA_POSITION_WORLD)));
 	NORMAL = normalize(wnrm + vec3(tn.x, 0.0, tn.y) * 0.55 * nstr + bump_n);
 	ROUGHNESS = mix(0.97, 0.88, smoothstep(0.45, 0.8, slope));
-	// 掠射角的高光在远处地平线会拉出一条白带：按距离把高光收掉
-	SPECULAR = 0.06 * (1.0 - smoothstep(6000.0, 26000.0, haze_d));
+	SPECULAR = 0.06;
 }

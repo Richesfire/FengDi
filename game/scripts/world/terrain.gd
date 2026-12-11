@@ -42,6 +42,7 @@ var _nrm_cache: ImageTexture
 var _road_blocks: Array = []
 var _road_markets: Array = []
 
+var _far_color_tex: ImageTexture = null
 var center_lon := 113.72
 var center_lat := 36.00
 
@@ -977,6 +978,18 @@ func _mat() -> ShaderMaterial:
 	m.set_shader_parameter("market_tex", _market_tex)
 	m.set_shader_parameter("road_tex", _road_tex)
 	m.set_shader_parameter("tex_scale", 0.075)
+	# 远景底色：宏观配色底图（bake_map 的第 1 张）+ 地理范围，用来给 10 km 外的地形上色。
+	# 以前远景用顶点色（接近白），远山就是一条白带。
+	if _far_color_tex == null:
+		var fm: Array = TG.bake_map(1024, 512)
+		if fm.size() > 0:
+			_far_color_tex = ImageTexture.create_from_image(fm[0])
+			print("[地形] 远景配色底图 %s" % str((_far_color_tex as ImageTexture).get_size()))
+	if _far_color_tex != null:
+		m.set_shader_parameter("world_color", _far_color_tex)
+	m.set_shader_parameter("world_lon", center_lon)
+	m.set_shader_parameter("world_lat", center_lat)
+	m.set_shader_parameter("world_rect", Vector4(TG._lon0, TG._lat0, TG._lon1, TG._lat1))
 	m.set_shader_parameter("atlas_n", 6.0)
 	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
 	var mw := clampf(TG.moist_at(center_lon, center_lat) * 1.35 - 0.12, 0.0, 1.0)
