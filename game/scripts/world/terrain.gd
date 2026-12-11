@@ -1004,10 +1004,9 @@ func _mat() -> ShaderMaterial:
 	# 远景底色：宏观配色底图（bake_map 的第 1 张）+ 地理范围，用来给 10 km 外的地形上色。
 	# 以前远景用顶点色（接近白），远山就是一条白带。
 	if _far_color_tex == null:
-		var fm: Array = TG.bake_map(1024, 512)
-		if fm.size() > 0:
-			_far_color_tex = ImageTexture.create_from_image(fm[0])
-			print("[地形] 远景配色底图 %s" % str((_far_color_tex as ImageTexture).get_size()))
+		_far_color_tex = _bake_far_surface()
+		if _far_color_tex != null:
+			print("[地形] 远景地表色 %s（%d km 视野）" % [str((_far_color_tex as ImageTexture).get_size()), FAR_KM])
 	if _far_color_tex != null:
 		m.set_shader_parameter("world_color", _far_color_tex)
 	m.set_shader_parameter("world_lon", center_lon)
@@ -2437,3 +2436,46 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 	print("[植被] 中心(%.3f, %.3f) 采样峰值：海拔 %.0f m、坡度 %.1f°；T25a 剔除：海拔>2200 m %d 次、坡度>38° %d 次、戈壁/盐碱/裸岩 %d 次"
 			% [center_lon, center_lat, h_max, sl_max, skip_alt, skip_slope, skip_bare])
 	await _build_props(progress)
+
+const FAR_KM := 48.0          # 远景地表色纹理覆盖半径（km）
+const FAR_N := 256             # 纹理边长（256² 覆盖 96 km ≈ 375 m/px，远景够用）
+
+## 远景地表色（真正的"地表"配色，不是舆图的绢黄）：
+## 按经纬度取地貌，再按海拔/湿度上色；一次烘好，shader 远处直接采样。
+func _bake_far_surface() -> ImageTexture:
+	var img := Image.create(FAR_N, FAR_N, false, Image.FORMAT_RGB8)
+	var t0 := Time.get_ticks_msec()
+	for py in FAR_N:
+		var dz: float = (0.5 - (float(py) + 0.5) / float(FAR_N)) * FAR_KM * 2.0 * 1000.0
+		for px in FAR_N:
+			var dx: float = ((float(px) + 0.5) / float(FAR_N) - 0.5) * FAR_KM * 2.0 * 1000.0
+			var ll := lonlat_of(dx, dz)
+			var h: float = TG.dem_at(ll.x, ll.y)
+			var c := _far_surface_color(ll.x, ll.y, h)
+			img.set_pixel(px, py, c)
+	print("[地形] 烘远景地表色 %d² 用时 %d ms" % [FAR_N, Time.get_ticks_msec() - t0])
+	return ImageTexture.create_from_image(img)
+
+
+## 单个经纬度的远景地表色
+func _far_surface_color(lon: float, lat: float, h: float) -> Color:
+	if h > 2800.0:
+		return Color(0.93, 0.94, 0.96)                 # 雪线以上
+	if h > 2600.0:
+		return Color(0.52, 0.51, 0.50)                 # 高处灰岩
+	var b: int = TG.biome_at(lon, lat, h)
+	var bd := TG._bands(b)
+	var t01: float = float(bd.x) / 8.0
+	var m01: float = float(bd.y) / 4.0
+	var c: Color
+	if m01 < 0.25:
+		c = Color(0.80, 0.71, 0.50)                    # 荒漠沙
+	elif m01 < 0.45:
+		c = Color(0.64, 0.63, 0.41)                    # 半干旱草原
+	elif t01 > 0.60:
+		c = Color(0.33, 0.50, 0.25)                    # 热湿浓绿
+	else:
+		c = Color(0.41, 0.52, 0.30)                    # 温带草绿
+	if h > 1800.0:                                     # 高原逐渐偏灰
+		c = c.lerp(Color(0.46, 0.45, 0.43), clampf((h - 1800.0) / 900.0, 0.0, 0.65))
+	return c

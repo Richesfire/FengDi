@@ -212,7 +212,11 @@ void fragment() {
 	vec2 far_ll = vec2(world_lon + wpos.x / (111320.0 * cos(radians(world_lat))), world_lat - wpos.z / 110540.0);
 	vec2 far_uv = vec2((far_ll.x - world_rect.x) / max(world_rect.z - world_rect.x, 0.001),
 			(world_rect.y - far_ll.y) / max(world_rect.y - world_rect.w, 0.001));
+	// 远景地表色纹理（terrain.gd 烘，半径 48 km）：真实地表色，不是舆图配色
 	vec3 far_src = texture(world_color, clamp(far_uv, vec2(0.0005), vec2(0.9995))).rgb;
+	if (far_src.r + far_src.g + far_src.b < 0.05) {
+		far_src = vec3(0.45, 0.50, 0.35);   // 兜底：纹理没绑上时别变成纯黑
+	}
 	// 底图约 5 km/像素：叠一层低频噪声把大色块边缘打散
 	far_src *= 0.92 + 0.16 * texture(noise_tex, wpos.xz * 0.00045).r;
 	vec3 ground_far = far_src * (0.86 + 0.30 * far_n);
