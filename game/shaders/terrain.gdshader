@@ -163,6 +163,11 @@ void fragment() {
 	ground *= mix(vec3(1.0), vec3(1.10, 1.00, 0.80), sand_w * 0.70);
 
 	vec3 c = COLOR.rgb;
+	// 顶点色只做温和调制：岩石地貌的顶点色偏暗，直接乘会把整片地形拉成一块黑斑；
+	// 把亮度夹在 0.72–1.30，色相保留，再用大尺度噪声打散 LOD 量化出的硬边界
+	float c_lum0 = dot(c, vec3(0.299, 0.587, 0.114));
+	c *= clamp(c_lum0, 0.72, 1.30) / max(c_lum0, 0.05);
+	c *= 0.90 + 0.20 * texture(noise_tex, wpos.xz * 0.0016 + vec2(0.13, 0.77)).r;
 	c *= 0.86 + 0.24 * fine;
 	c *= 0.94 + 0.12 * mid;
 	c = mix(c * tint_b, c * tint_a, macro * 0.85);
@@ -184,7 +189,9 @@ void fragment() {
 	ground = mix(ground, mix(rock, rock_tri, 0.65), w_rock);
 	// 高处（1500~2600 m）整体偏灰岩色；极陡处再压暗
 	float w_high = smoothstep(1500.0, 2600.0, wpos.y);
-	ground = mix(ground, tile_at_tri(wpos, wnrm, 6) * 0.92, w_high * 0.45);
+	// 高原岩石：tile 6 本身很暗，×1.45 提亮到石灰岩/花岗岩的中灰，否则整片像黑斑
+	ground = mix(ground, tile_at_tri(wpos, wnrm, 6) * 1.45, w_high * 0.45);
+	ground = max(ground, vec3(0.11));   // 全局黑位钳制：高原不再压成纯黑
 	ground = mix(ground, snowt, snow);
 
 	// 远处淡出纹理（否则重复贴图在掠射角会产生同心摩尔纹）
