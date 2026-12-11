@@ -205,6 +205,8 @@ void fragment() {
 	vec2 far_uv = vec2((far_ll.x - world_rect.x) / max(world_rect.z - world_rect.x, 0.001),
 			(world_rect.y - far_ll.y) / max(world_rect.y - world_rect.w, 0.001));
 	vec3 far_src = texture(world_color, clamp(far_uv, vec2(0.0005), vec2(0.9995))).rgb;
+	// 底图约 5 km/像素：叠一层低频噪声把大色块边缘打散
+	far_src *= 0.92 + 0.16 * texture(noise_tex, wpos.xz * 0.00045).r;
 	vec3 ground_far = far_src * (0.86 + 0.30 * far_n);
 
 	// —— 城内道路：十字主街 + 环路 + 城门引道，全部按世界坐标算 ——
@@ -310,7 +312,8 @@ void fragment() {
 		}
 	}
 
-	ALBEDO = mix(ground_far, ground * (0.85 + 0.30 * dot(c, vec3(0.33))), ts);
+	vec3 ground_near = ground * (0.85 + 0.30 * dot(c, vec3(0.33)));
+	ALBEDO = mix(ground_far, ground_near, ts);
 
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
 	ALBEDO *= 1.0 - 0.22 * smoothstep(0.30, 0.72, slope);
