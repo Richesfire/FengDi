@@ -364,6 +364,10 @@ func _exit_soul() -> void:
 	player.set_process_input(true)
 	_soul_restore_moves()
 	_soul_pitch = 0.0
+	_update_hud()                     # 退出灵魂立刻把左下角坐标切回人物（用户 2026-12-12 要求）
+	if compass != null and _cam != null:
+		_compass_yaw = _cam_yaw()
+		compass.queue_redraw()
 	print("[世界] 回到身体")
 
 
@@ -2305,6 +2309,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 ## 方位条：以正北为 0，顺时针。视野约 ±110°
 ## 当前相机朝向（方位尺/小地图都跟它，而不是人物模型朝向）
 func _cam_yaw() -> float:
+	# 灵魂模式：方位尺/小地图跟灵魂相机（原来只读 cam_pivot，灵魂模式下它不转）
+	if _soul and _cam != null:
+		return _cam.global_rotation.y
 	if cam_pivot != null:
 		return cam_pivot.rotation.y
 	if player != null:
@@ -4601,6 +4608,15 @@ func _process(delta: float) -> void:
 	if _soul:
 		_soul_fly(delta)
 		_soul_release_moves()
+		# 灵魂模式以前在这里直接 return，导致方位尺和左下角坐标都不更新；
+		# 现在按灵魂相机的朝向/位置刷新（用户 2026-12-12 报）
+		if compass != null and _cam != null:
+			compass.visible = not map_open
+			var cy2: float = _cam_yaw()
+			if absf(cy2 - _compass_yaw) > 0.0004:
+				_compass_yaw = cy2
+				compass.queue_redraw()
+		_update_hud()
 		return
 	_poll_map_thread()
 	_detail_tick(delta)
@@ -4767,12 +4783,18 @@ func _update_hud() -> void:
 	if clock_label == null or terrain == null:
 		return
 	clock_label.text = _clock_text()
+	# 显示玩家脚下的经纬度（原来用的是地形中心：只要没走出重建半径就永远不动）
 	var clon: float = terrain.center_lon
 	var clat: float = terrain.center_lat
+	var ref_pos: Vector3 = _soul_pos if _soul else (player.global_position if player != null else Vector3.ZERO)
+	if _soul or player != null:
+		var ll2: Vector2 = terrain.lonlat_of(ref_pos.x, ref_pos.z)
+		clon = ll2.x
+		clat = ll2.y
 	var h: float = TG.macro_height(clon, clat)
 	var b: int = TG.biome_at(clon, clat, h)
 	var lf: int = TG.landform_kind(clon, clat, h)
-	info_label.text = "东经 %.2f°  北纬 %.2f°   海拔 %d 米   %s · %s" % [
+	info_label.text = "东经 %.4f°  北纬 %.4f°   海拔 %d 米   %s · %s" % [
 			clon, clat, int(round(h)), TG.biome_name(b), TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)]]
 
 
