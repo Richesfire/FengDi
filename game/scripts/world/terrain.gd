@@ -74,6 +74,119 @@ func height_xyz(x: float, z: float, spacing: float = -1.0) -> float:
 	return TG.height_ll(ll.x, ll.y, spacing)
 
 
+# ---------------- 分类取样：固定世界网格 ----------------
+## 分类（地貌/材质/群区）与「第二套贴图」一律按 60 m 世界格取。
+## 以前按**顶点**取（相邻顶点 60 m 内就沿用上一个的分类），取样密度随半径变：
+## 粗环上相邻顶点常常跨类别 → wgt 饱和成 1 → 整套贴图切成第二套 → 远看一圈圆盘边界
+## （用户 2026-12-12 报的「等宽平行带」；22dc12a 当时只是把这条带抹宽，没治源头）。
+## 改成世界格后：任何半径、任何网格密度，同一个格里的顶点分类完全相同。
+const CLASS_CELL := 120.0         # 格边长（米）：分类底图本身是 2.4 km 一级，60 m 太细且更慢
+var _cg := {}                     # Vector2i -> [pid_lo, pid_hi, weight_raw, weight_平滑后(-1=未算)]
+var _cg_base := {}                # Vector2i -> [pid, 底图高程]（只算本格，供邻格查询）
+var _cg_col := {}                 # Vector2i -> 群区色（顶点循环用，惰性算）
+
+
+## 顶点所在的固定世界格（用赤道尺度换算成"米"，与地形中心无关，换区域也不动）
+func _cg_key(lon: float, lat: float) -> Vector2i:
+	return Vector2i(int(floor(lon * 111320.0 / CLASS_CELL)), int(floor(lat * 110540.0 / CLASS_CELL)))
+
+
+## 格中心经纬度
+func _cg_ll(key: Vector2i) -> Vector2:
+	return Vector2((float(key.x) + 0.5) * CLASS_CELL / 111320.0,
+			(float(key.y) + 0.5) * CLASS_CELL / 110540.0)
+
+
+## 格的分类包号（lf + mat*32）。只算本格、不查邻居（避免递归）。
+## 邻格查询只走这一份；群区色另走 _cg_color，省掉 4 倍的 biome_at/biome_color。
+func _cg_pid(key: Vector2i) -> int:
+	var e: Array = _cg_base.get(key, [])
+	if e.is_empty():
+		e = _cg_base_make(key)
+	return int(e[0])
+
+
+func _cg_base_make(key: Vector2i) -> Array:
+	var ll := _cg_ll(key)
+	var h: float = TG.dem_at(ll.x, ll.y)
+	# 分类用**底图高程**（和 2D 舆图同一份输入），不用带程序细节的顶点高度：
+	# 否则同一道山脊，地图说"丘陵"、脚下贴图说"花岗岩"，两边对不上。
+	var e := [TG.landform_kind(ll.x, ll.y, h) + TG.landform_material(ll.x, ll.y) * 32, h]
+	_cg_base[key] = e
+	return e
+
+
+## 格的群区色（顶点循环里对自己那一格取一次）
+func _cg_color(key: Vector2i) -> Color:
+	if _cg_col.has(key):
+		return _cg_col[key]
+	var e: Array = _cg_base.get(key, [])
+	if e.is_empty():
+		e = _cg_base_make(key)
+	var ll := _cg_ll(key)
+	var col: Color = TG.biome_color(TG.biome_at(ll.x, ll.y, float(e[1])))
+	_cg_col[key] = col
+	return col
+
+
+func _cg_make(key: Vector2i) -> Array:
+	var own: int = _cg_pid(key)
+	# 4 邻格里最常见的"别的类别"作为第二套贴图（规范对：小的当 lo、大的当 hi）。
+	# 用 4 邻而不是 8 邻 + 内层重数：每格会连带创建 4 个邻格，8 邻那版实测把构建时间翻倍。
+	var ids := [_cg_pid(key + Vector2i(1, 0)), _cg_pid(key + Vector2i(-1, 0)),
+			_cg_pid(key + Vector2i(0, 1)), _cg_pid(key + Vector2i(0, -1))]
+	var other := -1
+	var best := 0
+	for k in 4:
+		var v: int = ids[k]
+		if v == own:
+			continue
+		var cnt := 0
+		for t in 4:
+			if ids[t] == v:
+				cnt += 1
+		if cnt > best:
+			best = cnt
+			other = v
+	var lo := own
+	var hi := own
+	var w := 0.0
+	if other >= 0 and best > 0:
+		lo = mini(own, other)
+		hi = maxi(own, other)
+		var t2 := clampf(float(best) / 4.0, 0.0, 0.75)
+		w = t2 if own < other else 1.0 - t2
+	var e := [lo, hi, w, -1.0]
+	_cg[key] = e
+	return e
+
+
+## 取（含平滑与抖动）：平滑和抖动都在**格空间**做，跟网格密度无关。
+## 抖动是 20~50 m 尺度、±0.30，把直的类别边界打碎成自然过渡。
+## 注意：平滑只能喂**原始**权重（e[2]），不能喂已平滑的值，否则结果依赖遍历顺序。
+func _cg_info(key: Vector2i) -> Array:
+	var e: Array = _cg.get(key, [])
+	if e.is_empty():
+		e = _cg_make(key)
+	if float(e[3]) >= 0.0:
+		return e
+	var w: float = 0.4 * float(e[2]) + 0.15 * (_cg_raw_w(key + Vector2i(1, 0)) + _cg_raw_w(key + Vector2i(-1, 0))
+			+ _cg_raw_w(key + Vector2i(0, 1)) + _cg_raw_w(key + Vector2i(0, -1)))
+	var ll := _cg_ll(key)
+	var jn: float = TG._vnoise(ll.x * 111320.0 * 0.02, ll.y * 110540.0 * 0.02, 7717) - 0.5
+	e[3] = clampf(w + jn * 0.30, 0.0, 1.0)
+	_cg[key] = e
+	return e
+
+
+## 格的**原始**（未平滑）第二贴图权重
+func _cg_raw_w(key: Vector2i) -> float:
+	var e: Array = _cg.get(key, [])
+	if e.is_empty():
+		e = _cg_make(key)
+	return float(e[2])
+
+
 # ---------------- 网格 ----------------
 ## 分帧构建：每 12 环让出一帧，加载界面才能转起来、进度条才能动。
 ## 分帧构建：按**时间预算**让帧（每帧 ≤ BUILD_FRAME_MS），加载界面才能一直 60 fps。
@@ -85,6 +198,9 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 	# 换区域重建：先把上一座城留下的路网/城址遮罩清干净。
 	# 不清的话新地形会照旧参数画——雪地上出现旧城的路、别处出现咸阳的纹理（同一份 uniform 污染）。
 	build_seq += 1
+	_cg.clear()          # 分类缓存只在一次 build 内有效（换区域/重建要重新取）
+	_cg_base.clear()
+	_cg_col.clear()
 	_reset_road_state()
 	# 旧网格先留着：第二遍重建时玩家已经在跑了，不能让他站在空气里。
 	# 新网格挂上去之后再释放旧的。
@@ -119,20 +235,14 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 	var c0 := TG.biome_color(b0)
 	var lf0 := TG.landform_kind(center_lon, center_lat, TG.dem_at(center_lon, center_lat))
 	var mat0 := TG.landform_material(center_lon, center_lat)
-	pid.append(lf0 + mat0 * 32)
+	var info_c := _cg_info(_cg_key(center_lon, center_lat))
+	pid.append(int(info_c[0]))
+	pid2.append(int(info_c[1]))
+	wgt.append(float(info_c[3]))
 	cols.append(Color(c0.r, c0.g, c0.b, 0.0))
 
 	var total := radii.size()
 	var _frame_t0 := Time.get_ticks_msec()
-	# 分类（群区/地貌/材质）按 2.4 km 底图算，本来就比顶点粗得多：
-	# 相邻顶点相距不到 60 m、高差不到 15 m 时直接沿用上一个顶点的分类，
-	# 省掉每顶点 100 µs 左右的 landform_kind + landform_material（结果几乎不变）
-	var memo_lon := 1.0e9
-	var memo_lat := 1.0e9
-	var memo_h := 1.0e9
-	var memo_biome := 0
-	var memo_lf := 0
-	var memo_mat := 0
 	for ri in total:
 		var rr: float = radii[ri]
 		var sp := spacing_at(rr)
@@ -142,20 +252,14 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 			var z := sin(a) * rr
 			var h := TG.height_xyz(x, z, center_lon, center_lat, sp)
 			var ll := lonlat_of(x, z)
-			var dl := (ll.x - memo_lon) * 111320.0 * cos(deg_to_rad(center_lat))
-			var dp := (ll.y - memo_lat) * 110540.0
-			if dl * dl + dp * dp > 3600.0 or absf(h - memo_h) > 15.0:
-				memo_biome = TG.biome_at(ll.x, ll.y, h)
-				# 分类用**底图高程**（和 2D 舆图同一份输入），不用带程序细节的顶点高度：
-				# 否则同一道山脊，地图说"丘陵"、脚下贴图说"花岗岩"，两边对不上。
-				memo_lf = TG.landform_kind(ll.x, ll.y, TG.dem_at(ll.x, ll.y))
-				memo_mat = TG.landform_material(ll.x, ll.y)
-				memo_lon = ll.x
-				memo_lat = ll.y
-				memo_h = h
-			var c := TG.biome_color(memo_biome)
+			# 分类（地貌/材质/群区）与「第二套贴图」全部按固定 60 m 世界格取，见 _cg_info()：
+			# 顶点只查自己所在格，取样密度与网格半径无关，圆盘边界从根上消失。
+			var info := _cg_info(_cg_key(ll.x, ll.y))
+			var c: Color = _cg_color(_cg_key(ll.x, ll.y))
 			var k := 0.90 + 0.20 * TG._vnoise(x * 0.0025, z * 0.0025, 771)
-			pid.append(memo_lf + memo_mat * 32)
+			pid.append(int(info[0]))
+			pid2.append(int(info[1]))
+			wgt.append(float(info[3]))
 			verts.append(Vector3(x, h, z))
 			cols.append(Color(c.r * k, c.g * k, c.b * k, 0.0))
 
@@ -185,72 +289,9 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 	if progress.is_valid():
 		progress.call(0.84)
 	await get_tree().process_frame
-	# —— 双套贴图混合：给每个顶点找“相邻的第二个地貌”，用规范对 (min,max) + 权重。
-	#    相邻顶点的包号都取 min/max，插值时才不会串到第三个类别。
-	var ring_last := radii.size() - 1
-	pid2.resize(verts.size())
-	wgt.resize(verts.size())
-	pid2[0] = pid[0]
-	wgt[0] = 0.0
-	for i in total:
-		var base_v := 1 + i * N_THETA
-		for j in N_THETA:
-			var v := base_v + j
-			var own: int = pid[v]
-			var jm := (j - 1 + N_THETA) % N_THETA
-			var jp := (j + 1) % N_THETA
-			var inn := 0 if i == 0 else base_v - N_THETA + j
-			var out := v if i == ring_last else base_v + N_THETA + j
-			var nb := [pid[base_v + jm], pid[base_v + jp], pid[inn], pid[out]]
-			var other := -1
-			var best := 0
-			for k in 4:
-				var val: int = nb[k]
-				if val == own:
-					continue
-				var cnt := 0
-				for t in 4:
-					if nb[t] == val:
-						cnt += 1
-				if cnt > best:
-					best = cnt
-					other = val
-			var w := 0.0
-			var a_lo := own
-			var b_hi := own
-			if other >= 0 and best > 0:
-				a_lo = mini(own, other)
-				b_hi = maxi(own, other)
-				var t := clampf(float(best) / 4.0, 0.0, 0.75)
-				w = t if own < other else 1.0 - t
-			pid[v] = a_lo
-			pid2[v] = b_hi
-			wgt[v] = w
-
-	# T：wb 是 0/0.25/0.5/0.75 的离散值，边界处一个三角形内就从 0 跳到 0.75，
-	# 远处三角形很大，看上去就是一道顺着三角形走的硬边（用户报的「圆环」）。
-	# 做两遍邻域平滑，把过渡带从"一个三角形"拉宽到 3~4 个三角形，边界不再是一条线。
-	for _pass in 2:
-		var src := wgt.duplicate()
-		for i2 in total:
-			var bv := 1 + i2 * N_THETA
-			for j2 in N_THETA:
-				var v2 := bv + j2
-				var jm2 := (j2 - 1 + N_THETA) % N_THETA
-				var jp2 := (j2 + 1) % N_THETA
-				var inn2 := 0 if i2 == 0 else bv - N_THETA + j2
-				var out2 := v2 if i2 == ring_last else bv + N_THETA + j2
-				wgt[v2] = clampf(0.4 * float(src[v2]) + 0.15 * (float(src[bv + jm2]) + float(src[bv + jp2])
-						+ float(src[inn2]) + float(src[out2])), 0.0, 1.0)
-
-	# 边界加 20~50 m 尺度的 ±0.15 抖动：把平滑后仍成直线的边界打碎（用户看到的平行色带）
-	for i3 in total:
-		var bv3 := 1 + i3 * N_THETA
-		for j3 in N_THETA:
-			var v3 := bv3 + j3
-			var p3: Vector3 = verts[v3]
-			var jn: float = TG._vnoise(p3.x * 0.02, p3.z * 0.02, 7717) - 0.5
-			wgt[v3] = clampf(float(wgt[v3]) + jn * 0.30, 0.0, 1.0)
+	# 双套贴图的「第二个 id + 权重」已在上面的顶点循环里按 60 m 世界格填好（见 _cg_info），
+	# 不再按网格邻居顶点算——那样取样密度会随半径变，粗环上 wgt 直接饱和成 1，
+	# 整套贴图切成第二套，远看就是一圈圆盘边界（用户 2026-12-12 报的那条；22dc12a 只把带子抹宽了）。
 
 	var uv2 := PackedVector2Array()
 	uv2.resize(verts.size())
@@ -1008,6 +1049,10 @@ func _mat() -> ShaderMaterial:
 			dbg = 1
 		elif str(a) == "--dbg=id":
 			dbg = 2
+		elif str(a) == "--dbg=flat":
+			dbg = 3
+		elif str(a) == "--dbg=vcol":
+			dbg = 4
 	m.set_shader_parameter("dbg_mode", dbg)
 	# 诊断开关 --noroad：把路面层的混合强度压到 0（比清 uniform 更彻底，city 路环/巷道也一起杀掉）。
 	# 用来分清「等宽平行带」是路面层还是地形材质/分类带。

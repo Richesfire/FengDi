@@ -338,6 +338,13 @@ void fragment() {
 		ALBEDO = vec3(wb);
 	} else if (dbg_mode == 2) {
 		ALBEDO = vec3(float(t0 != t1));
+	} else if (dbg_mode == 3) {
+		// 只留几何/光照：纯灰反照率 + 朝向相机法线，排除贴图与顶点色
+		ALBEDO = vec3(0.5);
+		NORMAL = vec3(0.0, 0.0, 1.0);
+	} else if (dbg_mode == 4) {
+		// 只留顶点色（分类/群区色），排除贴图
+		ALBEDO = COLOR.rgb;
 	}
 
 	// 坡越陡越暗：没有这一步，沟壁和沟底一个颜色，远看就只剩"平"
