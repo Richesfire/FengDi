@@ -1466,7 +1466,12 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 			var n: int = maxi(1, int(round(ln / seg)))
 			for k in n:
 				var px: float = cx + a + ln * (float(k) + 0.5) / float(n)
-				_place(nm, Vector3(px, _ground_y(px, zline) - drop, zline), 0.0)
+				# 沿墙长多叠 4%：每段之间原来有 0.1–0.2 m 的缝（模型可见宽度 < AABB）
+				var bxs := Basis(Vector3.UP, 0.0) * Basis.from_scale(Vector3(1.04, 1.0, 1.0))
+				if not _inst.has(nm):
+					_inst[nm] = []
+				(_inst[nm] as Array).append(Transform3D(bxs,
+						Vector3(px, _ground_y(px, zline) - drop, zline)))
 	# z 方向两条边（西=2，东=3）
 	for side_j in [2, 3]:
 		var xline: float = cx + (-hw if side_j == 2 else hw)
@@ -1485,7 +1490,11 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 			var n2: int = maxi(1, int(round(ln2 / seg)))
 			for k2 in n2:
 				var pz: float = cz + a2 + ln2 * (float(k2) + 0.5) / float(n2)
-				_place(nm, Vector3(xline, _ground_y(xline, pz) - drop, pz), PI * 0.5)
+				var bzs := Basis(Vector3.UP, PI * 0.5) * Basis.from_scale(Vector3(1.04, 1.0, 1.0))
+				if not _inst.has(nm):
+					_inst[nm] = []
+				(_inst[nm] as Array).append(Transform3D(bzs,
+						Vector3(xline, _ground_y(xline, pz) - drop, pz)))
 	# 四角
 	for sx2: float in [-1.0, 1.0]:
 		for sz2: float in [-1.0, 1.0]:
