@@ -32,6 +32,8 @@ uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
 uniform sampler2D road_mask : filter_linear;
 uniform vec4 road_mask_rect = vec4(0.0);   // xz=中心, zw=半宽/半深
 uniform vec4 palace_rect = vec4(0.0);
+uniform int gate_count = 0;              // 城门洞 + 门外引道（石板铺装）
+uniform vec4 gate_rect[4];               // xz=中心, zw=半宽/半深
 uniform sampler2D palace_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D market_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D road_tex : source_color, filter_linear_mipmap, repeat_enable;
@@ -298,6 +300,20 @@ void fragment() {
 		float rn = texture(noise_tex, wpos.xz * 0.085).r;
 		vec3 rc = texture(road_tex, wpos.xz / 3.2).rgb * (0.86 + 0.28 * rn);
 		ground = mix(ground, rc, road_m * road_strength);
+	}
+	// 城门洞 + 门外引道：铺石板（土路只到城外，门道里必须是铺装，而且要和城内石板接上）
+	float gp = 0.0;
+	for (int gi = 0; gi < 4; gi++) {
+		if (gi >= gate_count) break;
+		vec4 G = gate_rect[gi];
+		vec2 grel = wpos.xz - G.xy;
+		gp = max(gp, step(abs(grel.x), G.z) * step(abs(grel.y), G.w));
+	}
+	if (gp > 0.5) {
+		vec3 slabg = texture(palace_tex, wpos.xz / 6.0).rgb;
+		float sv = texture(noise_tex, wpos.xz * 0.0045).r;
+		slabg *= 0.92 + 0.16 * sv;
+		ground = mix(ground, slabg, 0.96);
 	}
 	// 集市：干硬踩实的土（比草地干、比道路亮），大块区域一眼可辨
 	float mk = 0.0;
