@@ -84,7 +84,7 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	var m2x: float = x - 34.0 * 3.0
 	var m2z: float = z + half * 0.26
 	if is_du:
-		_market_plaza(m2x, m2z, h, 48.0, 36.0, rng)
+		_market_plaza(m2x, m2z, h, 48.0, 36.0, rng, false)   # 都城第二块广场不放圆囷/作坊（去市里归位）
 		keep.append([m2x, m2z, 26.0, 20.0])
 
 	if is_du:
@@ -1042,69 +1042,104 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var az2: float = z - half * 0.55
 		_place("cn_armory", Vector3(ax2, _ground_y(ax2, az2), az2), 0.0)
 
-	# —— 东西市（300×300，围墙 + 市门）——
-	# 集市 180 m 见方（市墙半宽 90）：中心放 0.50·half（=750）时外沿 840，
-	# 离 900 m 路的边（890）还有 50 m，不会再压路。
+	# —— 东西市：重建（用户 2026-12-12：旧集市整段删掉，按地块重建，不许压路）——
+	# 地块 = 300 m 网格里的一格：路的中心线在 ±150、半宽 10 → 可用范围 ±140。
+	# 取 MH=114（228 见方，12 m × 19 段，门正好居中），外沿 750+114=864，
+	# 离 900 m 路的边（890）还有 26 m —— 不会压路。
+	var MH := 114.0
 	var mx: float = half * 0.50
 	var mz: float = z + half * 0.10
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
 		var g0: float = _ground_y(cx, mz)
-		audit_fixed.append(["market", cx, mz, 90.0, 90.0])
+		audit_fixed.append(["market", cx, mz, MH, MH])
+		# 4 座市署（13×7.3），围出十字广场
 		for i in 2:
 			for j in 2:
-				var px: float = cx - 36.0 + 72.0 * float(i)
-				var pz: float = mz - 36.0 + 72.0 * float(j)
-				var gg: float = _ground_y(px, pz)
-				_place("cn_market", Vector3(px, gg, pz), 0.0)
-		# 摊位：铺满整个市场（用户 2026-12-12：里面太空，挤一挤）
-		# 18 m 网格铺到距墙 18 m；跳过市署占位（半径 26 m）与中央南北主通道（±11 m，接市门）。
-		var halls: Array = []
+				var px: float = cx - 40.0 + 80.0 * float(i)
+				var pz: float = mz - 40.0 + 80.0 * float(j)
+				_place("cn_market", Vector3(px, _ground_y(px, pz), pz), 0.0)
+		# 仓房 + 圆囷（西侧一组）、作坊（东侧）
+		_place("cn_granary_l", Vector3(cx - 44.0, g0, mz - 84.0), 0.0)
+		_place("cn_granary", Vector3(cx - 62.0, g0, mz - 84.0), PI * 0.5)
+		_place("cn_workshop", Vector3(cx + 44.0, g0, mz + 84.0), 0.0)
+		# 摊位：16 m 网格铺到 ±98，留十字通道 ±10，避让市署(24)/仓房(20)/圆囷(10)/作坊(12)
+		var keepout: Array = []
 		for hi in 2:
 			for hj in 2:
-				halls.append(Vector2(cx - 36.0 + 72.0 * float(hi), mz - 36.0 + 72.0 * float(hj)))
-		for gi in 9:
-			for gj in 9:
-				var sxw: float = cx - 56.0 + 14.0 * float(gi)
-				var sz: float = mz - 56.0 + 14.0 * float(gj)
-				if absf(sxw - cx) < 8.0:
-					continue                      # 中央主通道
-				var near_hall := false
-				for hp in halls:
-					if Vector2(sxw, sz).distance_to(hp) < 24.0:
-						near_hall = true
+				keepout.append([Vector2(cx - 40.0 + 80.0 * float(hi),
+						mz - 40.0 + 80.0 * float(hj)), 24.0])
+		keepout.append([Vector2(cx - 44.0, mz - 84.0), 20.0])
+		keepout.append([Vector2(cx - 62.0, mz - 84.0), 10.0])
+		keepout.append([Vector2(cx + 44.0, mz + 84.0), 12.0])
+		var n_st := 0
+		for gi in 13:
+			for gj in 13:
+				var sxw: float = cx - 96.0 + 16.0 * float(gi)
+				var sz: float = mz - 96.0 + 16.0 * float(gj)
+				if absf(sxw - cx) < 10.0 or absf(sz - mz) < 10.0:
+					continue                      # 十字通道
+				var blocked := false
+				for kp in keepout:
+					if Vector2(sxw, sz).distance_to(kp[0]) < float(kp[1]):
+						blocked = true
 						break
-				if near_hall:
-					continue                      # 市署占位
-				var yaw_stall: float = (PI * 0.5) if ((gi + gj) % 2 == 1) else 0.0
-				_place("cn_stall", Vector3(sxw, _ground_y(sxw, sz), sz), yaw_stall)
-		_place("cn_granary_l", Vector3(cx - 58.0, g0, mz - 72.0), 0.0)
-		_place("cn_workshop", Vector3(cx + 58.0, g0, mz + 72.0), 0.0)
-		_market_tint(cx, mz, 84.0)
-		# 市墙：四边各内缩 6 m（300 → 288 = 12 m × 24 段），四面都不压 64 m 巷的街心；
-		# 市门仍只保留临主路一侧的一座，整段替换。巷子到墙为止是有意为之（市是封闭院落）。
-		# 西市（sx<0）的临街面是东侧（x 在 300 m 网格路上），东市是西侧
-		var mh: float = 90.0
+				if blocked:
+					continue
+				_place("cn_stall", Vector3(sxw, _ground_y(sxw, sz), sz),
+						(PI * 0.5) if ((gi + gj) % 2 == 1) else 0.0)
+				n_st += 1
+		print("[集市] 重建：中心(%.1f, %.1f) MH=%.0f 外沿 %.0f 摊位 %d 个"
+				% [cx, mz, MH, 750.0 + MH, n_st])
+		_market_tint(cx, mz, MH - 6.0)
+		# 市墙：19 段 × 12 m，门只留临城心一侧（西市东墙 / 东市西墙），居中是第 9 段
+		var mh: float = MH
 		for sd: int in 4:
 			var yaw2: float = 0.0 if sd < 2 else PI * 0.5
 			var gate_slot: int = -1
 			if sd == 3 and sx < 0.0:
-				gate_slot = 7          # 东侧中间一段
+				gate_slot = 9
 			elif sd == 2 and sx > 0.0:
-				gate_slot = 7          # 西侧中间一段
-			for k in 15:
-				var off: float = -84.0 + 12.0 * float(k)
-				var is_gate: bool = (k == gate_slot)
-				var nm: String = "cn_market_gate" if is_gate else "cn_market_wall"
+				gate_slot = 9
+			for k in 19:
+				var off: float = -108.0 + 12.0 * float(k)
+				var px2: float = cx + off
+				var pz2: float = mz + off
 				if sd < 2:
-					var pz2: float = mz + (mh if sd == 0 else -mh)
-					var px2: float = cx + off
-					_place(nm, Vector3(px2, _ground_y(px2, pz2), pz2), yaw2)
+					pz2 = mz + (mh if sd == 0 else -mh)
 				else:
-					var px3: float = cx + (mh if sd == 3 else -mh)
-					var pz3: float = mz + off
-					_place(nm, Vector3(px3, _ground_y(px3, pz3), pz3), yaw2)
-
+					px2 = cx + (mh if sd == 3 else -mh)
+				if k == gate_slot:
+					# 真市楼（cn_market_tower，10 m 宽）放进 12 m 槽，两侧各补 1 m 耳墙
+					_place("cn_market_tower", Vector3(px2, _ground_y(px2, pz2), pz2), yaw2)
+					continue
+				_place("cn_market_wall", Vector3(px2, _ground_y(px2, pz2), pz2), yaw2)
+		if OS.get_cmdline_user_args().has("--marketdbg"):
+			_market_debug(cx, mz, mh)
+		# 清掉「贴着集市、但不在墙线上」的市楼（用户看到的多余建筑）
+		if _inst.has("cn_market_tower"):
+			var kept: Array = []
+			var dropped := 0
+			for it4 in (_inst["cn_market_tower"] as Array):
+				if it4 is Array:
+					kept.append(it4)
+					continue
+				var t4: Transform3D = it4 as Transform3D
+				var on_wall := false
+				for mcenter in [Vector2(x - mx, mz), Vector2(x + mx, mz)]:
+					var ddx4: float = absf(t4.origin.x - mcenter.x)
+					var ddz4: float = absf(t4.origin.z - mcenter.y)
+					if (absf(ddx4 - mh) < 1.5 and ddz4 < mh) or (absf(ddz4 - mh) < 1.5 and ddx4 < mh):
+						on_wall = true
+						break
+				if on_wall:
+					kept.append(it4)
+				else:
+					dropped += 1
+					print("[集市] 去掉多余市楼：世界 (%.1f, %.1f)" % [t4.origin.x, t4.origin.z])
+			_inst["cn_market_tower"] = kept
+			if dropped > 0:
+				print("[集市] 共去掉 %d 个多余市楼" % dropped)
 	# —— 御道：行道树 + 明沟 + 宫门踏道 + 宫内甬道 ——
 	var trans_z: float = gate_z + 18.0
 	var tree_k := 0
@@ -1168,11 +1203,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		var stz2: float = mz - 40.0
 		_place("cn_stage", Vector3(stx2, _ground_y(stx2, stz2), stz2), 0.0)
 	_place("cn_stage", Vector3(x + 150.0, _ground_y(x + 150.0, gate_z + 120.0), gate_z + 120.0), PI * 0.5)
-	# 市楼：集市南缘（面向街区路）
-	for sxmt: float in [-1.0, 1.0]:
-		var mtx: float = x + sxmt * mx
-		var mtz: float = mz + 130.0
-		_place("cn_market_tower", Vector3(mtx, _ground_y(mtx, mtz), mtz), 0.0)
+	# 市楼只在市墙门位上（集市块里已放在墙线上）；
+	# 原来这里还有「集市南缘」两座墙外市楼（mz+130），用户 2026-12-12 要求删除
 
 	# 粮仓：东西市各 2 座小仓
 	for sxg: float in [-1.0, 1.0]:
@@ -1512,15 +1544,17 @@ func _yamen(cx: float, cz: float, h: float) -> void:
 	_place("cn_office_hall", Vector3(cx, h, cz - 2.0), 0.0)
 
 
-func _market_plaza(cx: float, cz: float, h: float, w: float, d: float, _rng: RandomNumberGenerator) -> void:
+func _market_plaza(cx: float, cz: float, h: float, w: float, d: float, _rng: RandomNumberGenerator,
+		with_store: bool = true) -> void:
 	var hw := w * 0.5
 	var hd := d * 0.5
 
 	_place("cn_market", Vector3(cx - hw + 8.0, h, cz - hd + 8.0), 0.0)
 	_place("cn_market", Vector3(cx + hw - 8.0, h, cz - hd + 8.0), PI)
 	_place("cn_market", Vector3(cx - hw + 8.0, h, cz + hd - 8.0), PI * 0.5)
-	_place("cn_granary", Vector3(cx + hw - 8.0, h, cz + hd - 8.0), PI * 0.5)
-	_place("cn_workshop", Vector3(cx + 6.0, h, cz), 0.0)
+	if with_store:
+		_place("cn_granary", Vector3(cx + hw - 8.0, h, cz + hd - 8.0), PI * 0.5)
+		_place("cn_workshop", Vector3(cx + 6.0, h, cz), 0.0)
 	_place("cn_well", Vector3(cx - 8.0, h, cz), 0.0)
 	for k in 4:
 		_place("cn_lantern", Vector3(cx - hw + 4.0 + 12.0 * float(k), h, cz + hd - 3.0), 0.0)
@@ -1591,6 +1625,59 @@ func _place(name: String, pos: Vector3, yaw: float) -> void:
 	if not _inst.has(name):
 		_inst[name] = []
 	(_inst[name] as Array).append(Transform3D(Basis(Vector3.UP, yaw), pos))
+
+
+## 调试：集市各套尺寸的俯视线框（--marketdbg）
+##   线：蓝=300 m 块边界  白=墙线  绿=摊位范围(±MH-12)
+##   框：红=粮仓  黄=作坊  紫=市门  —— 全部读**实际摆放**的实例坐标，不是计划值
+func _market_debug(cx: float, mz: float, mh: float) -> void:
+	var y: float = _ground_y(cx, mz) + 2.0
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	_dbg_rect(im, cx, mz, y, 150.0, 150.0, Color(0.25, 0.55, 1.0))
+	_dbg_rect(im, cx, mz, y, mh, mh, Color(1.0, 1.0, 1.0))
+	_dbg_rect(im, cx, mz, y, mh - 12.0, mh - 12.0, Color(0.30, 1.0, 0.30))
+	# 实际实例
+	var specs: Array = [
+		["cn_granary_l", 8.0, 5.8, Color(1.0, 0.15, 0.15)],
+		["cn_workshop", 4.0, 3.6, Color(1.0, 0.90, 0.20)],
+		["cn_granary", 5.2, 3.2, Color(1.0, 0.55, 0.10)],
+		["cn_market_tower", 5.0, 3.05, Color(1.0, 0.20, 1.0)],
+		["cn_market", 6.5, 3.65, Color(0.6, 0.7, 1.0)],
+	]
+	for sp in specs:
+		var nm: String = sp[0]
+		var hx: float = float(sp[1])
+		var hz: float = float(sp[2])
+		var col: Color = sp[3]
+		for it in _inst.get(nm, []):
+			var t: Transform3D = it as Transform3D
+			if absf(t.origin.x - cx) > 200.0 or absf(t.origin.z - mz) > 200.0:
+				continue          # 别的市的构件不画
+			_dbg_rect(im, t.origin.x, t.origin.z, y, hx, hz, col)
+			print("[集市调试]   %-16s 局部 dx=%.1f dz=%.1f" % [nm, t.origin.x - cx, t.origin.z - mz])
+	im.surface_end()
+	var mi := MeshInstance3D.new()
+	mi.mesh = im
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.no_depth_test = true
+	mi.material_override = mat
+	add_child(mi)
+	print("[集市调试] 中心 (%.1f, %.1f) 墙半宽 %.1f｜蓝=块边界 白=墙线 绿=摊位 红=粮仓 黄=作坊 紫=门 浅蓝=市署"
+			% [cx, mz, mh])
+
+
+func _dbg_rect(im: ImmediateMesh, cx: float, cz: float, y: float,
+		hx: float, hz: float, col: Color) -> void:
+	var pts: Array = [Vector3(cx - hx, y, cz - hz), Vector3(cx + hx, y, cz - hz),
+			Vector3(cx + hx, y, cz + hz), Vector3(cx - hx, y, cz + hz)]
+	for i in 4:
+		im.surface_set_color(col)
+		im.surface_add_vertex(pts[i])
+		im.surface_set_color(col)
+		im.surface_add_vertex(pts[(i + 1) % 4])
 
 
 func _flush_instances() -> void:
