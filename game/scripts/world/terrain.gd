@@ -24,6 +24,7 @@ var _body: StaticBody3D
 var _veg: Node3D
 var _city_root: Node3D
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
+const RiverStations := preload("res://scripts/world/river_stations.gd")
 
 var _water: MeshInstance3D
 var _mat_cache: ShaderMaterial
@@ -198,6 +199,8 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 	# 换区域重建：先把上一座城留下的路网/城址遮罩清干净。
 	# 不清的话新地形会照旧参数画——雪地上出现旧城的路、别处出现咸阳的纹理（同一份 uniform 污染）。
 	build_seq += 1
+	# 断面表：地形挖槽和水面几何的唯一来源，必须在采高度之前建好
+	RiverStations.rebuild(center_lon, center_lat)
 	_cg.clear()          # 分类缓存只在一次 build 内有效（换区域/重建要重新取）
 	_cg_base.clear()
 	_cg_col.clear()

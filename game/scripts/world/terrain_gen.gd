@@ -935,20 +935,23 @@ static func _amp(h: float) -> float:
 static func detail_fine(lon: float, lat: float, h: float) -> float:
 	if h < -2.0:
 		return 0.0
-	# 河道**只走这一条路**：作为位移项并入近处细节（和地貌置换同精度）。
-	# 断面 = 平底河床 + smoothstep 岸坡（RiverSurface.section_height），
-	# 岸外 BANK_W（120 m）内淡回自然地形 —— 这样窄河也有过渡，不会一刀切断。
-	# 水位先夹到「本地地形下方 2~8 m」：river_levels 是一条长河插出来的值，
-	# 它可能离本地地形几百米（104.65,26.67 处低 265 m），照它造河床就是竖井。
-	if not _river_busy:
-		var rp := RiverSurface.profile(lon, lat)
-		if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + RiverSurface.BANK_W:
-			var lv: float = clampf(rp.z, h - RiverSurface.LEVEL_DROP_MAX, h - RiverSurface.LEVEL_DROP_MIN)
-			var target: float = RiverSurface.section_height(rp.x, rp.y, lv)
-			if rp.x > rp.y:
-				var k: float = (rp.x - rp.y) / RiverSurface.BANK_W
-				var top: float = RiverSurface.section_height(rp.y, rp.y, lv)
-				target = lerpf(top, h, k * k * (3.0 - 2.0 * k))
+	# 河道**只走这一条路**：读 RiverStations 那张断面表（地形和水面共用同一份站表）。
+	# 剖面：中心 level−depth，到 hw 用 smoothstep 升到 bank（= 该站自然地面），
+	# 再往外 BANK_W 内淡回本地地形。断面表里水位已夹过（≤ 地面−2 m）。
+	if not _river_busy and not RiverStations.building():
+		var q := RiverStations.query(lon, lat)
+		if q[0] >= 0.0 and q[0] < q[2] + RiverStations.BANK_W:
+			var d: float = q[0]
+			var hw: float = maxf(q[2], 0.5)
+			# 站表存的是**相对本地地面的河床深度**（=-depth），这里直接叠到本地 h 上：
+			# 不管两岸比站点高还是低，都不会算出坑或土包。
+			var bed: float = h + q[3]
+			var target: float
+			if d <= hw:
+				var k: float = d / hw
+				target = lerpf(bed, h, k * k * (3.0 - 2.0 * k))
+			else:
+				target = h
 			return target - h
 	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
@@ -1705,6 +1708,7 @@ static func _carve_at(lon: float, lat: float) -> float:
 
 
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
+const RiverStations := preload("res://scripts/world/river_stations.gd")
 static var _river_busy := false
 
 
