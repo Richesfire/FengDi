@@ -33,6 +33,7 @@ var _road_tex: ImageTexture
 var _mask_tex: ImageTexture
 var _mask_rect := Vector4(0, 0, 0, 0)
 var _pal_rect := Vector4(0, 0, 0, 0)
+var _gate_rects: Array = []          # 四个城门洞 + 引道的石板铺装范围（Vector4: xz 中心, zw 半宽/半深）
 var _sync_tick := 0
 var _sync_logged := false
 var _mask_dirty := false        # 刚清过遮罩：要再走一遍材质把旧 uniform 抹掉
@@ -994,6 +995,7 @@ func _reset_road_state() -> void:
 	_mask_tex = null
 	_mask_rect = Vector4.ZERO
 	_pal_rect = Vector4.ZERO
+	_gate_rects = []
 	_road_blocks = []
 	_road_markets = []
 	_sync_logged = false
@@ -1109,6 +1111,28 @@ func set_palace_rect(rect: Vector4) -> void:
 		_apply_mask_uniforms(_mat_cache)
 
 
+## 由 city_kit2 调用：四个城门洞 + 门外引道铺石板（门道里不能是土/草）
+func set_gate_pavement(rects: Array) -> void:
+	_gate_rects = rects
+	if _mat_cache != null:
+		_apply_mask_uniforms(_mat_cache)
+
+
+## 该点是否在「门洞+引道」的石板铺装上（植被撒点要跳过，否则石板上长草）
+func on_gate_pavement(lon: float, lat: float) -> bool:
+	if _gate_rects.is_empty():
+		return false
+	if TG == null:
+		return false
+	var x := (lon - center_lon) * 111320.0 * cos(deg_to_rad(center_lat))
+	var z := (lat - center_lat) * 110540.0
+	for r in _gate_rects:
+		var v: Vector4 = r
+		if absf(x - v.x) < v.z - 1.5 and absf(z - v.y) < v.w - 1.5:
+			return true
+	return false
+
+
 func set_road_mask(img: Image, rect: Vector4, seq: int = -1) -> void:
 	# seq 是 city_kit2 建城那一刻的 terrain.build 序号：晚到的延迟调用（上一轮重建留下的）
 	# 直接丢掉，否则会把新地形刚清好的遮罩又写回旧城的数据。
@@ -1138,6 +1162,11 @@ func _apply_mask_uniforms(m: ShaderMaterial) -> void:
 		m.set_shader_parameter("road_mask_rect", _mask_rect)
 	if _pal_rect.z > 1.0:
 		m.set_shader_parameter("palace_rect", _pal_rect)
+	var gr: Array = []
+	for i in 4:
+		gr.append(_gate_rects[i] if i < _gate_rects.size() else Vector4.ZERO)
+	m.set_shader_parameter("gate_rect", gr)
+	m.set_shader_parameter("gate_count", mini(_gate_rects.size(), 4))
 
 
 func set_road_blocks(blocks: Array, markets: Array) -> void:
@@ -1439,7 +1468,7 @@ func _scatter_multi(specs: Array, lf_map: Dictionary, target: int, radius: float
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y) or on_gate_pavement(ll.x, ll.y):
 			continue
 		var kind := TG.kind_baked(ll.x, ll.y)
 		var prof: Dictionary = TG.BiomeLib.profile_for(kind)
@@ -1583,7 +1612,7 @@ func _scatter_props(mesh: Mesh, target: int, radius: float, seed_i: int,
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y) or on_gate_pavement(ll.x, ll.y):
 			continue
 		# 查预烘焙编号图（0.5 µs/次）就够判密度组，不必再算一遍完整分类
 		var kind := TG.kind_baked(ll.x, ll.y)
@@ -1787,7 +1816,7 @@ func _scatter_special(mesh: Mesh, target: int, radius: float, seed_i: int,
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y) or on_gate_pavement(ll.x, ll.y):
 			continue
 		if TG.kind_baked(ll.x, ll.y) != match_lf:
 			continue
@@ -2355,7 +2384,7 @@ func _build_vegetation(progress: Callable = Callable()) -> void:
 		var x := cos(ang) * rad
 		var z := sin(ang) * rad
 		var ll := lonlat_of(x, z)
-		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y):
+		if TG.city_blend(ll.x, ll.y).x > 0.3 or TG.in_town(ll.x, ll.y) or TG.in_settlement(ll.x, ll.y) or on_gate_pavement(ll.x, ll.y):
 			continue
 		var h_rough := TG.dem_at(ll.x, ll.y)
 		if dbg_n < 3:

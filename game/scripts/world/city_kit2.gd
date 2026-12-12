@@ -350,8 +350,8 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 	for gd: Array in [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI],
 			[Vector3(1, 0, 0), PI * 0.5], [Vector3(-1, 0, 0), -PI * 0.5]]:
 		var dvec: Vector3 = gd[0]
-		_road_strip(st, [], cx + dvec.x * (half - 30.0), cz + dvec.z * (half - 30.0),
-				cx + dvec.x * (half + 110.0), cz + dvec.z * (half + 110.0),
+		_road_strip(st, [], cx + dvec.x * (half - 60.0), cz + dvec.z * (half - 60.0),
+				cx + dvec.x * (half + 300.0), cz + dvec.z * (half + 300.0),
 				12.0, absf(dvec.z) > 0.5)
 	# 秦式：无瓮城，城外主路直对门道（以前为侧开瓮城加的东折段已删）
 	# 坊内巷：只走在两个院子之间的缝里（按已放院落的中点算，不穿院子整体）
@@ -385,8 +385,8 @@ func _capital_roads(cx: float, cz: float, half: float, span: float,
 				var midz: float = (a2 + b2) * 0.5
 				_road_strip(st, [], wcx - inn, midz, wcx + inn, midz, 2.2, false)
 	# 不再生成路面几何：路面完全走着色器纹理
-	# 遮罩范围比城墙大 120 m，好让城门引道延伸到城外（以前裁在 ±half，门外没路）
-	_bake_road_mask(cx, cz, half + 120.0)
+	# 遮罩范围比城墙大 320 m：城门引道要铺到墙外 300 m（以前只到 110 m，主路断在墙外）
+	_bake_road_mask(cx, cz, half + 320.0)
 	print("[城池] 路网：几何面 + 遮罩（主路 + 御道 + 坊内巷）")
 
 
@@ -1237,6 +1237,21 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	if terr != null and terr.has_method("set_palace_rect"):
 		terr.set_palace_rect(Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))
 		terr.call_deferred("set_palace_rect", Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))
+	# 城门洞 + 门外引道铺石板：四门各一条，从墙内 40 m 一直到墙外 300 m（门洞净宽 24 m）
+	if terr != null and terr.has_method("set_gate_pavement"):
+		var grects: Array = []
+		for gd in [[0.0, 1.0], [0.0, -1.0], [1.0, 0.0], [-1.0, 0.0]]:
+			var gx: float = float(gd[0])
+			var gz: float = float(gd[1])
+			var back: float = 40.0        # 门洞内侧（和城内主路接上）
+			var fwd: float = 300.0        # 门外引道
+			var cxg: float = x + gx * (half + (fwd - back) * 0.5)
+			var czg: float = z + gz * (half + (fwd - back) * 0.5)
+			var ghx: float = 12.0 if absf(gz) > 0.5 else (fwd + back) * 0.5
+			var ghz: float = 12.0 if absf(gx) > 0.5 else (fwd + back) * 0.5
+			grects.append(Vector4(cxg, czg, ghx, ghz))
+		terr.set_gate_pavement(grects)
+		terr.call_deferred("set_gate_pavement", grects)
 	_outside_props(x, z, half, road_w, rng)
 
 
