@@ -1043,7 +1043,9 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_armory", Vector3(ax2, _ground_y(ax2, az2), az2), 0.0)
 
 	# —— 东西市（300×300，围墙 + 市门）——
-	var mx: float = half * 0.50
+	# 集市别压到 300 m 网格路上：市墙半宽 144，中心放 0.49·half（=735）时外沿 879，
+	# 离 900 m 路的边（890）还有 11 m；原来放 0.50·half 时外沿 894，正好压在路面上。
+	var mx: float = half * 0.49
 	var mz: float = z + half * 0.10
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
@@ -1055,14 +1057,27 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 				var pz: float = mz - 90.0 + 90.0 * float(j)
 				var gg: float = _ground_y(px, pz)
 				_place("cn_market", Vector3(px, gg, pz), 0.0)
-		# 摊位：市集空地上 5×4 排开
-		for i in 5:
-			for j in 4:
-				var sxw: float = cx - 60.0 + 30.0 * float(i)
-				var sz: float = mz - 45.0 + 30.0 * float(j)
-				if absf(sxw - cx) < 20.0 and absf(sz - mz) < 20.0:
-					continue
-				_place("cn_stall", Vector3(sxw, _ground_y(sxw, sz), sz), 0.0)
+		# 摊位：铺满整个市场（用户 2026-12-12：里面太空，挤一挤）
+		# 18 m 网格铺到距墙 18 m；跳过市署占位（半径 26 m）与中央南北主通道（±11 m，接市门）。
+		var halls: Array = []
+		for hi in 3:
+			for hj in 3:
+				halls.append(Vector2(cx - 90.0 + 90.0 * float(hi), mz - 90.0 + 90.0 * float(hj)))
+		for gi in 15:
+			for gj in 15:
+				var sxw: float = cx - 126.0 + 18.0 * float(gi)
+				var sz: float = mz - 126.0 + 18.0 * float(gj)
+				if absf(sxw - cx) < 11.0:
+					continue                      # 中央主通道
+				var near_hall := false
+				for hp in halls:
+					if Vector2(sxw, sz).distance_to(hp) < 26.0:
+						near_hall = true
+						break
+				if near_hall:
+					continue                      # 市署占位
+				var yaw_stall: float = (PI * 0.5) if ((gi + gj) % 2 == 1) else 0.0
+				_place("cn_stall", Vector3(sxw, _ground_y(sxw, sz), sz), yaw_stall)
 		_place("cn_granary_l", Vector3(cx - 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_granary_l", Vector3(cx + 100.0, g0, mz - 120.0), 0.0)
 		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
