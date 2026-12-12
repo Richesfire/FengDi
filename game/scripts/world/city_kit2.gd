@@ -1043,58 +1043,57 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 		_place("cn_armory", Vector3(ax2, _ground_y(ax2, az2), az2), 0.0)
 
 	# —— 东西市（300×300，围墙 + 市门）——
-	# 集市别压到 300 m 网格路上：市墙半宽 144，中心放 0.49·half（=735）时外沿 879，
-	# 离 900 m 路的边（890）还有 11 m；原来放 0.50·half 时外沿 894，正好压在路面上。
-	var mx: float = half * 0.49
+	# 集市 180 m 见方（市墙半宽 90）：中心放 0.50·half（=750）时外沿 840，
+	# 离 900 m 路的边（890）还有 50 m，不会再压路。
+	var mx: float = half * 0.50
 	var mz: float = z + half * 0.10
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
 		var g0: float = _ground_y(cx, mz)
-		audit_fixed.append(["market", cx, mz, 144.0, 144.0])
-		for i in 3:
-			for j in 3:
-				var px: float = cx - 90.0 + 90.0 * float(i)
-				var pz: float = mz - 90.0 + 90.0 * float(j)
+		audit_fixed.append(["market", cx, mz, 90.0, 90.0])
+		for i in 2:
+			for j in 2:
+				var px: float = cx - 36.0 + 72.0 * float(i)
+				var pz: float = mz - 36.0 + 72.0 * float(j)
 				var gg: float = _ground_y(px, pz)
 				_place("cn_market", Vector3(px, gg, pz), 0.0)
 		# 摊位：铺满整个市场（用户 2026-12-12：里面太空，挤一挤）
 		# 18 m 网格铺到距墙 18 m；跳过市署占位（半径 26 m）与中央南北主通道（±11 m，接市门）。
 		var halls: Array = []
-		for hi in 3:
-			for hj in 3:
-				halls.append(Vector2(cx - 90.0 + 90.0 * float(hi), mz - 90.0 + 90.0 * float(hj)))
-		for gi in 15:
-			for gj in 15:
-				var sxw: float = cx - 126.0 + 18.0 * float(gi)
-				var sz: float = mz - 126.0 + 18.0 * float(gj)
-				if absf(sxw - cx) < 11.0:
+		for hi in 2:
+			for hj in 2:
+				halls.append(Vector2(cx - 36.0 + 72.0 * float(hi), mz - 36.0 + 72.0 * float(hj)))
+		for gi in 9:
+			for gj in 9:
+				var sxw: float = cx - 56.0 + 14.0 * float(gi)
+				var sz: float = mz - 56.0 + 14.0 * float(gj)
+				if absf(sxw - cx) < 8.0:
 					continue                      # 中央主通道
 				var near_hall := false
 				for hp in halls:
-					if Vector2(sxw, sz).distance_to(hp) < 26.0:
+					if Vector2(sxw, sz).distance_to(hp) < 24.0:
 						near_hall = true
 						break
 				if near_hall:
 					continue                      # 市署占位
 				var yaw_stall: float = (PI * 0.5) if ((gi + gj) % 2 == 1) else 0.0
 				_place("cn_stall", Vector3(sxw, _ground_y(sxw, sz), sz), yaw_stall)
-		_place("cn_granary_l", Vector3(cx - 100.0, g0, mz - 120.0), 0.0)
-		_place("cn_granary_l", Vector3(cx + 100.0, g0, mz - 120.0), 0.0)
-		_place("cn_workshop", Vector3(cx + 90.0, g0, mz + 110.0), 0.0)
-		_market_tint(cx, mz, 130.0)
+		_place("cn_granary_l", Vector3(cx - 58.0, g0, mz - 72.0), 0.0)
+		_place("cn_workshop", Vector3(cx + 58.0, g0, mz + 72.0), 0.0)
+		_market_tint(cx, mz, 84.0)
 		# 市墙：四边各内缩 6 m（300 → 288 = 12 m × 24 段），四面都不压 64 m 巷的街心；
 		# 市门仍只保留临主路一侧的一座，整段替换。巷子到墙为止是有意为之（市是封闭院落）。
 		# 西市（sx<0）的临街面是东侧（x 在 300 m 网格路上），东市是西侧
-		var mh: float = 144.0
+		var mh: float = 90.0
 		for sd: int in 4:
 			var yaw2: float = 0.0 if sd < 2 else PI * 0.5
 			var gate_slot: int = -1
 			if sd == 3 and sx < 0.0:
-				gate_slot = 12          # 东侧中间一段
+				gate_slot = 7          # 东侧中间一段
 			elif sd == 2 and sx > 0.0:
-				gate_slot = 12          # 西侧中间一段
-			for k in 24:
-				var off: float = -138.0 + 12.0 * float(k)
+				gate_slot = 7          # 西侧中间一段
+			for k in 15:
+				var off: float = -84.0 + 12.0 * float(k)
 				var is_gate: bool = (k == gate_slot)
 				var nm: String = "cn_market_gate" if is_gate else "cn_market_wall"
 				if sd < 2:
