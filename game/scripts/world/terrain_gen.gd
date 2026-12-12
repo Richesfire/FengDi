@@ -1713,13 +1713,34 @@ static func height_no_river(lon: float, lat: float) -> float:
 	return v
 
 
-## 水位不再烘焙：RiverSurface.apply() 里按取样点的本地地形直接算（水面 = 地形 − 1.5 m），
-## 所以这里只把几何载入、标记就绪即可，river_levels.bin 缺失也能起游戏。
+## 水位：每个河段端点按本地 DEM 直接算（水面 = 地形 − 1.5 m，夹在 [dem−8, dem−1]），
+## 不读也不写 river_levels.bin —— 缓存文件缺失也能起游戏。
+## 注意：水面**网格**要读 s[5]/s[6] 才有高度，所以这里必须回填，不能只标记就绪。
 static func preload_river_levels() -> void:
 	var _t := Time.get_ticks_msec()
 	RiverSurface.ensure_loaded()
+	var segs: Array = RiverSurface._segs
+	var n := segs.size()
+	for i in n:
+		var s: PackedFloat32Array = segs[i]
+		var da: float = dem_at(float(s[0]), float(s[1]))
+		var db: float = dem_at(float(s[2]), float(s[3]))
+		s[5] = clampf(da - 1.5, da - 8.0, da - 1.0)
+		s[6] = clampf(db - 1.5, db - 8.0, db - 1.0)
+	# 下游单调：同一条河、坐标连续时，后一段不高于前一段
+	var fixed := 0
+	for i in range(1, n):
+		var pv: PackedFloat32Array = segs[i - 1]
+		var cv: PackedFloat32Array = segs[i]
+		if maxf(absf(pv[2] - cv[0]), absf(pv[3] - cv[1])) > 0.01:
+			continue
+		cv[5] = minf(cv[5], pv[6])
+		var d0: float = dem_at(float(cv[0]), float(cv[1]))
+		cv[5] = clampf(cv[5], d0 - 8.0, d0 - 1.0)
+		fixed += 1
 	RiverSurface._levels_ready = true
-	print("[水系] 水位改为取点直算（%d 段几何）：%d ms" % [RiverSurface._segs.size(), Time.get_ticks_msec() - _t])
+	print("[水系] 水位按 DEM 直算（%d 段，单调修正 %d）：%d ms"
+			% [n, fixed, Time.get_ticks_msec() - _t])
 static func _corridor_min(lon: float, lat: float, px: float, py: float,
 		dgx: float, dgy: float) -> float:
 	var m := height_no_river(lon, lat)
