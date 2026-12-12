@@ -22,6 +22,9 @@ const CARRY_MAX := 16.0     # 最宽的河：16 m
 const CARRY_W_DIV := 70.0   # 深度 = 河宽 / 这个数（540 m 宽 → 7.7 m，接近真实平原大河）
 const BANK_H := 1.6         # 岸顶比水面高多少米
 const EDGE := 320.0         # 岸边过渡宽度（米）
+const BANK_W := 120.0       # 河槽到自然地形的过渡宽度（米）：地形位移用这个
+const LEVEL_DROP_MAX := 8.0 # 水位相对本地地形最多压低多少米（防 265 m 那种深井）
+const LEVEL_DROP_MIN := 2.0 # 至少要低这么多，河才看得见
 
 static var _buckets := {}   # Vector2i -> Array[PackedFloat32Array: ax,ay,bx,by,half,la,lb]
 static var _segs: Array = []   # 全部河段，按读入顺序（缓存文件的顺序基准）
@@ -160,6 +163,8 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 	var bl := -999.0
 	var wsum := 0.0
 	var bwsum := 0.0
+	var lwsum := 0.0
+	var blsum := 0.0
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var arr: Variant = _buckets.get(Vector2i(cx + dx, cy + dy))
@@ -181,14 +186,21 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 				var d: float = sqrt(ddx * ddx + ddy * ddy)
 				if d < best:
 					best = d
-					bl = lerpf(s[5], s[6], t)
 				if d < 3000.0:
 					var w := 1.0 / ((d + 60.0) * (d + 60.0))
 					wsum += w
 					bwsum += float(s[4]) * w
+					# 水位也按段混合（原来只取最近那一段，折线转角处/两段等距处水位一跳，
+					# 地形就出现一条"生硬的折角"）。指数 4 + 25 m 偏移：只影响最近的百米级，
+					# 不会把 3 km 外的水位拉进来。
+					var wl := 1.0 / pow(d + 25.0, 4.0)
+					lwsum += wl
+					blsum += lerpf(s[5], s[6], t) * wl
 	if wsum <= 0.0:
 		return Vector3(1e12, 0.0, -999.0)
 	bw = bwsum / wsum
+	if lwsum > 0.0:
+		bl = blsum / lwsum
 	return Vector3(best, bw, bl)
 
 
@@ -241,17 +253,10 @@ static func apply(lon: float, lat: float, h: float, spacing: float = 0.0) -> flo
 
 
 ## 细节权重：河道内 0，离岸 60 m 渐到 1
-static func detail_weight(lon: float, lat: float) -> float:
-	if not _loaded:
-		_load_geometry()
-	var r := _nearest(lon, lat)
-	if r.y <= 0.0:
-		return 1.0
-	if r.x >= r.y + 60.0:
-		return 1.0
-	if r.x <= r.y:
-		return 0.0
-	return clampf((r.x - r.y) / 60.0, 0.0, 1.0)
+## 细节位移的权重：河道现在**完全由近场位移成型**（不再有 apply 挖槽那一套），
+## 断面自己在过渡带里淡回地形，所以这里恒为 1；保留函数是为了不改调用方签名。
+static func detail_weight(_lon: float, _lat: float) -> float:
+	return 1.0
 
 ## 该点河宽的一半（米），供 3D 河面带逐点取宽
 static func half_at(lon: float, lat: float) -> float:

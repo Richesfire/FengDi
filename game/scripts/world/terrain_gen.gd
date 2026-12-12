@@ -935,15 +935,21 @@ static func _amp(h: float) -> float:
 static func detail_fine(lon: float, lat: float, h: float) -> float:
 	if h < -2.0:
 		return 0.0
-	# 河道作为位移项并入近处细节：和地貌置换同精度（9.4m），岸边保留地貌纹理
-	var rp := RiverSurface.profile(lon, lat)
-	var bank_w := 60.0
-	if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + bank_w:
-		var target: float = RiverSurface.section_height(rp.x, rp.y, rp.z)
-		if rp.x > rp.y:
-			var k: float = (rp.x - rp.y) / bank_w
-			target = lerpf(rp.z, h, k * k * (3.0 - 2.0 * k))
-		return target - h
+	# 河道**只走这一条路**：作为位移项并入近处细节（和地貌置换同精度）。
+	# 断面 = 平底河床 + smoothstep 岸坡（RiverSurface.section_height），
+	# 岸外 BANK_W（120 m）内淡回自然地形 —— 这样窄河也有过渡，不会一刀切断。
+	# 水位先夹到「本地地形下方 2~8 m」：river_levels 是一条长河插出来的值，
+	# 它可能离本地地形几百米（104.65,26.67 处低 265 m），照它造河床就是竖井。
+	if not _river_busy:
+		var rp := RiverSurface.profile(lon, lat)
+		if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + RiverSurface.BANK_W:
+			var lv: float = clampf(rp.z, h - RiverSurface.LEVEL_DROP_MAX, h - RiverSurface.LEVEL_DROP_MIN)
+			var target: float = RiverSurface.section_height(rp.x, rp.y, lv)
+			if rp.x > rp.y:
+				var k: float = (rp.x - rp.y) / RiverSurface.BANK_W
+				var top: float = RiverSurface.section_height(rp.y, rp.y, lv)
+				target = lerpf(top, h, k * k * (3.0 - 2.0 * k))
+			return target - h
 	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
 	var my := lat * 110540.0
@@ -1778,18 +1784,13 @@ static func _levels_checksum() -> float:
 static func _min3(a: float, b: float, c: float) -> float:
 	return minf(a, minf(b, c))
 
-static func _river_apply(lon: float, lat: float, h: float, spacing: float) -> float:
-	if _river_busy:
-		return h
-	return RiverSurface.apply(lon, lat, h, spacing)
 
-
-## 挖完槽后的收尾：河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-static func _finish_carve(lon: float, lat: float, h: float, spacing: float) -> float:
-	var carved: float = _river_apply(lon, lat, h, spacing)
-	if h > 1.0 and carved < 0.8:
-		carved = 0.8
-	return carved
+## 挖完槽后的收尾：河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）。
+## 河道挖槽本身已经并进 detail_fine 那一套位移，这里只剩这个夹紧。
+static func _finish_carve(h: float) -> float:
+	if h > 1.0 and h < 0.8:
+		return 0.8
+	return h
 
 
 ## 城内起伏（只在标了 relief 的都城）：墙根与中轴保持平，中间轻轻起伏
@@ -1843,17 +1844,14 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		var w_near := RiverSurface.detail_weight(lon, lat)
 		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
-		# 玩家/植被按全精度取高度，也要挖槽 —— 否则站在"没挖开的幽灵地面"上，比河面高一截
-		return _finish_carve(lon, lat, hn, 6.0) + city_relief(lon, lat)
+		return _finish_carve(hn) + city_relief(lon, lat)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
-	# detail_fine 原来在下面两处各算一次（河岸那次还要再算一遍），这里只算一次复用
+	# detail_fine 只算一次：河道断面也在这一个位移项里
 	var df := 0.0
 	var need_fine := (f > 0.002 and w_near2 > 0.002)
-	var rw := clampf(_carve_at(lon, lat) / 3.0, 0.0, 1.0)
-	var need_rw := rw > 0.001
-	if need_fine or need_rw:
+	if need_fine:
 		df = detail_fine(lon, lat, h)
 	if need_fine:
 		h += df * f * dscale * w_near2
@@ -1863,11 +1861,8 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	# 3 km 以外地貌特征衰减到几乎为 0，直接跳过（feat_delta 每次约 0.05 ms）
 	if spacing < 3000.0:
 		h += feat_delta(lon, lat, h, spacing) * dscale
-	# 河岸细节：只在离河线 5 km 内加高频起伏，远处不受影响
-	if need_rw:
-		h += df * 0.35 * rw
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(lon, lat, h, spacing) + city_relief(lon, lat)
+	return _finish_carve(h) + city_relief(lon, lat)
 
 
 # =====================================================================
