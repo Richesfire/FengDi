@@ -532,7 +532,7 @@ static func _ensure_grade() -> void:
 		# 都城：城台高度取「城外一圈自然地形中位数 + 2 m」，
 		# 否则城心比周围高一二十米，城墙就坐在土山顶上，城外看不见城门
 		if is_capital:
-			var ring_r: float = half * 1.25
+			var ring_r: float = half * 1.05
 			var mdeg_l: float = 111320.0 * cos(deg_to_rad(lat))
 			var hs: Array = []
 			for k in 8:
@@ -543,7 +543,7 @@ static func _ensure_grade() -> void:
 			hs.sort()
 			h = float(hs[4]) + 2.0
 		var idx := _grade.size()
-		var blend_m: float = 60.0 if is_capital else GRADE_BLEND_M
+		var blend_m: float = 240.0 if is_capital else GRADE_BLEND_M
 		# 墙外先留 30 m 平台（挡墙脚），再开始向自然地形过渡，否则从城外看不见墙基/城门
 		var apron: float = 0.0
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
