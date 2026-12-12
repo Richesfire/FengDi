@@ -18,6 +18,7 @@ uniform float macro_scale = 0.0035;
 // 远景宏观色：世界配色图 + 当前地形中心的经纬度（用来把世界坐标换算成经纬度）
 uniform int dbg_mode = 0;   // 1=输出 wb（两套贴图权重），2=输出 t0!=t1（id 是否变了）
 uniform float veg_center = 0.75;
+uniform float far_off = 0.0;   // 1=只用近景纹理、不混远景底图（取证用）
 uniform float world_lon = 0.0;
 uniform float world_lat = 0.0;
 uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
@@ -331,7 +332,8 @@ void fragment() {
 	}
 
 	vec3 ground_near = ground * (0.85 + 0.30 * dot(c, vec3(0.33)));
-	ALBEDO = mix(ground_far, ground_near, ts);
+	float ts_end = mix(ts, tex_strength, far_off);   // far_off=1：只用近景纹理，不混远景底图（取证用）
+	ALBEDO = mix(ground_far, ground_near, ts_end);
 	if (dbg_mode == 1) {
 		ALBEDO = vec3(wb);
 	} else if (dbg_mode == 2) {

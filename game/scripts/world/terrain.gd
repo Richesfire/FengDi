@@ -1012,10 +1012,15 @@ func _mat() -> ShaderMaterial:
 	# 诊断开关 --noroad：把路面层的混合强度压到 0（比清 uniform 更彻底，city 路环/巷道也一起杀掉）。
 	# 用来分清「等宽平行带」是路面层还是地形材质/分类带。
 	var road_off := false
+	var far_off := false
 	for a in OS.get_cmdline_user_args():
 		if str(a) == "--noroad":
 			road_off = true
+		elif str(a) == "--nofar":
+			far_off = true
 	m.set_shader_parameter("road_strength", 0.0 if road_off else 0.9)
+	# 诊断开关 --nofar：不混 187 m/像素的远景底图，只用近景纹理（分清远处色带是不是底图带来的）
+	m.set_shader_parameter("far_off", 1.0 if far_off else 0.0)
 	m.set_shader_parameter("tex_scale", 0.075)
 	# 远景底色：宏观配色底图（bake_map 的第 1 张）+ 地理范围，用来给 10 km 外的地形上色。
 	# 以前远景用顶点色（接近白），远山就是一条白带。
