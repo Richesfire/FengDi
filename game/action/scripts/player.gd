@@ -618,6 +618,17 @@ func _setup_spring_bones() -> void:
 	# 在玩家骨架下建弹簧骨骼：左右腿 + 脊椎链（骑乘时开启 → 布娃娃式次级滞后）
 	if skeleton == null:
 		return
+	# **次级链默认关掉**（用户 2026-12-12 定）。
+	# 实测：上马静立连拍三帧，开弹簧像素差 16（stiffness 200）/ 38（80+延迟激活），
+	# 关掉是 1.2–1.8 —— 自激明确来自弹簧链，且"延迟激活"会让它记住错误的静止姿态、更糟。
+	# 只有显式传 --spring 才创建模拟器；--springstiff=N 只在该路径下生效。
+	var want_spring := false
+	for a in OS.get_cmdline_user_args():
+		if str(a) == "--spring":
+			want_spring = true
+	if not want_spring:
+		print("[玩家] 次级链（SpringBone）OFF：未创建模拟器（--spring 可开）")
+		return
 	spring_bones = SpringBoneSimulator3D.new()
 	skeleton.add_child(spring_bones)
 	var chains := [
