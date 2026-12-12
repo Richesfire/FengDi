@@ -1852,6 +1852,19 @@ func _start_game() -> void:
 		_th()._selftest()
 	# 调试：--soul 直接进入灵魂模式，配合 --at=lon,lat,高度 可空中观察
 	_spawn_horse_beside()
+	# 正式调试开关：--mount 直接上马（免手按 F，用于"上马原地不动"这类验证）
+	if _flags.has("--mount"):
+		await get_tree().process_frame
+		var hm: Node3D = null
+		for n in get_children():
+			if String(n.name).begins_with("Horse"):
+				hm = n as Node3D
+				break
+		if hm != null and player != null and player.has_method("_mount"):
+			player._mount(hm, 0)
+			print("[调试] 已上马（--mount）")
+		else:
+			print("[调试] --mount 失败：找不到马或 player")
 	if _flags.has("--soulride"):
 		_debug_soul_ride_test()
 	if _flags.has("--waittest"):
