@@ -932,28 +932,52 @@ static func _amp(h: float) -> float:
 	return 10.0
 
 
+## 河道断面 —— **地形和水面共用这一份**（简单结构）：
+##   水面 level = 本地地面 − 2 m（沿河全程可算，不依赖水位表）
+##   河岸 bank  = level + 1 m（比水面高，岸把水面边缘压住）
+##   河床 bed   = level − depth（depth 夹 2–8 m，所以河道在水面以下）
+## 返回 [距中线, 水面半宽, level, bed, 断面半宽]；不在河道带内返回 [-1, ...]。
+## **地形和水面都用 macro_height 当基准**：地形那边若用带细节的 h、水面用完整地形，
+## 两者差几米 → 水面有时被地形埋掉，看起来就是一段段断口。同一个基准才对齐。
+static func river_section(lon: float, lat: float) -> PackedFloat32Array:
+	var none := PackedFloat32Array([-1.0, 0.0, 0.0, 0.0, 0.0])
+	if _river_busy:
+		return none
+	var rp := RiverSurface.profile(lon, lat)
+	if rp.y <= 0.0 or rp.z < -900.0:
+		return none
+	var ground: float = macro_height(lon, lat)
+	var half: float = rp.y
+	var hw: float = clampf(half * 0.8, 3.0, half)
+	var level: float = ground - 2.0
+	var depth: float = clampf(hw * 2.0 / 70.0, 2.0, 8.0)
+	return PackedFloat32Array([rp.x, hw, level, level - depth, half])
+
+
+## 河道最后覆盖：把沟底**钉死在 bed**（而不是让后加的细节把沟填回去）。
+## 以前河道写在 detail_fine 里，后面还有 stamps/feat_delta 往同一处加高度，
+## 结果沟底比水面高 3 m，水面被地形埋掉（看起来一段段没有水）。
+static func _river_override(lon: float, lat: float, h: float) -> float:
+	if _river_busy:
+		return h
+	var q := river_section(lon, lat)
+	if q[0] < 0.0 or q[0] >= q[4] + RiverSurface.BANK_W:
+		return h
+	var d: float = q[0]
+	var hw: float = q[1]
+	var level: float = q[2]
+	var bed: float = q[3]
+	var bank: float = level + 1.0        # 岸顶：高过水面 1 m（岸把水面边缘压住）
+	if d <= hw:
+		var k: float = d / hw
+		return lerpf(bed, bank, k * k * (3.0 - 2.0 * k))
+	var k2: float = clampf((d - hw) / RiverSurface.BANK_W, 0.0, 1.0)
+	return lerpf(bank, h, k2 * k2 * (3.0 - 2.0 * k2))
+
+
 static func detail_fine(lon: float, lat: float, h: float) -> float:
 	if h < -2.0:
 		return 0.0
-	# 河道**只走这一条路**：读 RiverStations 那张断面表（地形和水面共用同一份站表）。
-	# 剖面：中心 level−depth，到 hw 用 smoothstep 升到 bank（= 该站自然地面），
-	# 再往外 BANK_W 内淡回本地地形。断面表里水位已夹过（≤ 地面−2 m）。
-	if not _river_busy and not RiverStations.building():
-		var q := RiverStations.query(lon, lat)
-		if q[0] >= 0.0 and q[0] < q[2] + RiverStations.BANK_W:
-			var d: float = q[0]
-			var hw: float = maxf(q[2], 0.5)
-			# 站表存的是**相对本地地面的河床深度**（=-depth），这里直接叠到本地 h 上：
-			# 不管两岸比站点高还是低，都不会算出坑或土包。
-			var bed: float = h + q[3]
-			var target: float
-			if d <= hw:
-				var k: float = d / hw
-				target = lerpf(bed, h, k * k * (3.0 - 2.0 * k))
-			else:
-				target = h
-			return target - h
-	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
 	var my := lat * 110540.0
 	var u := mx / DISP_TILE_M
@@ -1708,7 +1732,6 @@ static func _carve_at(lon: float, lat: float) -> float:
 
 
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
-const RiverStations := preload("res://scripts/world/river_stations.gd")
 static var _river_busy := false
 
 
@@ -1848,7 +1871,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		var w_near := RiverSurface.detail_weight(lon, lat)
 		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
 				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
-		return _finish_carve(hn) + city_relief(lon, lat)
+		return _river_override(lon, lat, _finish_carve(hn)) + city_relief(lon, lat)
 	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
 	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
 	var w_near2 := RiverSurface.detail_weight(lon, lat)
@@ -1866,7 +1889,7 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 	if spacing < 3000.0:
 		h += feat_delta(lon, lat, h, spacing) * dscale
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(h) + city_relief(lon, lat)
+	return _river_override(lon, lat, _finish_carve(h)) + city_relief(lon, lat)
 
 
 # =====================================================================

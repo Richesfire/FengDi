@@ -24,7 +24,6 @@ var _body: StaticBody3D
 var _veg: Node3D
 var _city_root: Node3D
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
-const RiverStations := preload("res://scripts/world/river_stations.gd")
 
 var _water: MeshInstance3D
 var _mat_cache: ShaderMaterial
@@ -199,8 +198,6 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 	# 换区域重建：先把上一座城留下的路网/城址遮罩清干净。
 	# 不清的话新地形会照旧参数画——雪地上出现旧城的路、别处出现咸阳的纹理（同一份 uniform 污染）。
 	build_seq += 1
-	# 断面表：地形挖槽和水面几何的唯一来源，必须在采高度之前建好
-	RiverStations.rebuild(center_lon, center_lat)
 	_cg.clear()          # 分类缓存只在一次 build 内有效（换区域/重建要重新取）
 	_cg_base.clear()
 	_cg_col.clear()
@@ -470,92 +467,53 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			st.add_vertex(Vector3(poly[k + 1].x, 0.0, poly[k + 1].y))
 			tri += 1
 	# —— 河 / 湖 ——
-	_load_hydro()
+	# —— 河 / 湖 ——
 	var edge := R_MAX * 1.05
 	var riv := 0
-	# 水面改用 rivers.bin 的河段（跟挖槽同一份数据）。以前用 hydro.json 的折线 + _nearest 查水位，
-	# 两者会对不上：小河的折线被画上大河的水位，水就积在河外的坑里（用户截图那个"水洼"）。
-	var step_m := 250.0
+	# 河：水面三角带。断面读 river_section()（和地形挖槽同一个函数）：
+	# 水面 = 本地地面−2 m，河床 = 水面−depth（在水面以下），水面边缘再往岸里塞 1.5 m 让岸盖住。
+	# 三角带**跨段续接**：同一河的相邻段首尾重合，不续的话接缝处一段段断开。
+	var wpl := Vector3.ZERO
+	var wpr := Vector3.ZERO
+	var w_has := false
+	var w_last := Vector2(INF, INF)
 	for s in RiverSurface.segments():
 		if float(s[5]) < -900.0 or float(s[6]) < -900.0:
 			continue
-		var pts: Array = [[float(s[0]), float(s[1])], [float(s[2]), float(s[3])]]
-		var w := maxf(float(s[4]) * 2.0, 60.0)
-		# 折线重采样：河网顶点间距能到几十公里，直接两两连成四边形的话，
-		# 一个四边形就跨几十公里、两端水位差好几米 —— 插值成一块斜插到天上的水板，
-		# 边缘直接露在天空里。按 ≤250 m 重采样后，每块水面只跨几百米、水位差可以忽略。
-		var fine: Array = []
-		for i in range(pts.size() - 1):
-			var a := Vector2(float(pts[i][0]), float(pts[i][1]))
-			var b := Vector2(float(pts[i + 1][0]), float(pts[i + 1][1]))
-			var axz := _xz_of(a.x, a.y)
-			var bxz := _xz_of(b.x, b.y)
-			if axz.length() > edge and bxz.length() > edge:
-				continue       # 整段都在视野外，不必细分
-			var n: int = clampi(int(ceil(axz.distance_to(bxz) / step_m)), 1, 400)
-			for k in n:
-				fine.append(a.lerp(b, float(k) / float(n)))
-		if pts.size() > 0:
-			var last := Vector2(float(pts[pts.size() - 1][0]), float(pts[pts.size() - 1][1]))
-			fine.append(last)
-		var prev := Vector2(INF, INF)
-		var prev_h := 0.0
-		for q in fine:
-			var xz := _xz_of(float(q[0]), float(q[1]))
+		var axz := _xz_of(float(s[0]), float(s[1]))
+		var bxz := _xz_of(float(s[2]), float(s[3]))
+		if axz.length() > edge and bxz.length() > edge:
+			continue
+		var n2: int = clampi(int(ceil(axz.distance_to(bxz) / 250.0)), 1, 400)
+		var dir := Vector2(-(bxz.y - axz.y), bxz.x - axz.x).normalized()
+		for k in n2 + 1:
+			var t: float = float(k) / float(n2)
+			var lon := lerpf(float(s[0]), float(s[2]), t)
+			var lat := lerpf(float(s[1]), float(s[3]), t)
+			var xz := _xz_of(lon, lat)
 			if xz.length() > edge:
-				prev = Vector2(INF, INF)
+				w_has = false
 				continue
-			# B 方案：河面取"中线与两岸的最低点"，再压 0.1m；这样跨过浅谷时水面不会穿出地面
-			var h := height_xyz(xz.x, xz.y)
-			if prev.x != INF:
-				var dd := (xz - prev).normalized()
-				var nn := Vector2(-dd.y, dd.x) * (w * 0.40)
-				var hl := height_xyz(xz.x - nn.x, xz.y - nn.y)
-				var hr := height_xyz(xz.x + nn.x, xz.y + nn.y)
-				h = minf(h, minf(hl, hr))
-				# 不要比上一段抬升太快（防止翻越山脊时水面突然升高）
-				h = minf(h, prev_h + 3.0)
-			h += 0.10
-			if prev.x != INF:
-				var d := (xz - prev)
-				if d.length() > 0.5:
-					# 半宽逐点取（river_surface 已做相邻河段平滑），接头处不再突变
-					var lp := lonlat_of(prev.x, prev.y)
-					var lc := lonlat_of(xz.x, xz.y)
-					var base_hw := (RiverSurface.half_at(lp.x, lp.y) + RiverSurface.half_at(lc.x, lc.y)) * 0.5
-					var dir := Vector2(-d.y, d.x).normalized()
-					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
-					# 水面宽度按本段断面解析求根；同时按该处的网格间距放宽（与地形挖槽同一条规则），
-					# 免得远处的窄河只有水面、底下网格却表达不出河槽
-					var sp: float = spacing_at(maxf(xz.length(), 1.0))
-					var hw_r: float = RiverSurface.water_half(base_hw, lvl, sp)
-					var hw_l: float = hw_r
-					var nrm_r := dir * hw_r
-					var nrm_l := dir * hw_l
-					# 每条边各自采样地形，水面就不会悬空
-					# 水面高度直接读水位表（和地形钳制同源），读不到才退回地形取样
-					var h_pl: float = RiverSurface.level(lp.x, lp.y)
-					if h_pl < -900.0:
-						h_pl = minf(height_xyz(prev.x + nrm_r.x, prev.y + nrm_r.y),
-								height_xyz(prev.x - nrm_l.x, prev.y - nrm_l.y)) + 0.05
-					var h_pr := h_pl
-					var h_cl: float = RiverSurface.level(lc.x, lc.y)
-					if h_cl < -900.0:
-						h_cl = minf(height_xyz(xz.x + nrm_r.x, xz.y + nrm_r.y),
-								height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) + 0.05
-					var h_cr := h_cl
-					# 四个角 + 各自的水深（0=岸边 1=河心），交给 _water_quad 统一绕序
-					var pr := Vector3(prev.x + nrm_r.x, h_pl, prev.y + nrm_r.y)
-					var pl := Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y)
-					var cr := Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y)
-					var cl := Vector3(xz.x - nrm_r.x, h_cr, xz.y - nrm_r.y)
-					_water_quad(st,
-							[pr, pl, cr, cl],
-							[h_pl - height_xyz(pr.x, pr.z), h_pr - height_xyz(pl.x, pl.z),
-							h_cl - height_xyz(cr.x, cr.z), h_cr - height_xyz(cl.x, cl.z)])
-					riv += 1
-			prev = xz
-			prev_h = h
+			if k == 0 and (w_last.x == INF or xz.distance_to(w_last) > 2.0):
+				w_has = false
+			var sec: PackedFloat32Array = TG.river_section(lon, lat)
+			if sec[0] < 0.0:
+				w_has = false
+				continue
+			var hw: float = sec[1] + 1.5          # 往岸里塞 1.5 m，交给岸盖住
+			var lv: float = sec[2]
+			var nr := dir * hw
+			var cur_l := Vector3(xz.x - nr.x, lv, xz.y - nr.y)
+			var cur_r := Vector3(xz.x + nr.x, lv, xz.y + nr.y)
+			if w_has:
+				_water_quad(st, [wpr, wpl, cur_r, cur_l],
+						[lv - height_xyz(wpr.x, wpr.z), lv - height_xyz(wpl.x, wpl.z),
+						lv - height_xyz(cur_r.x, cur_r.z), lv - height_xyz(cur_l.x, cur_l.z)])
+				riv += 1
+			wpl = cur_l
+			wpr = cur_r
+			w_last = xz
+			w_has = true
 	var lak := 0
 	for l in []:   # 湖泊改由高程水面表现，不再单独铺多边形
 		var poly: Array = l["p"]
