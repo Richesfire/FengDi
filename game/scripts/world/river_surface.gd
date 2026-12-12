@@ -15,7 +15,7 @@ static var RIVERS: String = GP.d("generated/rivers.bin")
 static var LEVELS_RES: String = GP.d("generated/river_levels.bin")
 const LEVELS_USER := "user://river_levels.bin"
 const LEVELS_MAGIC := "RVLV"
-const LEVELS_VER := 8   # v7：段按 200 m 细分后重算水位       # v4：DEM 改动后重烘（v3 水位与现地形平均差 12.8 m、最大 1820 m）       # v3：水位采样窗放大到 ±2.7 倍半宽、再降 1.5 m（v2 是 ±1.1 倍、降 0.5 m）
+const LEVELS_VER := 3       # v3：水位采样窗放大到 ±2.7 倍半宽、再降 1.5 m（v2 是 ±1.1 倍、降 0.5 m）
 const BUCKET := 0.05
 const CARRY_MIN := 2.5      # 最窄的河：2.5 m（太浅时 40~80 m 的网格顶点会把河床顶出水面，河被截断）
 const CARRY_MAX := 16.0     # 最宽的河：16 m
@@ -52,36 +52,25 @@ static func _load_geometry() -> void:
 		for k in range(n - 1):
 			var a := pts[k]
 			var b := pts[k + 1]
-			# 细分：>200 m 的段按 200 m 等分（保留原端点）。长段不细分，水位只能夹端点，
-			# 段中间仍是几十上百米的落差（校验 B 最坏 253 m/100 m 就来自这里）。
-			var dlon_m: float = (b.x - a.x) * 111320.0 * cos(deg_to_rad(a.y))
-			var dlat_m: float = (b.y - a.y) * 110540.0
-			var seg_len_m: float = sqrt(dlon_m * dlon_m + dlat_m * dlat_m)
-			var n_sub: int = 1   # 不再细分：细分到 200 m 会变成 126 万段、启动 9 s；水位改成取点时按 DEM 直算
-			for si in n_sub:
-				var t0 := float(si) / float(n_sub)
-				var t1 := float(si + 1) / float(n_sub)
-				var pa := a.lerp(b, t0)
-				var pb := a.lerp(b, t1)
-				var seg := PackedFloat32Array([pa.x, pa.y, pb.x, pb.y, half, 0.0, 0.0])
-				_segs.append(seg)   # 同一份缓冲（Packed 数组按引用写入），两处会一起更新
-				# 长线段必须登记进它经过的**每一个**桶。只挂中点的话，_nearest() 的 ±1 桶搜索
-				# （±5.5 km）看不到线段中段 —— 挖槽会漏掉中段，水面却照铺，
-				# 看起来就是"平原被淹、岸比水面还低"。
-				var span: float = maxf(absf(pb.x - pa.x), absf(pb.y - pa.y))
-				var steps: int = int(ceil(span / (BUCKET * 0.5)))
-				if steps < 1:
-					steps = 1
-				var seen := {}
-				for t in range(steps + 1):
-					var p := pa.lerp(pb, float(t) / float(steps))
-					var key := Vector2i(int(floor(p.x / BUCKET)), int(floor(p.y / BUCKET)))
-					if seen.has(key):
-						continue
-					seen[key] = true
-					if not _buckets.has(key):
-						_buckets[key] = []
-					_buckets[key].append(seg)
+			var seg := PackedFloat32Array([a.x, a.y, b.x, b.y, half, 0.0, 0.0])
+			_segs.append(seg)   # 同一份缓冲（Packed 数组按引用写入），两处会一起更新
+			# 长线段必须登记进它经过的**每一个**桶。只挂中点的话，_nearest() 的 ±1 桶搜索
+			# （±5.5 km）看不到线段中段 —— 挖槽会漏掉中段，水面却照铺，
+			# 看起来就是"平原被淹、岸比水面还低"。这里的线段最长有 26 km。
+			var span: float = maxf(absf(b.x - a.x), absf(b.y - a.y))
+			var steps: int = int(ceil(span / (BUCKET * 0.5)))
+			if steps < 1:
+				steps = 1
+			var seen := {}
+			for t in range(steps + 1):
+				var p := a.lerp(b, float(t) / float(steps))
+				var key := Vector2i(int(floor(p.x / BUCKET)), int(floor(p.y / BUCKET)))
+				if seen.has(key):
+					continue
+				seen[key] = true
+				if not _buckets.has(key):
+					_buckets[key] = []
+				_buckets[key].append(seg)
 	f.close()
 
 
@@ -236,9 +225,7 @@ static func apply(lon: float, lat: float, h: float, spacing: float = 0.0) -> flo
 	if r.y <= 0.0 or r.z < -900.0:
 		return h
 	var half: float = lod_half(r.y, spacing)
-	# 限深切（真正动手的一层就在这）：水面来自 river_levels 的插值，长河段会离本地地形很远，
-	# 直接按它造河床就是 265 m 的竖井。把水面夹在「地形下方 2~8 m」，水自然贴地形。
-	var lv: float = h - 1.5   # 水面永远比本地地形低 1.5 m（这样水必贴地形，不再依赖 river_levels 烘焙）
+	var lv := r.z
 	var top: float = section_height(half, half, lv)
 	var d: float = r.x
 	var blend: float = minf(half * 0.2, 80.0)   # 从岸顶过渡回自然地形的水平距离（贴岸：别拖太远）
