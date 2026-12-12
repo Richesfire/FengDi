@@ -43,3 +43,7 @@ game/assets/trees/*_bark_leaf_atlas.png
 
 # 导出产物
 dist/
+
+# HydroRIVERS 原始数据（2.15 GB，不进仓库；用 tools/build_water_network.py 重新生成）
+game/data/raw/HydroRIVERS_v10_shp/
+game/data/raw/HydroRIVERS_v10_shp.zip
