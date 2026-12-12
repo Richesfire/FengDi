@@ -595,7 +595,7 @@ func _build_ui() -> void:
 	menu_box.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "秦末 · 二〇九 B C　｜　天下之兵 · 渭水之北，关中咸阳"
+	sub.text = "秦末 · 天下之兵　｜　渭水之北，关中咸阳"
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(0.66, 0.58, 0.42))
 	sub.position = Vector2(146, 246)
