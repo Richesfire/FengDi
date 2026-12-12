@@ -225,7 +225,9 @@ static func apply(lon: float, lat: float, h: float, spacing: float = 0.0) -> flo
 	if r.y <= 0.0 or r.z < -900.0:
 		return h
 	var half: float = lod_half(r.y, spacing)
-	var lv := r.z
+	# 限深切（真正动手的一层就在这）：水面来自 river_levels 的插值，长河段会离本地地形很远，
+	# 直接按它造河床就是 265 m 的竖井。把水面夹在「地形下方 2~8 m」，水自然贴地形。
+	var lv: float = clampf(r.z, h - 8.0, h - 2.0)
 	var top: float = section_height(half, half, lv)
 	var d: float = r.x
 	var blend: float = minf(half * 0.2, 80.0)   # 从岸顶过渡回自然地形的水平距离（贴岸：别拖太远）
