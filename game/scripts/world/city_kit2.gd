@@ -1594,8 +1594,10 @@ func _flush_instances() -> void:
 			mesh = _mesh(base_nm)
 		if mesh == null:
 			continue
-		# 墙类（占城内面数 60%）：按「离城心 700 m」分成近/远两组，远组换 LOD1。
+		# 按「离城心 150 m」分成近/远两组：近组全模、远组换 LOD1 且不投阴影。
 		# 静态分组、建城时算一次（不每帧算、不随玩家移动重建）。
+		# 玩家在城内时城心≈玩家脚下，所以这条距离就是「离玩家多远」；T27 第 2 件实测：
+		# 阈值 700 → 150 后 draw 与 prim 明显下降（见提交里的 --perf 原始输出）。
 		var lod1: Mesh = _mesh(base_nm + "_lod1")
 		var near_list: Array = []
 		var far_list: Array = []
@@ -1604,7 +1606,7 @@ func _flush_instances() -> void:
 				var tr0: Transform3D = it as Transform3D
 				var ddx: float = tr0.origin.x - _x
 				var ddz: float = tr0.origin.z - _z
-				if ddx * ddx + ddz * ddz > 700.0 * 700.0:
+				if ddx * ddx + ddz * ddz > 150.0 * 150.0:
 					far_list.append(it)
 				else:
 					near_list.append(it)
@@ -1615,7 +1617,7 @@ func _flush_instances() -> void:
 		else:
 			total += _add_multimesh(mesh, near_list, scaled)
 			if not far_list.is_empty():
-				total += _add_multimesh(lod1, far_list, scaled)
+				total += _add_multimesh(lod1, far_list, scaled, false)
 		var tri := _mesh_tris_of(mesh)
 		if OS.get_cmdline_user_args().has("--meshstats"):
 			_mesh_tris[base_nm] = int(_mesh_tris.get(base_nm, 0)) + tri * list.size()
@@ -1635,7 +1637,7 @@ func _flush_instances() -> void:
 
 
 ## 建一个 MultiMeshInstance3D；返回实例数
-func _add_multimesh(mesh: Mesh, list: Array, scaled: bool) -> int:
+func _add_multimesh(mesh: Mesh, list: Array, scaled: bool, shadow: bool = true) -> int:
 	if mesh == null or list.is_empty():
 		return 0
 	var mm := MultiMesh.new()
@@ -1653,7 +1655,8 @@ func _add_multimesh(mesh: Mesh, list: Array, scaled: bool) -> int:
 			mm.set_instance_transform(i, list[i] as Transform3D)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mmi.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	add_child(mmi)
 	return list.size()
 
