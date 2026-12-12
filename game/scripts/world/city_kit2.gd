@@ -780,7 +780,7 @@ func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: Rando
 	for sx: float in [-1.0, 1.0]:
 		var sx2: float = cx + sx * (road_w * 0.5 + 7.0)
 		var sz2: float = gate_z + 90.0
-		_place("cn_stele", Vector3(sx2, _ground_y(sx2, sz2), sz2), 0.0)
+		_place("cn_stele", Vector3(sx2, _ground_min(sx2, sz2, 0.5, 0.5) - 0.15, sz2), 0.0)
 	var px: float = cx + road_w * 0.5 + 26.0
 	var pz: float = gate_z + 230.0
 	_place("cn_post", Vector3(px, _ground_y(px, pz), pz), PI * 0.5)
@@ -798,6 +798,15 @@ func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: Rando
 			var gxx: float = gx + 7.0 * float(i) - 7.0
 			var gzz: float = gz + 7.0 * float(j) - 7.0
 			_place("cn_grave", Vector3(gxx, _ground_y(gxx, gzz), gzz), rng.randf() * TAU)
+
+
+## 足迹内最低地面高度：中心 + 四角各取一次，取最小（避免坡上的构件半悬空）
+func _ground_min(wx: float, wz: float, hx: float, hz: float) -> float:
+	var g: float = _ground_y(wx, wz)
+	for dx in [-hx, hx]:
+		for dz in [-hz, hz]:
+			g = minf(g, _ground_y(wx + dx, wz + dz))
+	return g
 
 
 func _ground_y(wx: float, wz: float) -> float:
@@ -897,7 +906,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for sx: float in [-1.0, 1.0]:
 		var qx: float = x + sx * 36.0
 		var qz: float = pal_z + pal_d * 0.5 + 18.0
-		_place("cn_que", Vector3(qx, _ground_y(qx, qz), qz), 0.0)
+		_place("cn_que", Vector3(qx, _ground_min(qx, qz, 4.0, 4.0) - 0.05, qz), 0.0)
 	# 正殿：后移，前面留 60 m 广场（门洞内侧到殿前）
 	var hz: float = pal_z + pal_d * 0.5 - 72.0
 	_place("cn_palace_hall", Vector3(x, _ground_y(x, hz), hz), 0.0)
@@ -1008,14 +1017,14 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 					mx2 = x - (half + 2.0); mz2 = z + tang; myaw = -PI * 0.5
 				else:
 					mx2 = x + (half + 2.0); mz2 = z + tang; myaw = PI * 0.5
-				_place("cn_mashan", Vector3(mx2, _ground_y(mx2, mz2) - 0.05, mz2), myaw)
+				_place("cn_mashan", Vector3(mx2, _ground_min(mx2, mz2, 6.0, 3.0) - 0.05, mz2), myaw)
 			tang += 100.0
 	# 望楼：四角
 	for sxw: float in [-1.0, 1.0]:
 		for szw: float in [-1.0, 1.0]:
 			var wxp2: float = x + sxw * (half - 48.0)
 			var wzp2: float = z + szw * (half - 48.0)
-			_place("cn_watch_tower", Vector3(wxp2, _ground_y(wxp2, wzp2) - 0.05, wzp2), 0.0)
+			_place("cn_watch_tower", Vector3(wxp2, _ground_min(wxp2, wzp2, 3.0, 3.0) - 0.05, wzp2), 0.0)
 	# 传舍：南/东门内侧
 	_place("cn_relay_station", Vector3(x - 120.0, h0, z + half - 60.0), PI)
 	_place("cn_relay_station", Vector3(x + half - 60.0, h0, z + 120.0), -PI * 0.5)
@@ -1111,7 +1120,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 					px2 = cx + (mh if sd == 3 else -mh)
 				if k == gate_slot:
 					# 真市楼（cn_market_tower，10 m 宽）放进 12 m 槽，两侧各补 1 m 耳墙
-					_place("cn_market_tower", Vector3(px2, _ground_y(px2, pz2), pz2), yaw2)
+					_place("cn_market_tower", Vector3(px2, _ground_min(px2, pz2, 5.0, 3.0) - 0.08, pz2), yaw2)
 					continue
 				_place("cn_market_wall", Vector3(px2, _ground_y(px2, pz2), pz2), yaw2)
 		if OS.get_cmdline_user_args().has("--marketdbg"):
