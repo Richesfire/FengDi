@@ -1863,6 +1863,8 @@ func _start_game() -> void:
 		if hm != null and player != null and player.has_method("_mount"):
 			player._mount(hm, 0)
 			print("[调试] 已上马（--mount）")
+			if _flags.has("--turntest") and player.has_method("start_turn_probe"):
+				player.start_turn_probe()
 		else:
 			print("[调试] --mount 失败：找不到马或 player")
 	if _flags.has("--soulride"):
