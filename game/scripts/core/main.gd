@@ -4198,7 +4198,10 @@ func _setup_world() -> void:
 	sun.light_energy = 1.35
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 620.0
+	# T27 第 2 件：阴影距离 620 → 120 m（视觉影响最小的一刀）。
+	# 城内构件 >150 m 已是 LOD1 且不投影，所以 120 m 之外本来就只有地形/树的影子；
+	# 4 级 split 全落在 120 m 内，近景阴影反而更细腻。
+	sun.directional_shadow_max_distance = 120.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_bias = 0.07
 	sun.shadow_normal_bias = 1.0
