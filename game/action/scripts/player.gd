@@ -189,6 +189,14 @@ var _ride_aim_switching: bool = false             # 是否正在换侧限速过�
 @export var spring_drag: float = 2.0
 @export var spring_gravity: float = 0.0
 var spring_bones: SpringBoneSimulator3D = null
+# —— 调试开关：--turntest 上马后自动左/右各转 5 秒，统计渲染帧的 yaw 跳变 ——
+var _turntest := false
+var _rv_on := false
+var _rv_prev_yaw := 0.0
+var _rv_prev_pos := Vector3.ZERO
+var _rv_max := 0.0
+var _rv_bad := 0
+var _rv_n := 0
 
 # ============================================================
 func _ready():
@@ -261,6 +269,16 @@ func _process(delta: float):
 		return
 	if riding:
 		_apply_ride_twist(delta)
+	if riding and _rv_on:
+		var dy2: float = rad_to_deg(wrapf(global_rotation.y - _rv_prev_yaw, -PI, PI))
+		var dp2: float = (global_position - _rv_prev_pos).length()
+		if dp2 < 0.2:                     # 排除上马/落座瞬间的位移帧
+			_rv_n += 1
+			_rv_max = maxf(_rv_max, absf(dy2))
+			if absf(dy2) > 3.0:
+				_rv_bad += 1
+		_rv_prev_yaw = global_rotation.y
+		_rv_prev_pos = global_position
 	# 平滑切换上半身加权：战斗中（蓄力/攻击/格挡）上半身切到攻击动作，否则回走路（腾空不算战斗 → 上身继续用跳跃动画）
 	var combat_active: bool = is_charging or is_attacking or is_blocking or is_recovering or _hit_stun > 0.0 or health <= 0
 	var blend_spd: float = ride_combat_blend if riding else 8.0   # 骑乘时上下身混合更慢
@@ -1840,3 +1858,42 @@ func _die():
 
 func is_dead() -> bool:
 	return health <= 0
+
+# ===== 调试：--turntest 上马后自动左/右各转 5 秒，统计渲染帧 yaw 跳变 =====
+# 判据：转向期间（排除上马/落座位移帧）每渲染帧 |dyaw| 应 ≤3°。
+# 这条探针就是 2026-12-12 定位「人和马一起抽」用的：修前出现 +7.36 / −5.93 的帧，
+# 修后（TURN_KEEP_BONES 去掉脊柱骨）最大 1.43°、>3° 的帧 0 个。
+func start_turn_probe() -> void:
+	_turntest = true
+	var guard := 0
+	while (mount_horse == null or is_mounting) and guard < 1800:
+		await get_tree().physics_frame
+		guard += 1
+	for _w in 20:
+		await get_tree().physics_frame
+	_rv_prev_yaw = global_rotation.y
+	_rv_prev_pos = global_position
+	_rv_on = true
+	print("[turn] ===== 左转 5 秒 =====")
+	Input.action_press("move_left")
+	await _turn_window(5000)
+	Input.action_release("move_left")
+	print("[turn] ===== 右转 5 秒 =====")
+	for _q in 30:
+		await get_tree().physics_frame
+	Input.action_press("move_right")
+	await _turn_window(5000)
+	Input.action_release("move_right")
+	_rv_on = false
+	get_tree().quit()
+
+
+func _turn_window(ms: int) -> void:
+	_rv_max = 0.0
+	_rv_bad = 0
+	_rv_n = 0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < ms and not is_dismounting:
+		await get_tree().physics_frame
+	print("[turn] 渲染帧 %d，|dyaw| 最大 %.2f°，>3° 的帧 %d"
+			% [_rv_n, _rv_max, _rv_bad])

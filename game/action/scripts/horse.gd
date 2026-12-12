@@ -49,7 +49,9 @@ var _gaits := ["idle", "walk", "trot", "gallop", "walk_back", "turn_in_place_lef
 
 # 转向：用 turn_left / turn_right 动画驱动（按住正放并停在末帧，松开反放回正）
 # 只让这两个动画控制这些骨骼，其余骨骼交给步态动画
-const TURN_KEEP_BONES := ["spine.004", "spine.006", "neck.002", "neck.004"]
+# 只留脖子：脊柱骨上挂着人物的 Seat 锚点，转向动画写脊柱会把人一起拽着弹
+# （实测 Seat 在 ±6.9° 之间跳，[rv] 里出现 +7.36 / -5.93 的帧）。
+const TURN_KEEP_BONES := ["neck.002", "neck.004"]
 var _turn_ap: AnimationPlayer = null
 var _turn_dir: int = 0        # -1 左, 0 无, 1 右
 var _turn_t: float = 0.0      # 转向动画当前进度（秒），手动推进/回退
