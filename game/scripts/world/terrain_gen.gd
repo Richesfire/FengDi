@@ -1713,79 +1713,13 @@ static func height_no_river(lon: float, lat: float) -> float:
 	return v
 
 
-## 启动时调用一次：算好所有河段水位
+## 水位不再烘焙：RiverSurface.apply() 里按取样点的本地地形直接算（水面 = 地形 − 1.5 m），
+## 所以这里只把几何载入、标记就绪即可，river_levels.bin 缺失也能起游戏。
 static func preload_river_levels() -> void:
-	var _t_all := Time.get_ticks_msec()
+	var _t := Time.get_ticks_msec()
 	RiverSurface.ensure_loaded()
-	# 先试缓存：命中就省掉 6.6 万段 × 6 次地形求值（实测 105 s）
-	if RiverSurface.load_levels():
-		print("[水系] 水位载入缓存：%d 段，用时 %d ms，校验和 %.1f"
-				% [RiverSurface._segs.size(), Time.get_ticks_msec() - _t_all, _levels_checksum()])
-		return
-	var _t_load := Time.get_ticks_msec() - _t_all
-	var b: Dictionary = RiverSurface._buckets
-	var n := 0
-	for key in b.keys():
-		for s in b[key]:
-			if s[5] != 0.0 or s[6] != 0.0:
-				continue
-			var ax: float = s[0]
-			var ay: float = s[1]
-			var bx: float = s[2]
-			var by: float = s[3]
-			var half: float = s[4]
-			var ddx := bx - ax
-			var ddy := by - ay
-			var ln := sqrt(ddx * ddx + ddy * ddy)
-			if ln < 1e-9:
-				ln = 1e-9
-			# 垂直于河线的单位向量（度）
-			var px := -ddy / ln
-			var py := ddx / ln
-			var dgx := half / (111320.0 * maxf(cos(deg_to_rad(ay)), 0.15))
-			var dgy := half / 110540.0
-			# 水位取**走廊**最低点：横断面 3 点 + 两侧更远（0.6/1.1 倍半宽）都算进去。
-			# 以前只取 3 点再减 2 m，等于凭空造一条 1.5 m 的堤：旁边真实地形还在 ±4 m 抖动，
-			# 于是岸和水一样高、有的地方比水面还低。取走廊最低点后，水面落在河谷底，
-			# 岸顶回到自然地形，河道才能真正比岸低。
-			# 限深切：水面最多比中心线 DEM 低 8 m、最少 2 m（让水贴地形，不再削出巨坑）
-			var da: float = dem_at(ax, ay)
-			var db2: float = dem_at(bx, by)
-			s[5] = clampf(_corridor_min(ax, ay, px, py, dgx, dgy) - 1.5, da - 8.0, da - 2.0)
-			s[6] = clampf(_corridor_min(bx, by, px, py, dgx, dgy) - 1.5, db2 - 8.0, db2 - 2.0)
-			n += 1
-	# —— 沿中心线的不变量（v6）：下游单调 + 平滑，水面夹在 [地形−8, 地形−1] ——
-	# _segs 是按 rivers.bin 的线顺序追加的，同一行河的相邻段坐标连续，可以顺着做。
-	var segs: Array = RiverSurface._segs
-	var smooth_fix := 0
-	for i in range(1, segs.size()):
-		var pv: PackedFloat32Array = segs[i - 1]
-		var cv: PackedFloat32Array = segs[i]
-		if pv[5] < -900.0 or cv[5] < -900.0:
-			continue
-		var gap := maxf(absf(pv[2] - cv[0]), absf(pv[3] - cv[1]))
-		if gap > 0.01:          # 不同河（或断开的段）：不跨线平滑
-			continue
-		# 平滑 + 下游单调：下游（后一段）的水面不高于上游
-		var sm := 0.5 * (pv[6] + cv[5])
-		cv[5] = minf(sm, pv[6])
-		cv[6] = minf(0.5 * (cv[5] + cv[6]), cv[5])
-		var db_lo: float = dem_at(cv[0], cv[1])
-		var db_hi: float = dem_at(cv[2], cv[3])
-		cv[5] = clampf(cv[5], db_lo - 8.0, db_lo - 1.0)
-		cv[6] = clampf(cv[6], db_hi - 8.0, db_hi - 1.0)
-		smooth_fix += 1
-	print("[水系] 水位平滑/单调/夹紧：处理 %d 段" % smooth_fix)
 	RiverSurface._levels_ready = true
-	var _saved := RiverSurface.save_levels()
-	print("[水系] 预加载水位：%d 段（横断面最低点）；载入 %d ms，算水位 %d ms，校验和 %.1f，缓存 → %s"
-			% [n, _t_load, Time.get_ticks_msec() - _t_all, _levels_checksum(),
-			_saved if _saved != "" else "写失败"])
-
-
-## 走廊最低点：横断面中心 + 两侧 0.9/1.8/2.7 倍半宽处共 7 点取最低。
-## 采样窗必须比"看得见的河岸"宽得多：否则紧邻河槽的平原若低于水位，
-## 水面就会浮在地面之上、露出边缘（站岸上看就是"河和岸之间空了"）。
+	print("[水系] 水位改为取点直算（%d 段几何）：%d ms" % [RiverSurface._segs.size(), Time.get_ticks_msec() - _t])
 static func _corridor_min(lon: float, lat: float, px: float, py: float,
 		dgx: float, dgy: float) -> float:
 	var m := height_no_river(lon, lat)

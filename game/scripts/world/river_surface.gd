@@ -15,7 +15,7 @@ static var RIVERS: String = GP.d("generated/rivers.bin")
 static var LEVELS_RES: String = GP.d("generated/river_levels.bin")
 const LEVELS_USER := "user://river_levels.bin"
 const LEVELS_MAGIC := "RVLV"
-const LEVELS_VER := 7   # v7：段按 200 m 细分后重算水位       # v4：DEM 改动后重烘（v3 水位与现地形平均差 12.8 m、最大 1820 m）       # v3：水位采样窗放大到 ±2.7 倍半宽、再降 1.5 m（v2 是 ±1.1 倍、降 0.5 m）
+const LEVELS_VER := 8   # v7：段按 200 m 细分后重算水位       # v4：DEM 改动后重烘（v3 水位与现地形平均差 12.8 m、最大 1820 m）       # v3：水位采样窗放大到 ±2.7 倍半宽、再降 1.5 m（v2 是 ±1.1 倍、降 0.5 m）
 const BUCKET := 0.05
 const CARRY_MIN := 2.5      # 最窄的河：2.5 m（太浅时 40~80 m 的网格顶点会把河床顶出水面，河被截断）
 const CARRY_MAX := 16.0     # 最宽的河：16 m
@@ -57,7 +57,7 @@ static func _load_geometry() -> void:
 			var dlon_m: float = (b.x - a.x) * 111320.0 * cos(deg_to_rad(a.y))
 			var dlat_m: float = (b.y - a.y) * 110540.0
 			var seg_len_m: float = sqrt(dlon_m * dlon_m + dlat_m * dlat_m)
-			var n_sub: int = maxi(1, int(ceil(seg_len_m / 200.0)))
+			var n_sub: int = 1   # 不再细分：细分到 200 m 会变成 126 万段、启动 9 s；水位改成取点时按 DEM 直算
 			for si in n_sub:
 				var t0 := float(si) / float(n_sub)
 				var t1 := float(si + 1) / float(n_sub)
@@ -238,7 +238,7 @@ static func apply(lon: float, lat: float, h: float, spacing: float = 0.0) -> flo
 	var half: float = lod_half(r.y, spacing)
 	# 限深切（真正动手的一层就在这）：水面来自 river_levels 的插值，长河段会离本地地形很远，
 	# 直接按它造河床就是 265 m 的竖井。把水面夹在「地形下方 2~8 m」，水自然贴地形。
-	var lv: float = clampf(r.z, h - 8.0, h - 2.0)
+	var lv: float = h - 1.5   # 水面永远比本地地形低 1.5 m（这样水必贴地形，不再依赖 river_levels 烘焙）
 	var top: float = section_height(half, half, lv)
 	var d: float = r.x
 	var blend: float = minf(half * 0.2, 80.0)   # 从岸顶过渡回自然地形的水平距离（贴岸：别拖太远）
