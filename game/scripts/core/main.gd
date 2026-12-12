@@ -1751,19 +1751,32 @@ func _start_game() -> void:
 		else:
 			var ca := CameraAttributesPractical.new()
 			ca.auto_exposure_enabled = true
-			var ev_min := 100.0     # ISO：见 CameraAttributesPractical，单位是感光度 ISO，不是 EV
-			var ev_max := 400.0
+			# ISO 区间要够宽：亮场景靠高 ISO 压、暗场景靠低 ISO 提。
+			# 原来 100..400 只有 2 档，实测高原正午压不下去、黄昏城内 0.077 几乎全黑；
+			# 25..3200 下同一场景：高原 0.455→0.409、黄昏 0.077→0.263。
+			# 注意这个实现对 ISO 的用法和相机相反：**调高 max 是变暗**（实测 175 → 更亮 0.676）。
+			var ev_min := 25.0
+			var ev_max := 3200.0
+			var ev_scale := 0.5     # auto_exposure_scale：越小越暗；0.5 定标到高原平均亮度 0.467
+			var ev_mult := 1.0      # exposure_multiplier：线性增益，1 = 不变
 			for a in _argv:
 				if str(a).begins_with("--exp="):
 					var pp2 := str(a).substr(6).split(",")
 					if pp2.size() == 2:
 						ev_min = float(pp2[0])
 						ev_max = float(pp2[1])
+				elif str(a).begins_with("--expscale="):
+					ev_scale = float(str(a).substr(11))
+				elif str(a).begins_with("--expmul="):
+					ev_mult = float(str(a).substr(9))
 			ca.auto_exposure_min_sensitivity = ev_min
 			ca.auto_exposure_max_sensitivity = ev_max
+			ca.auto_exposure_scale = ev_scale
+			ca.exposure_multiplier = ev_mult
 			ca.auto_exposure_speed = 0.5
 			_cam.attributes = ca
-			print("[显示] 自动曝光 ON（ISO %.0f..%.0f，speed 0.5）" % [ev_min, ev_max])
+			print("[显示] 自动曝光 ON（ISO %.0f..%.0f，scale %.2f，mul %.2f，speed 0.5）"
+					% [ev_min, ev_max, ev_scale, ev_mult])
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
 	var sp := _spawn_position()
