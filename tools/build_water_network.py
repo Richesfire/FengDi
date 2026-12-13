@@ -142,6 +142,21 @@ class Dem:
         return v / 65535.0 * (DEM_MAX - DEM_MIN) + DEM_MIN
 
 
+def chaikin(pts, iters=2):
+    """Chaikin 平滑（消 1 km 折线的角）"""
+    for _ in range(iters):
+        if len(pts) < 3:
+            return pts
+        out = [pts[0]]
+        for i in range(len(pts) - 1):
+            p, q = pts[i], pts[i + 1]
+            out.append((p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25))
+            out.append((p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75))
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
 def resample_chain(pts, step_km):
     """折线按弧长重采样（标准累积法，1 km 一点）"""
     if len(pts) < 2:
@@ -215,19 +230,58 @@ def main():
 
     dem = Dem()
 
-    # —— 每条记录自己成线（不拼接支流，避免跨流域长跳）——
-    # 顺序：按 DIS_AV_CMS 从大到小（大河先写，便于后续按需截取）
-    keep_sorted = sorted(keep, key=lambda kv: -float(q[kv[0]]))
-    print('[P0] 逐条重采样 %d 条 …' % len(keep_sorted))
+    # —— 记录内 Chaikin → 按 NEXT_DOWN 串链（汇流点断链）→ 链 Chaikin → 重采样 ——
+    # NEXT_DOWN 是 HYRIV_ID（不是记录索引），先建 id→索引
+    id_to_idx = {int(rid[i]): i for i, _src in keep}
+    nxt_map = {}
+    upstream = {}
+    for i, _src in keep:
+        n = id_to_idx.get(int(nxt[i]))
+        if n is not None and n != i:
+            nxt_map[i] = n
+            upstream[n] = upstream.get(n, 0) + 1
+
+    # 链头：没有上游指向它的记录
+    heads = [i for i, _src in keep if i not in upstream]
+    chains = []
+    seen = set()
+    for h in heads:
+        chain = []
+        cur = h
+        while cur is not None and cur not in seen:
+            seen.add(cur)
+            chain.append(cur)
+            n = nxt_map.get(cur)
+            # 汇流点（下游有多个上游）作为链端点
+            if n is None or upstream.get(n, 0) > 1:
+                break
+            cur = n
+        if chain:
+            chains.append(chain)
+    # 兜底：没被任何链吃掉的记录各自成链
+    for i, _src in keep:
+        if i not in seen:
+            chains.append([i])
+
+    print('[P0] 记录内 Chaikin 2 次 + 串链：%d 条链' % len(chains))
     segs = []
     n_pts = 0
     t2 = time.time()
-    for i, src in keep_sorted:
-        rs = resample_chain(geom[i], STEP_KM)
+    for chain in chains:
+        pts = []
+        for i in chain:
+            sm = chaikin(geom[i], 2)
+            for p in sm:
+                if pts and abs(pts[-1][0] - p[0]) < 1e-9 and abs(pts[-1][1] - p[1]) < 1e-9:
+                    continue
+                pts.append(p)
+        if len(pts) < 2:
+            continue
+        pts = chaikin(pts, 2)
+        rs = resample_chain(pts, STEP_KM)
         if len(rs) < 2:
             continue
         n_pts += len(rs)
-        # 水位：逐点 DEM − 3，本段内 running-min，再 3 点平滑（保持 ≤ DEM−1）
         lv = []
         run = 1e18
         for p in rs:
@@ -235,14 +289,10 @@ def main():
             run = min(run, v)
             lv.append(run)
         for k in range(1, len(lv) - 1):
-            sm = (lv[k - 1] + lv[k] * 2 + lv[k + 1]) / 4.0
-            lv[k] = min(sm, lv[k - 1])
-        # 写前硬校验：level 必须 ≤ 端点地形 − 1（标准里的 100% 通过）
-        for k in range(len(lv)):
-            cap = dem.at(rs[k][0], rs[k][1]) - 1.0
-            if lv[k] > cap:
-                lv[k] = cap
-        w = min(max(18.0 * math.sqrt(max(float(q[i]), 1.0)), 60.0), 4000.0)
+            sm2 = (lv[k - 1] + lv[k] * 2 + lv[k + 1]) / 4.0
+            lv[k] = min(sm2, lv[k - 1])
+        qmax = max(float(q[i]) for i in chain)
+        w = min(max(18.0 * math.sqrt(max(qmax, 1.0)), 60.0), 4000.0)
         half = w * 0.5
         for k in range(len(rs) - 1):
             a2 = rs[k]
@@ -253,10 +303,14 @@ def main():
     print('[P0] 重采样完成：%d 段 / %d 点，用时 %.1f s'
           % (len(segs), n_pts, time.time() - t2))
 
+    # —— overrides：写 bin 之前应用 ——
+    segs = apply_overrides(segs)
+    print('[P0] overrides 后：%d 段' % len(segs))
+
     # —— 写 bin ——
     with open(OUT, 'wb') as f:
         f.write(b'WRN1')
-        f.write(struct.pack('<IIII', 1, len(segs), n_pts, len(keep_sorted)))
+        f.write(struct.pack('<IIII', 13, len(segs), n_pts, len(chains)))
         buf = np.zeros((len(segs), 7), dtype='<f4')
         for i, s in enumerate(segs):
             buf[i] = s
@@ -264,6 +318,83 @@ def main():
     size = os.path.getsize(OUT)
     print('[P0] 写入 %s：%d 段 / %d 点 / %.2f MB' % (OUT, len(segs), n_pts, size / 1048576.0))
     print('[P0] 总用时 %.1f s' % (time.time() - t0))
+
+
+OVERRIDES = os.path.join(REPO, 'game', 'data', 'water_overrides.json')
+
+
+def _smoothstep(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def apply_overrides(segs):
+    """读 water_overrides.json 并在写 bin 前应用（每次都从原始数据重建，不会二次平移）"""
+    if not os.path.exists(OVERRIDES):
+        return segs
+    import json
+    with open(OVERRIDES, encoding='utf-8') as f:
+        ov = json.load(f)
+    segs = [list(s) for s in segs]      # tuple → list（下面要原地平移）
+    sh = ov.get('wei_xianyang_shift')
+    if sh:
+        lo, hi = sh['lon']
+        d_deg = float(sh['shift_m']) / 110540.0
+        trans = float(sh.get('transition_km', 20.0)) * 1000.0 / (111320.0 * 0.9)
+        moved = 0
+        for seg in segs:
+            for c in (0, 2):
+                lon = seg[c]
+                if lo - trans <= lon <= hi + trans:
+                    if lon < lo:
+                        w = _smoothstep((lon - (lo - trans)) / trans)
+                    elif lon > hi:
+                        w = _smoothstep(((hi + trans) - lon) / trans)
+                    else:
+                        w = 1.0
+                    if w > 1e-6:
+                        seg[c + 1] -= d_deg * w
+                        moved += 1
+        print('[override] wei_xianyang_shift：南移 %.0f m，动点 %d'
+              % (float(sh['shift_m']), moved))
+    jn = ov.get('jing_join_wei')
+    if jn:
+        x0, x1, y0, y1 = jn['bbox']
+        wei = []
+        for seg in segs:
+            if seg[4] < 100.0:
+                continue
+            mx = (seg[0] + seg[2]) * 0.5
+            my = (seg[1] + seg[3]) * 0.5
+            if x0 - 0.1 < mx < x1 + 0.1 and 34.20 < my < 34.32:
+                wei.append((mx, my, seg[5]))
+        ends = []
+        for seg in segs:
+            for (lon, lat, lvl) in ((seg[0], seg[1], seg[5]), (seg[2], seg[3], seg[6])):
+                if x0 <= lon <= x1 and y0 <= lat <= y1 and lat < 34.36:
+                    ends.append((lon, lat, lvl))
+        if wei and ends:
+            added = 0
+            for (lon, lat, lvl) in ends[:24]:
+                best = None
+                bd = 1e9
+                for (wx, wy, wl) in wei:
+                    d = abs(wx - lon)
+                    if d < bd:
+                        bd = d
+                        best = (wx, wy, wl)
+                wx, wy, wl = best
+                if abs(wy - lat) * 110540.0 < 20.0:
+                    continue
+                n = 4
+                for k in range(n):
+                    t0 = k / n
+                    t1 = (k + 1) / n
+                    segs.append([lon, lat + (wy - lat) * t0, lon, lat + (wy - lat) * t1,
+                                 100.0, lvl + (wl - lvl) * t0, lvl + (wl - lvl) * t1])
+                    added += 1
+            print('[override] jing_join_wei：补 %d 段' % added)
+    return segs
 
 
 if __name__ == '__main__':

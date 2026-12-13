@@ -1,0 +1,19 @@
+{
+  "_comment": "水系覆盖（标准 V1 P1）。build_water_network.py 在写 bin 之前按顺序应用；每次都从原始 HydroRIVERS 重建，因此不会二次平移。",
+  "wei_xianyang_shift": {
+    "type": "shift",
+    "river": "wei",
+    "lon": [108.20, 109.10],
+    "shift_m": 4201,
+    "transition_km": 20,
+    "reason": "渭河在咸阳段穿城；南移后最近处距南墙 ≥1500 m"
+  },
+  "jing_join_wei": {
+    "type": "join",
+    "river": "jing",
+    "bbox": [108.60, 109.20, 34.33, 34.55],
+    "max_gap_km": 1.5,
+    "extend_km": 5.0,
+    "reason": "渭河南移后泾河入渭口断开；把泾河南端接到新渭河中心线"
+  }
+}
