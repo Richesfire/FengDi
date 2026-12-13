@@ -91,6 +91,7 @@ var _star_mat: ShaderMaterial = null
 var _env: Environment = null
 var _was_underwater := false
 var _stream_tiles: Node = null
+var _stream_on := false
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
@@ -1692,7 +1693,6 @@ func _start_game() -> void:
 
 	# —— 流式地形（阶段 1，--stream=1 才走新路；旧整块网格保留默认）——
 	# --stream=1 是带值开关，_flags 里存的是整串，用前缀判断
-	var _stream_on := false
 	for _a in _argv:
 		if String(_a).begins_with("--stream"):
 			_stream_on = true
@@ -1722,7 +1722,12 @@ func _start_game() -> void:
 	# 加载完再进游戏：地形和植被都就位之后才把玩家放进去。
 	# （试过"先粗后细"的渐进加载，能操作时间压到 2.8 s，但进游戏那几秒是半成品画面，
 	#   反而更难受 —— 玩家看到的应该是一个完整的世界，宁可等加载条。）
-	await terrain.build(_on_build_progress)
+	var _t_b := Time.get_ticks_msec()
+	if _stream_on:
+		print("[启动] 旧整块地形网格跳过（--stream=1）")
+	else:
+		await terrain.build(_on_build_progress)
+	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
 	if _flags.has("--dbgnomesh") and terrain != null:
 		var hid := 0
 		for c in terrain.get_children():
@@ -1742,7 +1747,12 @@ func _start_game() -> void:
 	_boot_text("正在布置植被……")
 	_boot_set(0.88)
 	await get_tree().process_frame
-	await terrain._build_vegetation(_on_build_progress)
+	var _t_v := Time.get_ticks_msec()
+	if _stream_on:
+		print("[启动] 植被跳过（--stream=1，瓦片植被留阶段 2）")
+	else:
+		await terrain._build_vegetation(_on_build_progress)
+	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
 	print("[启动] 植被就绪，自开局 %d ms" % (Time.get_ticks_msec() - t0))
 	_boot_set(0.98)
 	await get_tree().process_frame
@@ -2288,7 +2298,12 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	clock_min += days * 1440.0
 	terrain.center_lon = dest.x
 	terrain.center_lat = dest.y
-	await terrain.build(_on_build_progress)
+	var _t_b := Time.get_ticks_msec()
+	if _stream_on:
+		print("[启动] 旧整块地形网格跳过（--stream=1）")
+	else:
+		await terrain.build(_on_build_progress)
+	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
 
 	# 先落地（骑乘时连马一起搬），再做植被 —— 否则植被一旦出错，玩家会被留在旧世界
 	_exit_soul()
@@ -2308,7 +2323,12 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_boot_text("正在布置植被……")
 	_boot_set(0.9)
 	await get_tree().process_frame
-	await terrain._build_vegetation(_on_build_progress)
+	var _t_v := Time.get_ticks_msec()
+	if _stream_on:
+		print("[启动] 植被跳过（--stream=1，瓦片植被留阶段 2）")
+	else:
+		await terrain._build_vegetation(_on_build_progress)
+	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
 	var _t0 := Time.get_ticks_usec()
 	_update_hud()
 	_t_hud = Time.get_ticks_usec() - _t0
@@ -4497,11 +4517,21 @@ func _do_recenter(px: float, pz: float) -> void:
 	var clat: float = terrain.center_lat
 	terrain.center_lon = wrapf(terrain.center_lon + px / (111320.0 * cos(deg_to_rad(clat))) + 180.0, 0.0, 360.0) - 180.0
 	terrain.center_lat = clampf(clat - pz / 110540.0, -85.0, 85.0)
-	await terrain.build(_on_build_progress)
+	var _t_b := Time.get_ticks_msec()
+	if _stream_on:
+		print("[启动] 旧整块地形网格跳过（--stream=1）")
+	else:
+		await terrain.build(_on_build_progress)
+	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
 	_boot_text("正在布置植被……")
 	_boot_set(0.9)
 	await get_tree().process_frame
-	await terrain._build_vegetation(_on_build_progress)
+	var _t_v := Time.get_ticks_msec()
+	if _stream_on:
+		print("[启动] 植被跳过（--stream=1，瓦片植被留阶段 2）")
+	else:
+		await terrain._build_vegetation(_on_build_progress)
+	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
 	# 世界坐标整体平移：其它实体要跟玩家一起挪，否则会悬在半空/埋进地下
 	var rsp := _spawn_position()
 	player.global_position = Vector3(rsp.x, rsp.y, rsp.z)
