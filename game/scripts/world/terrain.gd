@@ -337,6 +337,9 @@ func build(progress: Callable = Callable(), q_ratio: float = Q) -> void:
 
 	_mesh = MeshInstance3D.new()
 	_mesh.mesh = mesh
+	# 调试：--dbgnoland 隐藏地形网格，单看水面（判断断口是水面还是地形遮挡）
+	if OS.get_cmdline_user_args().has("--dbgnoland"):
+		_mesh.visible = false
 	add_child(_mesh)
 
 	# 水面（海 / 河 / 湖）：和地形同一批顶点算出来的，中心一换就跟着重建
@@ -579,7 +582,9 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			widths.append(RiverSurface.shore_half(pa.x, pa.y))
 		else:
 			var last: Array = stations[stations.size() - 1]
-			if (last[0] as Vector2).distance_to(pa_w) < 60.0:
+			# 同一条河的相邻段可能相隔几百米（链边界），阈值放到 1.5 km：
+			# 这样整条河只生成一张网格，而不是被切成很多条
+			if (last[0] as Vector2).distance_to(pa_w) < 1500.0:
 				pass
 			else:
 				riv += _emit_river_strip(stations, widths, acc)
