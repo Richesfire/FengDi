@@ -4186,16 +4186,15 @@ func _setup_world() -> void:
 	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
 	_star_dome = MeshInstance3D.new()
 	var dome := SphereMesh.new()
-	# 深度测试已关：穹顶先画（render_priority 最低），地形后画就盖住星
-	# 半径只需包住相机，不再承担「不被地形穿透」的职责
-	dome.radius = 2000.0
-	dome.height = 4000.0
+	# 半径 = far*0.95：地形铺到 90 km，必须落在球内才有正确遮挡（见跟随相机那段）
+	dome.radius = 95000.0
+	dome.height = 190000.0
 	dome.radial_segments = 32
 	dome.rings = 16
 	_star_dome.mesh = dome
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/star_sky.gdshader")
-	sm.render_priority = -128      # 最低：最先画，地形随后覆盖
+	sm.render_priority = -128      # 最先画（深度测试已恢复，遮挡交给深度缓冲）
 	_star_mat = sm
 	_star_dome.material_override = sm
 	_star_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -4589,6 +4588,11 @@ func _process(delta: float) -> void:
 	if _star_dome != null and player != null and player.get("camera_3d") != null:
 		var cam3: Camera3D = player.get("camera_3d")
 		_star_dome.global_position = cam3.global_position
+		var want_r: float = cam3.far * 0.95
+		var gm: SphereMesh = _star_dome.mesh as SphereMesh
+		if gm != null and absf(gm.radius - want_r) > 1.0:
+			gm.radius = want_r
+			gm.height = want_r * 2.0
 	_update_city_hint()
 	if _bb_d != null:
 		_bb_d.poll()
