@@ -505,22 +505,30 @@ func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
 			var ny: float = tx / tl * hw
 			var pxl := Vector3(px + nx, lv, py + ny)
 			var pxr := Vector3(px - nx, lv, py - ny)
+			var pxc := Vector3(px, lv, py)
 			verts.append(pxl)
+			verts.append(pxc)
 			verts.append(pxr)
-			var dep: float = clampf(hw * 2.0 / 70.0, 0.0, 5.0) / 5.0
-			cols.append(Color(dep, 0, 0, 1))
-			cols.append(Color(dep, 0, 0, 1))
-			var row: int = base + (verts.size() - 1 - base) - 1   # 左顶点序号
+			var w01: float = clampf(hw * 2.0 / 1000.0, 0.0, 1.0)
+			cols.append(Color(w01, 0.0, 0, 1))
+			cols.append(Color(w01, 1.0, 0, 1))
+			cols.append(Color(w01, 0.0, 0, 1))
+			var row: int = verts.size() - 3      # 本排左顶点序号（每排 3 个：左/中/右）
 			if first_row < 0:
 				first_row = row
 			if prev_row >= 0:
-				# 两个三角形，逆时针朝上
-				idxs.append(prev_row)
-				idxs.append(prev_row + 1)
-				idxs.append(row)
-				idxs.append(prev_row + 1)
-				idxs.append(row + 1)
-				idxs.append(row)
+				# 两个四边形（左半 + 右半），各两个三角形
+				for q in 2:
+					var a0: int = prev_row + q
+					var a1: int = prev_row + q + 1
+					var b0: int = row + q
+					var b1: int = row + q + 1
+					idxs.append(a0)
+					idxs.append(a1)
+					idxs.append(b0)
+					idxs.append(a1)
+					idxs.append(b1)
+					idxs.append(b0)
 			prev_row = row
 	var tri := idxs.size() / 3
 	acc[0] = verts

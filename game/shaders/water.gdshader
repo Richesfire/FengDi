@@ -1,7 +1,6 @@
 shader_type spatial;
-render_mode blend_mix, cull_back, depth_draw_opaque, specular_schlick_ggx;
-// cull_back：只画正面。以前是 cull_disabled，站在河床（水面之下）能看到水面背面 ——
-// 一大片斜着插到天上的水板，那是"从水下看水面"的产物，不是地形问题。
+render_mode blend_mix, cull_disabled, depth_draw_never, specular_schlick_ggx;
+// cull_disabled：双面。水下抬头能看到水面（背面走偏暗青灰），水上看到正面。
 
 // 3D 水面：海面/河/湖共用。几何是平的（y 由 GDScript 给），只做法线扰动，
 // 避免在 180 km 的平面上做顶点位移（细分不够会穿帮，也没有必要）。
@@ -13,11 +12,15 @@ uniform float wave_speed = 0.35;
 uniform float wave_strength = 0.30;
 
 varying vec3 wpos;
-varying float vdepth;   // 0=岸边浅水 1=河心深水
+varying float vdepth;   // 0=岸边浅水 1=河心深水（旧字段，保留兼容）
+varying float vdepth_cross;   // 1=河心 0=岸边
+varying float wpos_width;     // 该点河宽（米）
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vdepth = COLOR.r;
+	wpos_width = COLOR.r * 1000.0;    // GDScript 里存 width/1000
+	vdepth_cross = COLOR.g;
+	vdepth = COLOR.g;
 }
 
 float wave_h(vec2 p, float t) {
@@ -37,10 +40,21 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	// 浅水偏青绿、深水偏蓝：vdepth 来自几何（离岸距离换算的水深）
-	vec3 col = mix(shallow_color, deep_color, clamp(vdepth, 0.0, 1.0));
+	// 水深由河宽决定（米）：depth = clamp(0.27 * 宽^0.55, 0.8, 25)
+	// 竖向剖面：水线 COLOR.g = 1（河心）→ 0（岸边）；河心 ×1.3、岸边 ×0.5
+	float width_m = max(wpos_width, 1.0);
+	float depth_m = clamp(0.27 * pow(width_m, 0.55), 0.8, 25.0);
+	float cross = clamp(vdepth_cross, 0.0, 1.0);
+	depth_m *= mix(0.5, 1.3, cross);
+	float dn = clamp(depth_m / 25.0, 0.0, 1.0);
+	vec3 col = mix(shallow_color, deep_color, dn);
 	col = mix(col, sky_color, fres * 0.42);
+	// 背面（水下看）偏暗青灰
+	if (!FRONT_FACING) {
+		col = mix(col * 0.55, vec3(0.16, 0.24, 0.24), 0.45);
+	}
 	ALBEDO = col;
+	ALPHA = mix(0.30, 0.72, dn);
 	ROUGHNESS = 0.22;
 	SPECULAR = 0.32;
 	METALLIC = 0.0;

@@ -89,6 +89,7 @@ var _sky_mat: ProceduralSkyMaterial = null
 var _star_dome: MeshInstance3D = null
 var _star_mat: ShaderMaterial = null
 var _env: Environment = null
+var _was_underwater := false
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
@@ -4585,6 +4586,23 @@ func _process(delta: float) -> void:
 	if state == St.MENU and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# 星空/月亮穹顶跟着相机，保证永远在"天上"
+	# —— 水下视角：镜头低于最近水面 → 蓝色雾 + 压暗（不做游泳）——
+	if _env != null and _cam != null and terrain != null:
+		var RS2 = load("res://scripts/world/river_surface.gd")
+		var llx: Vector2 = terrain.lonlat_of(_cam.global_position.x, _cam.global_position.z)
+		var lvl2: float = RS2.level(llx.x, llx.y)
+		var uw: bool = lvl2 > -900.0 and _cam.global_position.y < lvl2
+		if uw != _was_underwater:
+			_was_underwater = uw
+			if uw:
+				_env.fog_density = 0.012
+				_env.fog_light_color = Color(0.05, 0.16, 0.24)
+				_env.tonemap_exposure = 0.40
+			else:
+				_env.fog_density = 0.000012
+				_env.fog_light_color = Color(0.76, 0.80, 0.86)
+				_env.tonemap_exposure = 0.46
+
 	if _star_dome != null and player != null and player.get("camera_3d") != null:
 		var cam3: Camera3D = player.get("camera_3d")
 		_star_dome.global_position = cam3.global_position
@@ -4904,7 +4922,7 @@ func _show_boot(text: String) -> void:
 
 	# 标题
 	var ttl := Label.new()
-	ttl.text = "秦末乱世"
+	ttl.text = "锋 镝"
 	ttl.add_theme_font_size_override("font_size", 40)
 	ttl.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
 	ttl.set_anchors_preset(Control.PRESET_CENTER)
