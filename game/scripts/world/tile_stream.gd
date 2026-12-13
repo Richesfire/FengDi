@@ -1,40 +1,48 @@
 extends Node3D
+## 流式地形·阶段 1 第 2 笔（两级）：64 m 粗网格先上屏 → 后台细化到 32 m
+##
+## 粗：31×31（961 点）；细：63×63（3,969 点）。
+## 高度一律由世界经纬度采样（去 LOD 化），相邻瓦片共享边天然一致。
 
 const TG := preload("res://scripts/world/terrain_gen.gd")
-## 流式地形·阶段 1 第 2 笔（第一步）：线程池 + 瓦片高度网格（灰度，无光照）
-##
-## 32 m 间距、63×63 顶点/块；后台线程只算 height_ll_base 数组；
-## 主线程提交 ArrayMesh（纯灰材质，先不带法线）。
-## 顶点高度一律由世界经纬度采样 → 相邻瓦片共享边的顶点高度完全相同，天然无裂缝。
 
 const TILE_M := 2000.0
-const GRID := 63
+const GRID_C := 31
+const GRID_F := 63
 const LOAD_R := 8000.0
 const UNLOAD_R := 12000.0
 const LON0 := 108.71
 const LAT0 := 34.33
-const EST_BYTES_PER_TILE := 63 * 63 * 16
 
 var terrain: Node3D = null
 var player: Node3D = null
 
 var _tiles := {}        # Vector2i -> MeshInstance3D
-var _pending := {}      # Vector2i -> task_id
-var _results := {}      # Vector2i -> PackedFloat32Array
+var _level := {}        # Vector2i -> 当前网格级别（0 粗 / 1 细）
+var _pending := {}      # Vector2i -> 已派的任务级数
+var _results := {}      # "ix,iz,lv" -> PackedFloat32Array
 var _mutex := Mutex.new()
 var _gen_ms := 0.0
 var _gen_count := 0
+var _threads := 0
 var _stat_t := 0.0
 var _loading_t0 := 0
-var _loading_done := -1
+var _first_screen := -1
+var _all_fine := -1
 
 
 func setup(p_terrain: Node3D, p_player: Node3D) -> void:
 	terrain = p_terrain
 	player = p_player
 	_loading_t0 = Time.get_ticks_msec()
-	print("[瓦片] 第2笔：%d×%d 顶点/块，间距 %.1f m｜加载 %.0f / 卸载 %.0f m"
-			% [GRID, GRID, TILE_M / float(GRID - 1), LOAD_R, UNLOAD_R])
+	_threads = OS.get_processor_count()
+	# 主线程先完成所有惰性初始化（DEM / 山体 / 置换贴图 / 编号图），
+	# 否则每个工作线程都会各自触发一次 ensure_loaded → 并发建表（日志刷屏且极慢）
+	TG.ensure_loaded()
+	TG.height_ll_base(LON0, LAT0, 0.0)
+	print("[瓦片] 两级：粗 %d×%d（%.0f m）→ 细 %d×%d（%.1f m）｜线程 %d｜加载 %.0f / 卸载 %.0f m"
+			% [GRID_C, GRID_C, TILE_M / float(GRID_C - 1),
+			GRID_F, GRID_F, TILE_M / float(GRID_F - 1), _threads, LOAD_R, UNLOAD_R])
 
 
 func _process(_delta: float) -> void:
@@ -61,90 +69,105 @@ func _process(_delta: float) -> void:
 			var node: MeshInstance3D = _tiles[key]
 			node.queue_free()
 			_tiles.erase(key)
-	# 提交就绪的瓦片
+			_level.erase(key)
+	# 提交就绪结果
 	_mutex.lock()
-	var ready_keys := _results.keys()
-	var snap := {}
-	for k in ready_keys:
-		snap[k] = _results[k]
-		_results.erase(k)
+	var ready := _results.duplicate()
+	_results.clear()
 	_mutex.unlock()
-	for k in snap.keys():
-		if _tiles.has(k):
+	for k in ready.keys():
+		var parts: PackedStringArray = String(k).split(",")
+		var key := Vector2i(int(parts[0]), int(parts[1]))
+		var lv := int(parts[2])
+		if not want.has(key):
 			continue
-		if not want.has(k):
+		if _level.get(key, -1) >= lv:
 			continue
-		_tiles[k] = _build_tile(k, snap[k])
-	# 排新任务
+		if _tiles.has(key):
+			var old: MeshInstance3D = _tiles[key]
+			old.queue_free()
+		_tiles[key] = _build_tile(key, ready[k], lv)
+		_level[key] = lv
+	# 派活：没粗的先派粗，粗好了派细
 	for key in want.keys():
-		if _tiles.has(key) or _pending.has(key):
-			continue
-		_pending[key] = WorkerThreadPool.add_task(
-				Callable(self, "_job").bind(key), false, "tile")
-	# 位置跟随（地形 recenter 时瓦片跟着走）
+		var cur: int = int(_level.get(key, -1))
+		if cur < 0:
+			_schedule(key, 0)
+		elif cur == 0 and not _pending.has(key):
+			_schedule(key, 1)
+	# 位置跟随
 	for key in _tiles.keys():
-		var node: MeshInstance3D = _tiles[key]
-		node.position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
-	if _loading_done < 0 and _tiles.size() >= 50 and _pending.is_empty():
-		_loading_done = Time.get_ticks_msec() - _loading_t0
-		print("[瓦片] 首屏 52 块就绪：%d ms（%d 块）" % [_loading_done, _tiles.size()])
+		(_tiles[key] as MeshInstance3D).position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
+	if _first_screen < 0 and _tiles.size() >= 50:
+		_first_screen = Time.get_ticks_msec() - _loading_t0
+		print("[瓦片] 首屏（粗）52 块：%d ms" % _first_screen)
+	var fine_n := 0
+	for k2 in _level.keys():
+		if int(_level[k2]) == 1:
+			fine_n += 1
+	if _all_fine < 0 and fine_n >= 50:
+		_all_fine = Time.get_ticks_msec() - _loading_t0
+		print("[瓦片] 全部细化到 32 m：%d ms" % _all_fine)
 	# 日志
 	_stat_t += _delta
 	if _stat_t >= 3.0:
 		_stat_t = 0.0
-		print("[瓦片] 数 %d｜待算 %d｜顶点 %d｜mesh 内存 %.1f MB｜平均线程 %.1f ms（%d 块）"
-				% [_tiles.size(), _pending.size(), _tiles.size() * GRID * GRID,
-				float(_tiles.size() * EST_BYTES_PER_TILE) / 1048576.0,
+		print("[瓦片] 数 %d（细 %d）｜线程 %d｜顶点 %d｜mesh %.1f MB｜平均线程 %.1f ms（%d 块）"
+				% [_tiles.size(), fine_n, _threads, _tiles.size() * GRID_F * GRID_F,
+				float(_tiles.size() * GRID_F * GRID_F * 16) / 1048576.0,
 				_gen_ms / maxf(float(_gen_count), 1.0), _gen_count])
 
 
-func _job(key: Vector2i) -> void:
+func _schedule(key: Vector2i, lv: int) -> void:
+	_pending[key] = lv
+	WorkerThreadPool.add_task(Callable(self, "_job").bind(key, lv), false, "tile")
+
+
+func _job(key: Vector2i, lv: int) -> void:
 	var t0 := Time.get_ticks_msec()
-	var hs := _compute(key)
+	var g: int = GRID_C if lv == 0 else GRID_F
+	var hs := _compute(key, g)
 	_mutex.lock()
-	_results[key] = hs
-	_mutex.unlock()
-	_mutex.lock()
+	_results["%d,%d,%d" % [key.x, key.y, lv]] = hs
 	_pending.erase(key)
 	_gen_ms += float(Time.get_ticks_msec() - t0)
 	_gen_count += 1
 	_mutex.unlock()
 
 
-func _compute(key: Vector2i) -> PackedFloat32Array:
+func _compute(key: Vector2i, g: int) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
-	out.resize(GRID * GRID)
-	var step := TILE_M / float(GRID - 1)
+	out.resize(g * g)
+	var step := TILE_M / float(g - 1)
 	var x0 := key.x * TILE_M
 	var z0 := key.y * TILE_M
-	# 预取：高度只由世界经纬度决定（去 LOD 化后与网格密度无关）
 	var coslat := cos(deg_to_rad(LAT0))
-	for j in GRID:
-		var wz := z0 + float(j) * step
-		var lat: float = LAT0 - wz / 110540.0
-		for i in GRID:
-			var wx := x0 + float(i) * step
-			var lon: float = LON0 + wx / (111320.0 * coslat)
-			out[j * GRID + i] = TG.height_ll_base(lon, lat, 0.0)
+	for j in g:
+		var lat: float = LAT0 - (z0 + float(j) * step) / 110540.0
+		var row := j * g
+		for i in g:
+			var lon: float = LON0 + (x0 + float(i) * step) / (111320.0 * coslat)
+			out[row + i] = TG.height_ll_base(lon, lat, 0.0)
 	return out
 
 
-func _build_tile(key: Vector2i, hs: PackedFloat32Array) -> MeshInstance3D:
-	var step := TILE_M / float(GRID - 1)
+func _build_tile(key: Vector2i, hs: PackedFloat32Array, lv: int) -> MeshInstance3D:
+	var g: int = GRID_C if lv == 0 else GRID_F
+	var step := TILE_M / float(g - 1)
 	var verts := PackedVector3Array()
-	verts.resize(GRID * GRID)
-	for j in GRID:
-		for i in GRID:
-			var idx := j * GRID + i
+	verts.resize(g * g)
+	for j in g:
+		for i in g:
+			var idx := j * g + i
 			verts[idx] = Vector3(float(i) * step, hs[idx], float(j) * step)
 	var idxs := PackedInt32Array()
-	idxs.resize((GRID - 1) * (GRID - 1) * 6)
+	idxs.resize((g - 1) * (g - 1) * 6)
 	var w := 0
-	for j in range(GRID - 1):
-		for i in range(GRID - 1):
-			var a := j * GRID + i
+	for j in range(g - 1):
+		for i in range(g - 1):
+			var a := j * g + i
 			var b := a + 1
-			var c := a + GRID
+			var c := a + g
 			var d := c + 1
 			idxs[w] = a; idxs[w + 1] = c; idxs[w + 2] = b
 			idxs[w + 3] = b; idxs[w + 4] = c; idxs[w + 5] = d
@@ -160,7 +183,6 @@ func _build_tile(key: Vector2i, hs: PackedFloat32Array) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.55, 0.55, 0.55)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = false
 	mi.material_override = mat
 	mi.position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
 	add_child(mi)

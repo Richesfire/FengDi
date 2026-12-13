@@ -999,11 +999,15 @@ static func detail_fine(lon: float, lat: float, h: float) -> float:
 	var d := (dv - 0.5) * 2.0 * DISP_AMP
 
 	# 坡度越大越“崎岖”：用底图梯度估个坡，陡坡加脊状起伏、平地保持平缓
-	var dd := 0.0018
-	var h_e := dem_at(lon + dd, lat)
-	var h_n := dem_at(lon, lat + dd)
-	var kmk := dd * 111.0
-	var slope := sqrt(pow((h_e - h) / kmk, 2.0) + pow((h_n - h) / kmk, 2.0))
+	# 坡度复用 landform_kind 已算过的 4 邻域（省 2 次 dem_at）
+	var lfk := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
+	var slope: float = float(_lf_slope.get(lfk, 0.0))
+	if slope <= 0.0001:
+		var dd := 0.0018
+		var h_e := dem_at(lon + dd, lat)
+		var h_n := dem_at(lon, lat + dd)
+		var kmk := dd * 111.0
+		slope = sqrt(pow((h_e - h) / kmk, 2.0) + pow((h_n - h) / kmk, 2.0))
 	var sk := clampf(slope / 260.0, 0.0, 1.0)
 	var x := lon * 111.32 * cos(deg_to_rad(lat)) * 0.001
 	var y := lat * 110.54 * 0.001
@@ -1262,6 +1266,8 @@ static func landform_kind(lon: float, lat: float, h: float) -> int:
 	return k
 
 
+static var _lf_slope := {}
+
 static func _landform_kind_raw(lon: float, lat: float, h: float) -> int:
 	# 极端纬度：等距圆柱投影在这里把整行拉成一条线，统一按冰盖处理，避免出现拉伸色块
 	if lat > 84.0 or lat < -84.0:
@@ -1297,6 +1303,7 @@ static func _landform_kind_raw(lon: float, lat: float, h: float) -> int:
 	var h_s := dem_at(lon, lat - dd)
 	var km := dd * 111.0
 	var slope := sqrt(pow((h_e - h_w) / (2.0 * km), 2.0) + pow((h_n - h_s) / (2.0 * km), 2.0))
+	_lf_slope[int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))] = slope
 	var hi := maxf(maxf(h_e, h_w), maxf(h_n, h_s))
 	var lo := minf(minf(h_e, h_w), minf(h_n, h_s))
 	var relief := hi - lo
@@ -1480,10 +1487,20 @@ static func landform(lon: float, lat: float, h: float) -> float:
 	return (shape - 0.48) * 2.0 * amp_m
 
 
+static var _dc_cache := {}
+
 static func detail_coarse(lon: float, lat: float, h: float) -> float:
 	if h < -2.0:
 		return 0.0
-	return landform(lon, lat, h)
+	# 世界对齐的 0.001°（约 100 m）整数格缓存：相邻瓦片落在同一格，取值一致
+	var key := int(round(lon * 1000.0)) * 1000003 + int(round(lat * 1000.0))
+	if _dc_cache.has(key):
+		return float(_dc_cache[key])
+	if _dc_cache.size() > 400000:
+		_dc_cache.clear()
+	var v := landform(lon, lat, h)
+	_dc_cache[key] = v
+	return v
 
 
 # =====================================================================
