@@ -501,6 +501,18 @@ func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
 				continue
 			var hw: float = lerpf(w1, w2, u)
 			var lv: float = lerpf(l1, l2, u)
+			# —— 按相机距离两档：2.5 km 内真实水位；外贴地 +0.5 m；2.0–2.5 km 线性混合 ——
+			var xzr: Vector2 = Vector2(px, py)
+			var camd: float = xzr.length()
+			var tf: float = clampf((camd - 2000.0) / 500.0, 0.0, 1.0)
+			if tf > 0.0:
+				var llp: Vector2 = lonlat_of(px, py)
+				var hb2: float = TG.height_ll_base(llp.x, llp.y, 6.0)
+				var yfar: float = maxf(lv, hb2 + 0.5)
+				lv = lerpf(lv, yfar, tf)
+				var sp2: float = spacing_at(maxf(camd, 1.0))
+				var wfar: float = maxf(hw, sp2)          # 远处至少 1 倍网格间距（半宽）
+				hw = lerpf(hw, wfar, tf)
 			var nx: float = -ty / tl * hw
 			var ny: float = tx / tl * hw
 			var pxl := Vector3(px + nx, lv, py + ny)
@@ -510,9 +522,10 @@ func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
 			verts.append(pxc)
 			verts.append(pxr)
 			var w01: float = clampf(hw * 2.0 / 1000.0, 0.0, 1.0)
-			cols.append(Color(w01, 0.0, 0, 1))
-			cols.append(Color(w01, 1.0, 0, 1))
-			cols.append(Color(w01, 0.0, 0, 1))
+			var av: float = clampf((15000.0 - camd) / 200.0, 0.0, 1.0)   # 边缘 200 m 渐隐
+			cols.append(Color(w01, 0.0, 0, av))
+			cols.append(Color(w01, 1.0, 0, av))
+			cols.append(Color(w01, 0.0, 0, av))
 			var row: int = verts.size() - 3      # 本排左顶点序号（每排 3 个：左/中/右）
 			if first_row < 0:
 				first_row = row

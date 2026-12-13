@@ -15,11 +15,13 @@ varying vec3 wpos;
 varying float vdepth;   // 0=岸边浅水 1=河心深水（旧字段，保留兼容）
 varying float vdepth_cross;   // 1=河心 0=岸边
 varying float wpos_width;     // 该点河宽（米）
+varying float valpha;         // 边缘渐隐（远场）
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wpos_width = COLOR.r * 1000.0;    // GDScript 里存 width/1000
 	vdepth_cross = COLOR.g;
+	valpha = COLOR.a;
 	vdepth = COLOR.g;
 }
 
@@ -54,7 +56,7 @@ void fragment() {
 		col = mix(col * 0.55, vec3(0.16, 0.24, 0.24), 0.45);
 	}
 	ALBEDO = col;
-	ALPHA = mix(0.30, 0.72, dn);
+	ALPHA = mix(0.30, 0.72, dn) * clamp(valpha, 0.0, 1.0);
 	ROUGHNESS = 0.22;
 	SPECULAR = 0.32;
 	METALLIC = 0.0;
