@@ -26,9 +26,11 @@ var _gen_ms := 0.0
 var _gen_count := 0
 var _threads := 0
 var _stat_t := 0.0
+var _refine_t := 0.0
 var _loading_t0 := 0
 var _first_screen := -1
 var _all_fine := -1
+var _near_done := -1
 
 
 func setup(p_terrain: Node3D, p_player: Node3D) -> void:
@@ -88,19 +90,38 @@ func _process(_delta: float) -> void:
 			old.queue_free()
 		_tiles[key] = _build_tile(key, ready[k], lv)
 		_level[key] = lv
-	# 派活：没粗的先派粗，粗好了派细
+	# 派活：没粗的先派粗；细网格按到玩家距离排序，每 0.5 s 最多派 4 块
 	for key in want.keys():
-		var cur: int = int(_level.get(key, -1))
-		if cur < 0:
+		if int(_level.get(key, -1)) < 0 and not _pending.has(key):
 			_schedule(key, 0)
-		elif cur == 0 and not _pending.has(key):
-			_schedule(key, 1)
+	_refine_t += _delta
+	if _refine_t >= 0.5:
+		_refine_t = 0.0
+		var cand: Array = []
+		for key2 in want.keys():
+			if int(_level.get(key2, -1)) == 0 and not _pending.has(key2):
+				var ddx := float(key2.x * TILE_M + TILE_M * 0.5) - wx
+				var ddz := float(key2.y * TILE_M + TILE_M * 0.5) - wz
+				cand.append([sqrt(ddx * ddx + ddz * ddz), key2])
+		cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		for i in mini(4, cand.size()):
+			_schedule(cand[i][1], 1)
 	# 位置跟随
 	for key in _tiles.keys():
 		(_tiles[key] as MeshInstance3D).position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
 	if _first_screen < 0 and _tiles.size() >= 50:
 		_first_screen = Time.get_ticks_msec() - _loading_t0
 		print("[瓦片] 首屏（粗）52 块：%d ms" % _first_screen)
+	# 2 km 内是否已全部细化
+	var near_all := true
+	for key3 in want.keys():
+		var d3 := Vector2((key3.x * TILE_M + TILE_M * 0.5) - wx, (key3.y * TILE_M + TILE_M * 0.5) - wz).length()
+		if d3 <= 2000.0 and int(_level.get(key3, -1)) < 1:
+			near_all = false
+			break
+	if near_all and _near_done < 0 and _first_screen >= 0:
+		_near_done = Time.get_ticks_msec() - _loading_t0
+		print("[瓦片] 玩家 2 km 内全部细化：%d ms" % _near_done)
 	var fine_n := 0
 	for k2 in _level.keys():
 		if int(_level[k2]) == 1:

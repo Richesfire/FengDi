@@ -570,12 +570,13 @@ static var _sb_cache := {}
 
 static func settlement_blend(lon: float, lat: float) -> Vector2:
 	var key := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
-	if _sb_cache.has(key):
-		return _sb_cache[key]
-	if _sb_cache.size() > 200000:
-		_sb_cache.clear()
+	var c4 := _tl("sb")
+	if c4.has(key):
+		return c4[key]
+	if c4.size() > 200000:
+		c4.clear()
 	var v := _settlement_blend_raw(lon, lat)
-	_sb_cache[key] = v
+	c4[key] = v
 	return v
 
 
@@ -670,12 +671,13 @@ static var _cb_cache := {}
 
 static func city_blend(lon: float, lat: float) -> Vector2:
 	var key := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
-	if _cb_cache.has(key):
-		return _cb_cache[key]
-	if _cb_cache.size() > 200000:
-		_cb_cache.clear()
+	var c3 := _tl("cb")
+	if c3.has(key):
+		return c3[key]
+	if c3.size() > 200000:
+		c3.clear()
 	var v := _city_blend_raw(lon, lat)
-	_cb_cache[key] = v
+	c3[key] = v
 	return v
 
 
@@ -1251,18 +1253,33 @@ const LF_NAMES := LandformDb.NAMES
 const LF_SLOPE_DD := 0.0135
 
 
+## 线程本地缓存：工作线程各算各的，不共享、不加锁（GDScript 容器非线程安全）
+static var _tl_caches := {}
+static var _tl_mutex := Mutex.new()
+
+static func _tl(name: String) -> Dictionary:
+	_tl_mutex.lock()
+	var tid := OS.get_thread_caller_id()
+	var key := "%s@%d" % [name, tid]
+	if not _tl_caches.has(key):
+		_tl_caches[key] = {}
+	var d: Dictionary = _tl_caches[key]
+	_tl_mutex.unlock()
+	return d
+
 static var _lf_cache := {}
 
 static func landform_kind(lon: float, lat: float, h: float) -> int:
 	# 按 0.005°（约 500 m）格子缓存：地貌类型在公里尺度上才变，
 	# 逐点重算 4 次 dem_at + 2 次 vnoise + moist_at 是最大的热点（实测 40.7 µs）
 	var key := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
-	if _lf_cache.has(key):
-		return int(_lf_cache[key])
-	if _lf_cache.size() > 200000:
-		_lf_cache.clear()
+	var c := _tl("lf")
+	if c.has(key):
+		return int(c[key])
+	if c.size() > 200000:
+		c.clear()
 	var k := _landform_kind_raw(lon, lat, h)
-	_lf_cache[key] = k
+	c[key] = k
 	return k
 
 
@@ -1494,12 +1511,13 @@ static func detail_coarse(lon: float, lat: float, h: float) -> float:
 		return 0.0
 	# 世界对齐的 0.001°（约 100 m）整数格缓存：相邻瓦片落在同一格，取值一致
 	var key := int(round(lon * 1000.0)) * 1000003 + int(round(lat * 1000.0))
-	if _dc_cache.has(key):
-		return float(_dc_cache[key])
-	if _dc_cache.size() > 400000:
-		_dc_cache.clear()
+	var c2 := _tl("dc")
+	if c2.has(key):
+		return float(c2[key])
+	if c2.size() > 400000:
+		c2.clear()
 	var v := landform(lon, lat, h)
-	_dc_cache[key] = v
+	c2[key] = v
 	return v
 
 
