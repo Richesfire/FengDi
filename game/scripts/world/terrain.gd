@@ -442,6 +442,22 @@ func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
 	var n := stations.size()
 	if n < 2:
 		return 0
+	# 链两端各沿末端切线延长 150 m（宽度/水位取端点值），与相邻链重叠、盖住汇流缺口
+	var ext := func(a: Array, b: Array) -> Array:
+		var pa: Vector2 = a[0]
+		var pb: Vector2 = b[0]
+		var d := (pa - pb)
+		if d.length() < 0.01:
+			return [pa, a[1]]
+		return [pa + d.normalized() * 150.0, a[1]]
+	var st2: Array = [stations[0]]
+	st2.append(ext.call(stations[0], stations[1]))
+	for s_ in stations:
+		st2.append(s_)
+	st2.append(ext.call(stations[n - 1], stations[n - 2]))
+	stations = st2
+	widths = [widths[0], widths[0]] + widths + [widths[widths.size() - 1]]
+	n = stations.size()
 	var verts: PackedVector3Array = acc[0]
 	var cols: PackedColorArray = acc[1]
 	var idxs: PackedInt32Array = acc[2]

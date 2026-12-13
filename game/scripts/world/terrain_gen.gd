@@ -1872,13 +1872,15 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		return h
 	var depth: float = clampf(wfull / 70.0, 2.0, 8.0)
 	var bed: float = rp.z - depth
-	var rim: float = rp.z + 2.0          # 岸顶：水面以上 2 m，水面边缘一定埋在岸下
-	var water_r: float = rp.y * 0.9      # 与 water_half 的上限一致
+	var water_r: float = rp.y * 0.9      # 与 water_half/shore_half 的上限一致
+	# 河道内（|d| <= water_r）：强制切到 level−depth；原地形更低就保留（不填高）
 	if rp.x <= water_r:
-		var k: float = clampf(rp.x / water_r, 0.0, 1.0)
-		return lerpf(bed, rim, k * k * (3.0 - 2.0 * k))
+		return minf(h, bed)
+	# 岸坡：从 level+2 平滑升回原地形；只切不填（原地形低于 level+2 时保持原样）
+	var rim: float = rp.z + 2.0
 	var k2: float = clampf((rp.x - water_r) / maxf(W - water_r, 1.0), 0.0, 1.0)
-	return lerpf(rim, h, k2 * k2 * (3.0 - 2.0 * k2))
+	var bank: float = lerpf(rim, h, k2 * k2 * (3.0 - 2.0 * k2))
+	return minf(h, bank)
 
 
 # =====================================================================

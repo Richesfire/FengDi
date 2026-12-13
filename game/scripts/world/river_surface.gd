@@ -352,9 +352,8 @@ static func shore_half(lon: float, lat: float) -> float:
 		return 0.0
 	var half: float = rp.y
 	var depth: float = clampf(half * 2.0 / 70.0, 2.0, 8.0)
-	var y: float = clampf(depth / (depth + 2.0), 0.0, 0.999)
-	var s: float = 0.5 - sin(asin(1.0 - 2.0 * y) / 3.0)
-	var d: float = s * half * 0.9
+	# 河床是平底（走廊内强制 level−depth），水面直接铺到 water_r = 0.9×half
+	var d: float = half * 0.9
 	# 岸线加低频扰动（±10%，波长约 300 m），否则宽度沿程不变、边是一条直线
 	if _shore_noise == null:
 		_shore_noise = FastNoiseLite.new()

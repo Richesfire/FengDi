@@ -100,12 +100,12 @@ func _init() -> void:
 		quit(1)
 		return
 	g.store_buffer("WRN1".to_ascii_buffer())
-	g.store_32(14)         # 版本 14：平滑 + overrides（改道/补连接）后重烘
+	g.store_32(17)         # 版本 17：去掉 junction 合并后重烘
 	g.store_32(nseg)
 	g.store_32(npts)
 	g.store_32(nriv)
 	g.store_buffer(out.to_byte_array())
 	g.close()
-	print("[烘水位] 已写回 ver=14，%d 段；夹紧 %d 段；总用时 %d s"
+	print("[烘水位] 已写回 ver=17，%d 段；夹紧 %d 段；总用时 %d s"
 			% [nseg, clamped, (Time.get_ticks_msec() - t0) / 1000])
 	quit()

@@ -304,7 +304,7 @@ def main():
           % (len(segs), n_pts, time.time() - t2))
 
     # —— overrides：写 bin 之前应用 ——
-    segs = apply_overrides(segs)
+    segs = apply_overrides(segs, dem)
     print('[P0] overrides 后：%d 段' % len(segs))
 
     # —— 写 bin ——
@@ -328,7 +328,28 @@ def _smoothstep(t):
     return t * t * (3.0 - 2.0 * t)
 
 
-def apply_overrides(segs):
+def apply_junctions(segs):
+    """汇流/相接：端点相距 <150 m 的段，水位统一为 min，避免水面高低错开的断口"""
+    from collections import defaultdict
+    cell = 0.0015          # ≈150 m
+    buckets = defaultdict(list)
+    for idx, s in enumerate(segs):
+        for end in (0, 2):
+            key = (round(s[end] / cell), round(s[end + 1] / cell))
+            buckets[key].append((idx, end))
+    merged = 0
+    for _key, lst in buckets.items():
+        if len(lst) < 2:
+            continue
+        lv = min(segs[i][5 + (1 if e == 2 else 0)] for i, e in lst)
+        for i, e in lst:
+            segs[i][5 + (1 if e == 2 else 0)] = lv
+        merged += 1
+    print('[junction] 端点合并 %d 处（水位取 min）' % merged)
+    return segs
+
+
+def apply_overrides(segs, dem):
     """读 water_overrides.json 并在写 bin 前应用（每次都从原始数据重建，不会二次平移）"""
     if not os.path.exists(OVERRIDES):
         return segs
@@ -394,6 +415,40 @@ def apply_overrides(segs):
                                  100.0, lvl + (wl - lvl) * t0, lvl + (wl - lvl) * t1])
                     added += 1
             print('[override] jing_join_wei：补 %d 段' % added)
+
+    # ---- replace：黄河西汉故道（删今道 + 加历史折线）----
+    rp = ov.get('huanghe_xihan')
+    if rp:
+        x0, x1, y0, y1 = rp['remove_bbox']
+        min_half = float(rp.get('min_half_m', 150))
+        keep2 = []
+        removed = 0
+        for seg in segs:
+            mx = (seg[0] + seg[2]) * 0.5
+            my = (seg[1] + seg[3]) * 0.5
+            if x0 <= mx <= x1 and y0 <= my <= y1 and seg[4] >= min_half:
+                removed += 1
+                continue
+            keep2.append(seg)
+        # 注意：上面条件写法避免误删 own 段；真正的删除只看 bbox + 半宽
+        segs = keep2
+        # 加历史折线：先 Chaikin 2 次再 1 km 重采样
+        line = [(float(p[0]), float(p[1])) for p in rp['line']]
+        sm = chaikin(line, 2)
+        rs = resample_chain(sm, STEP_KM)
+        w0 = float(rp.get('width_m', 400))
+        w1 = float(rp.get('width_end_m', w0))
+        drop = float(rp.get('level_drop_m', 3.0))
+        for k in range(len(rs) - 1):
+            a = rs[k]
+            b = rs[k + 1]
+            u = k / max(len(rs) - 2, 1)
+            w = (w0 + (w1 - w0) * u) * 0.5
+            la = dem.at(a[0], a[1]) - drop
+            lb = dem.at(b[0], b[1]) - drop
+            segs.append([a[0], a[1], b[0], b[1], w, la, lb])
+        print('[override] huanghe_xihan：删 %d 段今道，加 %d 段故道（宽 %.0f–%.0f m）'
+              % (removed, len(rs) - 1, w0, w1))
     return segs
 
 
