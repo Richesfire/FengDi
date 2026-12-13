@@ -4154,8 +4154,9 @@ func _setup_world() -> void:
 	psm.sky_curve = 0.12
 	psm.sun_angle_max = 12.0
 	psm.sun_curve = 0.08
-	psm.ground_bottom_color = Color(0.20, 0.19, 0.16)
-	psm.ground_horizon_color = Color(0.58, 0.56, 0.48)
+	# 天空的地面半球要和地平线雾色接近，否则地平线处会出现一道硬灰带
+	psm.ground_bottom_color = Color(0.52, 0.58, 0.62)
+	psm.ground_horizon_color = Color(0.72, 0.77, 0.84)
 	sky.sky_material = psm
 	_sky_mat = psm
 	_env = env
@@ -4582,7 +4583,14 @@ func _process(delta: float) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# 星空/月亮穹顶跟着相机，保证永远在"天上"
 	if _star_dome != null and player != null and player.get("camera_3d") != null:
-		_star_dome.global_position = player.get("camera_3d").global_position
+		var cam3: Camera3D = player.get("camera_3d")
+		_star_dome.global_position = cam3.global_position
+		# 穹顶半径必须跟相机的远裁剪联动：写死会小于 far，星星就落在远山上
+		var want_r: float = cam3.far * 0.95
+		var gm: SphereMesh = _star_dome.mesh as SphereMesh
+		if gm != null and absf(gm.radius - want_r) > 1.0:
+			gm.radius = want_r
+			gm.height = want_r * 2.0
 	_update_city_hint()
 	if _bb_d != null:
 		_bb_d.poll()
