@@ -4904,7 +4904,7 @@ func _show_boot(text: String) -> void:
 
 	# 标题
 	var ttl := Label.new()
-	ttl.text = "锋 镝"
+	ttl.text = "秦末乱世"
 	ttl.add_theme_font_size_override("font_size", 40)
 	ttl.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
 	ttl.set_anchors_preset(Control.PRESET_CENTER)
