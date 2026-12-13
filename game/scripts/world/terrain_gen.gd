@@ -1258,6 +1258,8 @@ static var _tl_caches := {}
 static var _tl_mutex := Mutex.new()
 
 static func _tl(name: String) -> Dictionary:
+	if _tl_mutex == null:
+		_tl_mutex = Mutex.new()
 	_tl_mutex.lock()
 	var tid := OS.get_thread_caller_id()
 	var key := "%s@%d" % [name, tid]

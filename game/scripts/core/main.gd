@@ -320,6 +320,12 @@ func _ready() -> void:
 		if _stream_tiles != null and terrain != null and player != null:
 			_stream_tiles.setup(terrain, player)
 		print("[启动] 世界就绪 %d ms" % Time.get_ticks_msec())
+		if _flags.has("--collprobe") or _argv.has("--collprobe"):
+			await get_tree().create_timer(6.0).timeout
+			if _stream_tiles != null:
+				_stream_tiles.probe_collision()
+			await get_tree().create_timer(0.5).timeout
+			get_tree().quit()
 		if uargs.has("--bugtest"):
 			_th()._bug_test()
 		elif _debug_shot != "":
@@ -4969,7 +4975,7 @@ func _show_boot(text: String) -> void:
 
 	# 标题
 	var ttl := Label.new()
-	ttl.text = "锋 镝"
+	ttl.text = "秦末乱世"
 	ttl.add_theme_font_size_override("font_size", 40)
 	ttl.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
 	ttl.set_anchors_preset(Control.PRESET_CENTER)

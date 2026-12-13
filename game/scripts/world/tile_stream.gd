@@ -242,7 +242,79 @@ func _build_tile(key: Vector2i, hs: PackedFloat32Array, lv: int) -> MeshInstance
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	cs.shape = hs3
+	# HeightMapShape3D 以原点为中心、跨度 (g-1) 单位 → 缩放+平移映射到 0..TILE_M
+	cs.scale = Vector3(TILE_M / float(g - 1), 1.0, TILE_M / float(g - 1))
+	cs.position = Vector3(TILE_M * 0.5, 0.0, TILE_M * 0.5)
 	body.add_child(cs)
 	body.position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
 	add_child(body)
 	return mi
+
+## 碰撞探针：随机 100 点（20 点在瓦片边界 5 m 内）从上往下打射线，
+## 与 height_ll_base 比。返回统计字典。
+func probe_collision() -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261213
+	var errs: Array = []
+	var edge_errs: Array = []
+	var over := 0
+	for i in 100:
+		var is_edge := i < 20
+		var wx: float
+		var wz: float
+		if is_edge:
+			# 取一条瓦片边界线附近 ±5 m
+			var bix := rng.randi_range(-4, 4)
+			var bz := rng.randi_range(-4, 4)
+			var along := rng.randf_range(0.0, TILE_M)
+			if rng.randf() < 0.5:
+				wx = float(bix * TILE_M) + rng.randf_range(-5.0, 5.0)
+				wz = float(bz * TILE_M) + along
+			else:
+				wx = float(bix * TILE_M) + along
+				wz = float(bz * TILE_M) + rng.randf_range(-5.0, 5.0)
+		else:
+			wx = rng.randf_range(-7000.0, 7000.0)
+			wz = rng.randf_range(-7000.0, 7000.0)
+		var from := Vector3(wx, 3000.0, wz)
+		var to := Vector3(wx, -500.0, wz)
+		var q := PhysicsRayQueryParameters3D.create(from, to)
+		var hit := space.intersect_ray(q)
+		var coslat := cos(deg_to_rad(LAT0))
+		var lon: float = LON0 + wx / (111320.0 * coslat)
+		var lat: float = LAT0 - wz / 110540.0
+		var want: float = TG.height_ll_base(lon, lat, 0.0)
+		if hit.is_empty():
+			errs.append(999.0)
+			if is_edge:
+				edge_errs.append(999.0)
+			over += 1
+			continue
+		var e := absf(float(hit["position"].y) - want)
+		errs.append(e)
+		if is_edge:
+			edge_errs.append(e)
+		if e > 0.3:
+			over += 1
+	var sum := 0.0
+	var mx := 0.0
+	for e2 in errs:
+		sum += float(e2)
+		mx = maxf(mx, float(e2))
+	var esum := 0.0
+	var emx := 0.0
+	for e3 in edge_errs:
+		esum += float(e3)
+		emx = maxf(emx, float(e3))
+	var out := {
+		"avg": sum / float(errs.size()),
+		"max": mx,
+		"over": over,
+		"edge_avg": esum / maxf(float(edge_errs.size()), 1.0),
+		"edge_max": emx,
+		"n": errs.size(),
+	}
+	print("[碰撞探针] 平均 %.3f m｜最大 %.3f m｜超 0.3 m %d 个｜边界平均 %.3f｜边界最大 %.3f（%d 点）"
+			% [out["avg"], out["max"], out["over"], out["edge_avg"], out["edge_max"], out["n"]])
+	return out
