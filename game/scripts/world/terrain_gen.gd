@@ -1823,6 +1823,8 @@ static func in_settlement(lon: float, lat: float) -> bool:
 
 
 static func height_ll_base(lon: float, lat: float, spacing: float) -> float:
+	# 去 LOD 化：高度只由世界坐标决定，与网格密度无关（否则相邻瓦片共享边界会有 2 m 级裂缝）
+	spacing = 0.0
 	var cb := city_blend(lon, lat)
 	var h := _macro(lon, lat, cb)
 	# 定居点（都/城）平整：权重内把地形拉到城台高程，细节同步压掉
@@ -1860,7 +1862,7 @@ static func height_ll_base(lon: float, lat: float, spacing: float) -> float:
 
 ## 河谷走廊（标准 L2）：只在这里挖一次，基准取 height_ll_base（不含河）
 static func height_ll(lon: float, lat: float, spacing: float) -> float:
-	var h := height_ll_base(lon, lat, spacing)
+	var h := height_ll_base(lon, lat, 0.0)
 	if _river_busy:
 		return h
 	var rp := RiverSurface.profile(lon, lat)
