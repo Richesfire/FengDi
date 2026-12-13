@@ -566,7 +566,20 @@ static func _ensure_grade() -> void:
 
 
 ## 返回 (权重 0..1, 目标高程)
+static var _sb_cache := {}
+
 static func settlement_blend(lon: float, lat: float) -> Vector2:
+	var key := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
+	if _sb_cache.has(key):
+		return _sb_cache[key]
+	if _sb_cache.size() > 200000:
+		_sb_cache.clear()
+	var v := _settlement_blend_raw(lon, lat)
+	_sb_cache[key] = v
+	return v
+
+
+static func _settlement_blend_raw(lon: float, lat: float) -> Vector2:
 	_ensure_grade()
 	var k := _grade_key(lon, lat)
 	if not _grade_cells.has(k):
@@ -653,7 +666,20 @@ static func in_town(lon: float, lat: float) -> bool:
 	return false
 
 
+static var _cb_cache := {}
+
 static func city_blend(lon: float, lat: float) -> Vector2:
+	var key := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
+	if _cb_cache.has(key):
+		return _cb_cache[key]
+	if _cb_cache.size() > 200000:
+		_cb_cache.clear()
+	var v := _city_blend_raw(lon, lat)
+	_cb_cache[key] = v
+	return v
+
+
+static func _city_blend_raw(lon: float, lat: float) -> Vector2:
 	var best_w := 0.0
 	var best_h := 0.0
 	for i in _cities.size():
@@ -1221,7 +1247,22 @@ const LF_NAMES := LandformDb.NAMES
 const LF_SLOPE_DD := 0.0135
 
 
+static var _lf_cache := {}
+
 static func landform_kind(lon: float, lat: float, h: float) -> int:
+	# 按 0.005°（约 500 m）格子缓存：地貌类型在公里尺度上才变，
+	# 逐点重算 4 次 dem_at + 2 次 vnoise + moist_at 是最大的热点（实测 40.7 µs）
+	var key := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
+	if _lf_cache.has(key):
+		return int(_lf_cache[key])
+	if _lf_cache.size() > 200000:
+		_lf_cache.clear()
+	var k := _landform_kind_raw(lon, lat, h)
+	_lf_cache[key] = k
+	return k
+
+
+static func _landform_kind_raw(lon: float, lat: float, h: float) -> int:
 	# 极端纬度：等距圆柱投影在这里把整行拉成一条线，统一按冰盖处理，避免出现拉伸色块
 	if lat > 84.0 or lat < -84.0:
 		return LF_ICE

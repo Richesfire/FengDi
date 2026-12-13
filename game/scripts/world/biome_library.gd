@@ -276,7 +276,17 @@ static func _load() -> void:
 		print("[地貌] 已加载 %d 个 .tres 配置" % _profiles.size())
 
 
+static var _prof_cache := {}
+
 static func profile_for(kind: int) -> Dictionary:
+	if _prof_cache.has(kind):
+		return _prof_cache[kind]
+	var d := _profile_for_raw(kind)
+	_prof_cache[kind] = d
+	return d
+
+
+static func _profile_for_raw(kind: int) -> Dictionary:
 	_load()
 	var nm: String = String(LF_PROFILE.get(kind, ""))
 	if _by_id.has(nm):
