@@ -75,6 +75,8 @@ const DISP_TILE_M := 600.0
 #  装载
 # =====================================================================
 static func ensure_loaded() -> void:
+	if not RiverSurface.dem_fn.is_valid():
+		RiverSurface.dem_fn = func(lo: float, la: float) -> float: return dem_at(lo, la)
 	if _loaded:
 		return
 	_loaded = true
@@ -940,16 +942,6 @@ static func detail_fine(lon: float, lat: float, h: float) -> float:
 	# 岸外 BANK_W（120 m）内淡回自然地形 —— 这样窄河也有过渡，不会一刀切断。
 	# 水位先夹到「本地地形下方 2~8 m」：river_levels 是一条长河插出来的值，
 	# 它可能离本地地形几百米（104.65,26.67 处低 265 m），照它造河床就是竖井。
-	if not _river_busy:
-		var rp := RiverSurface.profile(lon, lat)
-		if rp.y > 0.0 and rp.z > -900.0 and rp.x < rp.y + RiverSurface.BANK_W:
-			var lv: float = clampf(rp.z, h - RiverSurface.LEVEL_DROP_MAX, h - RiverSurface.LEVEL_DROP_MIN)
-			var target: float = RiverSurface.section_height(rp.x, rp.y, lv)
-			if rp.x > rp.y:
-				var k: float = (rp.x - rp.y) / RiverSurface.BANK_W
-				var top: float = RiverSurface.section_height(rp.y, rp.y, lv)
-				target = lerpf(top, h, k * k * (3.0 - 2.0 * k))
-			return target - h
 	_build_disp()
 	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
 	var my := lat * 110540.0
@@ -1830,7 +1822,7 @@ static func in_settlement(lon: float, lat: float) -> bool:
 	return false
 
 
-static func height_ll(lon: float, lat: float, spacing: float) -> float:
+static func height_ll_base(lon: float, lat: float, spacing: float) -> float:
 	var cb := city_blend(lon, lat)
 	var h := _macro(lon, lat, cb)
 	# 定居点（都/城）平整：权重内把地形拉到城台高程，细节同步压掉
@@ -1863,6 +1855,30 @@ static func height_ll(lon: float, lat: float, spacing: float) -> float:
 		h += feat_delta(lon, lat, h, spacing) * dscale
 	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
 	return _finish_carve(h) + city_relief(lon, lat)
+
+
+
+## 河谷走廊（标准 L2）：只在这里挖一次，基准取 height_ll_base（不含河）
+static func height_ll(lon: float, lat: float, spacing: float) -> float:
+	var h := height_ll_base(lon, lat, spacing)
+	if _river_busy:
+		return h
+	var rp := RiverSurface.profile(lon, lat)
+	if rp.y <= 0.0 or rp.z <= -900.0:
+		return h
+	var wfull: float = rp.y * 2.0
+	var W: float = maxf(wfull * 3.0, 700.0)
+	if city_blend(lon, lat).x >= 0.02 or in_town(lon, lat) or in_settlement(lon, lat):
+		return h
+	var depth: float = clampf(wfull / 70.0, 2.0, 8.0)
+	var bed: float = rp.z - depth
+	var rim: float = rp.z + 2.0          # 岸顶：水面以上 2 m，水面边缘一定埋在岸下
+	var water_r: float = rp.y * 0.9      # 与 water_half 的上限一致
+	if rp.x <= water_r:
+		var k: float = clampf(rp.x / water_r, 0.0, 1.0)
+		return lerpf(bed, rim, k * k * (3.0 - 2.0 * k))
+	var k2: float = clampf((rp.x - water_r) / maxf(W - water_r, 1.0), 0.0, 1.0)
+	return lerpf(rim, h, k2 * k2 * (3.0 - 2.0 * k2))
 
 
 # =====================================================================

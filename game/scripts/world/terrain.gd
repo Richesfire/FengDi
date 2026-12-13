@@ -469,7 +469,7 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			tri += 1
 	# —— 河 / 湖 ——
 	_load_hydro()
-	var edge := R_MAX * 1.05
+	var edge := 15000.0       # 水面生成半径（只为性能；90 km 太远）
 	var riv := 0
 	# 水面改用 rivers.bin 的河段（跟挖槽同一份数据）。以前用 hydro.json 的折线 + _nearest 查水位，
 	# 两者会对不上：小河的折线被画上大河的水位，水就积在河外的坑里（用户截图那个"水洼"）。
@@ -525,8 +525,9 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 					var lvl := maxf(RiverSurface.level(lp.x, lp.y), RiverSurface.level(lc.x, lc.y))
 					# 水面宽度按本段断面解析求根；同时按该处的网格间距放宽（与地形挖槽同一条规则），
 					# 免得远处的窄河只有水面、底下网格却表达不出河槽
-					var sp: float = spacing_at(maxf(xz.length(), 1.0))
-					var hw_r: float = RiverSurface.water_half(base_hw, lvl, sp)
+					# 水面宽度 = 岸线（解 h(d)=level），再内收 0.4 m；相邻点取平均避免接头突变
+					var hw_r: float = (RiverSurface.shore_half(lp.x, lp.y)
+							+ RiverSurface.shore_half(lc.x, lc.y)) * 0.5
 					var hw_l: float = hw_r
 					var nrm_r := dir * hw_r
 					var nrm_l := dir * hw_l
@@ -543,10 +544,15 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 								height_xyz(xz.x - nrm_l.x, xz.y - nrm_l.y)) + 0.05
 					var h_cr := h_cl
 					# 四个角 + 各自的水深（0=岸边 1=河心），交给 _water_quad 统一绕序
+					# 端头重叠 1.5 m：把「当前」这条边沿前进方向多推 1.5 m，盖住相邻段的接缝
+					var fwd := (xz - prev)
+					var adv := Vector2.ZERO
+					if fwd.length() > 0.5:
+						adv = fwd.normalized() * 1.5
 					var pr := Vector3(prev.x + nrm_r.x, h_pl, prev.y + nrm_r.y)
 					var pl := Vector3(prev.x - nrm_l.x, h_pr, prev.y - nrm_l.y)
-					var cr := Vector3(xz.x + nrm_r.x, h_cl, xz.y + nrm_r.y)
-					var cl := Vector3(xz.x - nrm_r.x, h_cr, xz.y - nrm_r.y)
+					var cr := Vector3(xz.x + nrm_r.x + adv.x, h_cl, xz.y + nrm_r.y + adv.y)
+					var cl := Vector3(xz.x - nrm_r.x + adv.x, h_cr, xz.y - nrm_r.y + adv.y)
 					_water_quad(st,
 							[pr, pl, cr, cl],
 							[h_pl - height_xyz(pr.x, pr.z), h_pr - height_xyz(pl.x, pl.z),

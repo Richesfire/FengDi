@@ -8,7 +8,7 @@ extends RefCounted
 
 const GP := preload("res://scripts/core/game_paths.gd")
 
-static var RIVERS: String = GP.d("generated/rivers.bin")
+static var RIVERS: String = GP.d("generated/water_network.bin")
 ## 水位缓存：66129 段 × 2 个端点。现算一次要 105 s（每段 6 次地形求值），
 ## 而水位只是"河网几何 + 确定性地形函数"的纯函数，跟地形中心无关 —— 算一次存盘即可。
 ## 版本号改了就重烘（地形函数或河网换了都要改）。
@@ -30,54 +30,64 @@ static var _buckets := {}   # Vector2i -> Array[PackedFloat32Array: ax,ay,bx,by,
 static var _segs: Array = []   # 全部河段，按读入顺序（缓存文件的顺序基准）
 static var _loaded := false
 static var _levels_ready := false
+## 运行时夹紧用：由 terrain_gen 注册（返回该点地形高度），保证 level <= terrain-1
+static var dem_fn := Callable()
+static var load_ms := 0
+static var _shore_noise: FastNoiseLite = null
 
 
 static func _load_geometry() -> void:
 	_loaded = true
+	var t0 := Time.get_ticks_msec()
 	var f := FileAccess.open(RIVERS, FileAccess.READ)
 	if f == null:
+		print("[水系] 打不开 %s" % RIVERS)
 		return
-	if f.get_buffer(4).get_string_from_ascii() != "RVBN":
+	if f.get_buffer(4).get_string_from_ascii() != "WRN1":
+		print("[水系] 不是 WRN1 格式")
 		f.close()
 		return
-	var _v := f.get_32()
+	var _ver := f.get_32()
 	var count := f.get_32()
-	for _i in count:
-		var n := f.get_32()
-		for _k in 4:
-			f.get_float()
-		var lv := int(f.get_float())
-		var pts := PackedVector2Array()
-		pts.resize(n)
-		for k in n:
-			pts[k] = Vector2(f.get_float(), f.get_float())
-		var half := clampf(110.0 * pow(1.7, 6.0 - float(lv)), 60.0, 1200.0) * 0.5
-		for k in range(n - 1):
-			var a := pts[k]
-			var b := pts[k + 1]
-			var seg := PackedFloat32Array([a.x, a.y, b.x, b.y, half, 0.0, 0.0])
-			_segs.append(seg)   # 同一份缓冲（Packed 数组按引用写入），两处会一起更新
-			# 长线段必须登记进它经过的**每一个**桶。只挂中点的话，_nearest() 的 ±1 桶搜索
-			# （±5.5 km）看不到线段中段 —— 挖槽会漏掉中段，水面却照铺，
-			# 看起来就是"平原被淹、岸比水面还低"。这里的线段最长有 26 km。
-			var span: float = maxf(absf(b.x - a.x), absf(b.y - a.y))
-			var steps: int = int(ceil(span / (BUCKET * 0.5)))
-			if steps < 1:
-				steps = 1
-			var seen := {}
-			for t in range(steps + 1):
-				var p := a.lerp(b, float(t) / float(steps))
-				var key := Vector2i(int(floor(p.x / BUCKET)), int(floor(p.y / BUCKET)))
-				if seen.has(key):
-					continue
-				seen[key] = true
-				if not _buckets.has(key):
-					_buckets[key] = []
-				_buckets[key].append(seg)
+	var _npts := f.get_32()
+	var _nriv := f.get_32()
+	# 整块读 + 一次性转 float32（逐段 get_float 74 万次会到 2 s 以上）
+	var payload := f.get_buffer(count * 7 * 4)
+	var flat := payload.to_float32_array()
+	var n := flat.size() / 7
+	for i in n:
+		var o := i * 7
+		var seg := PackedFloat32Array([flat[o], flat[o + 1], flat[o + 2], flat[o + 3],
+				flat[o + 4], flat[o + 5], flat[o + 6]])
+		_segs.append(seg)
+		var ax: float = seg[0]
+		var ay: float = seg[1]
+		var bx: float = seg[2]
+		var by: float = seg[3]
+		var span: float = maxf(absf(bx - ax), absf(by - ay))
+		var steps: int = int(ceil(span / (BUCKET * 0.5)))
+		if steps < 1:
+			steps = 1
+		var seen := {}
+		for k in range(steps + 1):
+			var u := float(k) / float(steps)
+			var px: float = ax + (bx - ax) * u
+			var py: float = ay + (by - ay) * u
+			var key := Vector2i(int(floor(px / BUCKET)), int(floor(py / BUCKET)))
+			if seen.has(key):
+				continue
+			seen[key] = true
+			if not _buckets.has(key):
+				_buckets[key] = []
+			_buckets[key].append(seg)
 	f.close()
+	# 水位直接来自 bin：不再需要 river_levels.bin 缓存、不再逐段采地形
+	_levels_ready = true
+	load_ms = Time.get_ticks_msec() - t0
+	print("[水系] 载入 water_network.bin：%d 段（%d 点 / %d 河）｜%d ms"
+			% [count, _npts, _nriv, load_ms])
 
 
-## 缓存指纹：河网文件变了，旧水位就作废
 static func _levels_key() -> String:
 	return FileAccess.get_md5(RIVERS)
 
@@ -88,6 +98,8 @@ static func load_levels() -> bool:
 		return true
 	if not _loaded:
 		_load_geometry()
+	if _levels_ready:
+		return true          # water_network.bin 自带水位，不需要 river_levels 缓存
 	var f := FileAccess.open(LEVELS_RES, FileAccess.READ)
 	if f == null:
 		f = FileAccess.open(LEVELS_USER, FileAccess.READ)
@@ -201,6 +213,10 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 	bw = bwsum / wsum
 	if lwsum > 0.0:
 		bl = blsum / lwsum
+	# 标准：水位不得高于地形−1（bin 已烘过一遍，这里按查询点再夹一次）
+	if dem_fn.is_valid():
+		var h_here: float = float(dem_fn.call(lon, lat))
+		bl = minf(bl, h_here - 1.0)
 	return Vector3(best, bw, bl)
 
 
@@ -301,6 +317,7 @@ static func section_height(d: float, half: float, lv: float) -> float:
 static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 	if lv < -900.0:
 		return half          # 没水位（数据缺失）时退回整幅河宽
+	var h_raw: float = half          # 原始半宽（LOD 放宽前的）
 	half = lod_half(half, spacing)
 	var carry: float = clampf(half * 2.0 / CARRY_W_DIV, CARRY_MIN, CARRY_MAX)
 	var bank: float = _bank(half)
@@ -321,10 +338,33 @@ static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 	# 埋的深度按网格间距放大，远处的粗网格把岸坡插值抹平时也盖得住。
 	# 以前是 edge − inset（往回收），结果水面边界正好停在地形脊线上，LOD 一抖就露出来。
 	var tuck: float = minf(clampf(spacing * 0.5, 6.0, 30.0), half * 0.15)
-	return edge + tuck
+	# 水面半宽绝不超出该断面的半宽（LOD 放宽也不行），否则水会盖住岸
+	return minf(edge + tuck, h_raw * 0.9)
 
 
 ## 供 detail_fine 用：该点是否在河道影响范围内
+## 岸线半宽：在走廊剖面上解 h(d) = level。
+## 走廊：d=0 河床(level−depth)，d=0.9·half 岸顶(level+2)，smoothstep 过渡。
+## smoothstep⁻¹(y) = 0.5 − sin(asin(1−2y)/3)，y = depth/(depth+2)。
+static func shore_half(lon: float, lat: float) -> float:
+	var rp := profile(lon, lat)
+	if rp.y <= 0.0 or rp.z <= -900.0:
+		return 0.0
+	var half: float = rp.y
+	var depth: float = clampf(half * 2.0 / 70.0, 2.0, 8.0)
+	var y: float = clampf(depth / (depth + 2.0), 0.0, 0.999)
+	var s: float = 0.5 - sin(asin(1.0 - 2.0 * y) / 3.0)
+	var d: float = s * half * 0.9
+	# 岸线加低频扰动（±10%，波长约 300 m），否则宽度沿程不变、边是一条直线
+	if _shore_noise == null:
+		_shore_noise = FastNoiseLite.new()
+		_shore_noise.seed = 77123
+		_shore_noise.frequency = 0.0033
+	var nz: float = _shore_noise.get_noise_2d(lon, lat)
+	d *= 1.0 + 0.10 * nz
+	return clampf(d - 0.4, half * 0.2, half * 0.9)
+
+
 static func profile(lon: float, lat: float) -> Vector3:
 	if not _loaded:
 		_load_geometry()
