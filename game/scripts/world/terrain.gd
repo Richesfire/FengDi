@@ -567,33 +567,48 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var riv := 0
 	var stations: Array = []
 	var widths: Array = []
+	var _st := {"far": 0, "nochange": 0, "lvl": 0, "breaks": 0, "maxgap": 0.0, "strips": 0}
 	for s in RiverSurface.segments():
 		if float(s[5]) < -900.0 or float(s[6]) < -900.0:
+			_st["lvl"] += 1
 			continue
 		var pa := Vector2(float(s[0]), float(s[1]))
 		var pb := Vector2(float(s[2]), float(s[3]))
 		if _xz_of(pa.x, pa.y).length() > edge and _xz_of(pb.x, pb.y).length() > edge:
+			_st["far"] += 1
 			continue
 		# 站点存**世界坐标（米）**，不是经纬度
 		var pa_w := _xz_of(pa.x, pa.y)
 		var pb_w := _xz_of(pb.x, pb.y)
+		var _last_w: float = 0.0 if widths.is_empty() else float(widths[widths.size() - 1])
 		if stations.is_empty():
 			stations.append([pa_w, float(s[5])])
-			widths.append(RiverSurface.shore_half(pa.x, pa.y))
+			var _w0: float = RiverSurface.shore_half(pa.x, pa.y)
+			widths.append(_w0 if _w0 > 1.0 else 40.0)
 		else:
 			var last: Array = stations[stations.size() - 1]
 			# 同一条河的相邻段可能相隔几百米（链边界），阈值放到 1.5 km：
 			# 这样整条河只生成一张网格，而不是被切成很多条
-			if (last[0] as Vector2).distance_to(pa_w) < 1500.0:
+			var _gap: float = (last[0] as Vector2).distance_to(pa_w)
+			if _gap >= 1500.0:
+				_st["breaks"] += 1
+				if _gap > float(_st["maxgap"]):
+					_st["maxgap"] = _gap
+			if _gap < 1500.0:
 				pass
 			else:
 				riv += _emit_river_strip(stations, widths, acc)
 				stations = [[pa_w, float(s[5])]]
 				widths = [RiverSurface.shore_half(pa.x, pa.y)]
 		stations.append([pb_w, float(s[6])])
-		widths.append(RiverSurface.shore_half(pb.x, pb.y))
+		# 查不到河段时（链端）沿用上一站宽度，避免条带掐成零宽 → 视觉断口
+		var _w1: float = RiverSurface.shore_half(pb.x, pb.y)
+		widths.append(_w1 if _w1 > 1.0 else _last_w)
 	if stations.size() >= 2:
 		riv += _emit_river_strip(stations, widths, acc)
+	if OS.get_cmdline_user_args().has("--dbgwater"):
+		print("[水诊断] 段 远裁 %d 无水位 %d；断链 %d 次，最大缺口 %.0f m；条带 %d 条"
+				% [_st["far"], _st["lvl"], _st["breaks"], _st["maxgap"], _st["breaks"] + 1])
 	var lak := 0
 	for l in []:   # 湖泊改由高程水面表现，不再单独铺多边形
 		var poly: Array = l["p"]
