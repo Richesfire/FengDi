@@ -90,6 +90,7 @@ var _star_dome: MeshInstance3D = null
 var _star_mat: ShaderMaterial = null
 var _env: Environment = null
 var _was_underwater := false
+var _stream_tiles: Node = null
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
@@ -315,6 +316,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await _start_game()
+		if _stream_tiles != null and terrain != null and player != null:
+			_stream_tiles.setup(terrain, player)
 		print("[启动] 世界就绪 %d ms" % Time.get_ticks_msec())
 		if uargs.has("--bugtest"):
 			_th()._bug_test()
@@ -1686,6 +1689,20 @@ func _start_game() -> void:
 	terrain = load("res://scripts/world/terrain.gd").new()
 	TG.preload_river_levels()   # 预加载河道水位（必须在地形构建前）
 	add_child(terrain)
+
+	# —— 流式地形（阶段 1，--stream=1 才走新路；旧整块网格保留默认）——
+	# --stream=1 是带值开关，_flags 里存的是整串，用前缀判断
+	var _stream_on := false
+	for _a in _argv:
+		if String(_a).begins_with("--stream"):
+			_stream_on = true
+			break
+	if _stream_on:
+		var TS = load("res://scripts/world/tile_stream.gd")
+		var ts = TS.new()
+		add_child(ts)
+		_stream_tiles = ts
+		print("[瓦片] --stream=1：新流式地形已启用（旧整块网格隐藏）")
 
 	var sv := {} if _debug_fresh else _load_game()
 	var need_rebuild := false
