@@ -90,6 +90,12 @@ func _process(_delta: float) -> void:
 			old.queue_free()
 		_tiles[key] = _build_tile(key, ready[k], lv)
 		_level[key] = lv
+		# 2 km 内：粗网格一到位就立即派细网格，不等 0.5 s 批量
+		if lv == 0:
+			var dnp := Vector2((key.x * TILE_M + TILE_M * 0.5) - wx,
+					(key.y * TILE_M + TILE_M * 0.5) - wz).length()
+			if dnp <= 2000.0 and not _pending.has(key):
+				_schedule(key, 1)
 	# 派活：没粗的先派粗；细网格按到玩家距离排序，每 0.5 s 最多派 4 块
 	for key in want.keys():
 		if int(_level.get(key, -1)) < 0 and not _pending.has(key):
@@ -175,24 +181,45 @@ func _compute(key: Vector2i, g: int) -> PackedFloat32Array:
 func _build_tile(key: Vector2i, hs: PackedFloat32Array, lv: int) -> MeshInstance3D:
 	var g: int = GRID_C if lv == 0 else GRID_F
 	var step := TILE_M / float(g - 1)
+	# 1) 主网格顶点
 	var verts := PackedVector3Array()
 	verts.resize(g * g)
 	for j in g:
 		for i in g:
 			var idx := j * g + i
 			verts[idx] = Vector3(float(i) * step, hs[idx], float(j) * step)
+	# 2) 索引（相邻四边形两个三角形）
 	var idxs := PackedInt32Array()
 	idxs.resize((g - 1) * (g - 1) * 6)
 	var w := 0
 	for j in range(g - 1):
 		for i in range(g - 1):
-			var a := j * g + i
-			var b := a + 1
-			var c := a + g
-			var d := c + 1
-			idxs[w] = a; idxs[w + 1] = c; idxs[w + 2] = b
-			idxs[w + 3] = b; idxs[w + 4] = c; idxs[w + 5] = d
+			var a0 := j * g + i
+			var b0 := a0 + 1
+			var c0 := a0 + g
+			var d0 := c0 + 1
+			idxs[w] = a0; idxs[w + 1] = c0; idxs[w + 2] = b0
+			idxs[w + 3] = b0; idxs[w + 4] = c0; idxs[w + 5] = d0
 			w += 6
+	# 3) 裙边：左右两侧各一排下压 30 m 的顶点，补三角形盖住接缝
+	var n0 := verts.size()
+	for j in g:
+		verts.append(Vector3(0.0, hs[j * g] - 30.0, float(j) * step))
+		verts.append(Vector3(TILE_M, hs[j * g + g - 1] - 30.0, float(j) * step))
+	for j in range(g - 1):
+		var a1 := n0 + j * 2
+		var b1 := a1 + 2
+		var a2 := j * g
+		var b2 := a2 + g
+		idxs.append(a2); idxs.append(b2); idxs.append(a1)
+		idxs.append(b2); idxs.append(b1); idxs.append(a1)
+		var c1 := a1 + 1
+		var d1 := b1 + 1
+		var c2 := a2 + g - 1
+		var d2 := b2 + g - 1
+		idxs.append(c2); idxs.append(c1); idxs.append(d2)
+		idxs.append(d2); idxs.append(c1); idxs.append(d1)
+	# 4) 提交 mesh
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -207,4 +234,15 @@ func _build_tile(key: Vector2i, hs: PackedFloat32Array, lv: int) -> MeshInstance
 	mi.material_override = mat
 	mi.position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
 	add_child(mi)
+	# 5) 碰撞：HeightMapShape3D 用同一份高度数组（与视觉一致）
+	var hs3 := HeightMapShape3D.new()
+	hs3.map_width = g
+	hs3.map_depth = g
+	hs3.map_data = hs
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = hs3
+	body.add_child(cs)
+	body.position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
+	add_child(body)
 	return mi
