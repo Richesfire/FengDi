@@ -436,6 +436,80 @@ func _water_quad(st: SurfaceTool, pos: Array, depth: Array) -> void:
 			st.add_vertex(p)
 
 
+## 把一条链（stations: [[Vector2 lonlat, level], ...]，widths: 半宽）做成连续条带：
+## Catmull-Rom 细分 → 每站左右两顶点 → 相邻站两个三角形 → 顶点共享（无接缝）
+func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
+	var n := stations.size()
+	if n < 2:
+		return 0
+	var verts: PackedVector3Array = acc[0]
+	var cols: PackedColorArray = acc[1]
+	var idxs: PackedInt32Array = acc[2]
+	var base: int = verts.size()
+	# 每段按距离细分（近 30 m / 远 120 m）
+	var first_row := -1
+	var prev_row := -1
+	for i in range(n - 1):
+		var p0: Vector2 = stations[maxi(i - 1, 0)][0]
+		var p1: Vector2 = stations[i][0]
+		var p2: Vector2 = stations[i + 1][0]
+		var p3: Vector2 = stations[mini(i + 2, n - 1)][0]
+		var l1: float = float(stations[i][1])
+		var l2: float = float(stations[i + 1][1])
+		var w1: float = float(widths[i])
+		var w2: float = float(widths[i + 1])
+		var dist := p1.distance_to(p2)
+		var step := 30.0 if dist < 2000.0 else 120.0
+		var sub: int = clampi(int(ceil(dist / step)), 1, 200)
+		for k in range(0, sub + (1 if i == n - 2 else 0)):
+			var u := float(k) / float(sub)
+			var u2 := u * u
+			var u3 := u2 * u
+			var px: float = 0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * u
+					+ (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * u2
+					+ (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * u3)
+			var py: float = 0.5 * ((2.0 * p1.y) + (-p0.y + p2.y) * u
+					+ (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * u2
+					+ (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * u3)
+			var tx: float = 0.5 * ((-p0.x + p2.x)
+					+ 2.0 * (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * u
+					+ 3.0 * (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * u2)
+			var ty: float = 0.5 * ((-p0.y + p2.y)
+					+ 2.0 * (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * u
+					+ 3.0 * (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * u2)
+			var tl := sqrt(tx * tx + ty * ty)
+			if tl < 1e-6:
+				continue
+			var hw: float = lerpf(w1, w2, u)
+			var lv: float = lerpf(l1, l2, u)
+			var nx: float = -ty / tl * hw
+			var ny: float = tx / tl * hw
+			var pxl := Vector3(px + nx, lv, py + ny)
+			var pxr := Vector3(px - nx, lv, py - ny)
+			verts.append(pxl)
+			verts.append(pxr)
+			var dep: float = clampf(hw * 2.0 / 70.0, 0.0, 5.0) / 5.0
+			cols.append(Color(dep, 0, 0, 1))
+			cols.append(Color(dep, 0, 0, 1))
+			var row: int = base + (verts.size() - 1 - base) - 1   # 左顶点序号
+			if first_row < 0:
+				first_row = row
+			if prev_row >= 0:
+				# 两个三角形，逆时针朝上
+				idxs.append(prev_row)
+				idxs.append(prev_row + 1)
+				idxs.append(row)
+				idxs.append(prev_row + 1)
+				idxs.append(row + 1)
+				idxs.append(row)
+			prev_row = row
+	var tri := idxs.size() / 3
+	acc[0] = verts
+	acc[1] = cols
+	acc[2] = idxs
+	return tri
+
+
 func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var t0 := Time.get_ticks_msec()
 	var st := SurfaceTool.new()
@@ -467,70 +541,38 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(poly[k + 1].x, 0.0, poly[k + 1].y))
 			tri += 1
-	# —— 河：每段只解一次岸线宽度，站点位置相邻段共享（接缝不裂、开销可控）——
+	# —— 河：按链整条建（一套顶点 + 索引缓冲，相邻站共享顶点）——
 	_load_hydro()
-	var edge := 15000.0       # 水面生成半径
+	var edge := 15000.0
+	var acc: Array = [PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
 	var riv := 0
+	var stations: Array = []
+	var widths: Array = []
 	for s in RiverSurface.segments():
 		if float(s[5]) < -900.0 or float(s[6]) < -900.0:
 			continue
-		var a_ll := Vector2(float(s[0]), float(s[1]))
-		var b_ll := Vector2(float(s[2]), float(s[3]))
-		var axz := _xz_of(a_ll.x, a_ll.y)
-		var bxz := _xz_of(b_ll.x, b_ll.y)
-		if axz.length() > edge and bxz.length() > edge:
+		var pa := Vector2(float(s[0]), float(s[1]))
+		var pb := Vector2(float(s[2]), float(s[3]))
+		if _xz_of(pa.x, pa.y).length() > edge and _xz_of(pb.x, pb.y).length() > edge:
 			continue
-		# 每段只查一次：宽度按中点岸线，水位取两端较大值
-		var mid := (a_ll + b_ll) * 0.5
-		var hw: float = RiverSurface.shore_half(mid.x, mid.y)
-		if hw < 1.0:
-			continue
-		var lvl: float = maxf(float(s[5]), float(s[6]))
-		var seg_len := axz.distance_to(bxz)
-		if seg_len < 0.5:
-			continue
-		# 站点之间用 Catmull-Rom 插值（相邻段共享切向，拐角不再有豁口）
-		var p_prev := _xz_of(float(s[0]), float(s[1]))
-		var p_next := _xz_of(float(s[2]), float(s[3]))
-		var step := 30.0 if minf(axz.length(), bxz.length()) < 2000.0 else 120.0
-		var n: int = clampi(int(ceil(seg_len / step)), 2, 400)
-		var depth: float = clampf(hw * 2.0 / 70.0, 0.0, 5.0)
-		var prev_l := Vector3.ZERO
-		var prev_r := Vector3.ZERO
-		for k in range(0, n + 1):
-			var u := float(k) / float(n)
-			# Catmull-Rom（用本段两端 + 前后各一点做切向）
-			var u2 := u * u
-			var u3 := u2 * u
-			var p0 := p_prev
-			var p1 := axz
-			var p2 := bxz
-			var p3 := p_next
-			var px: float = 0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * u
-					+ (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * u2
-					+ (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * u3)
-			var py: float = 0.5 * ((2.0 * p1.y) + (-p0.y + p2.y) * u
-					+ (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * u2
-					+ (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * u3)
-			# 切向取样条导数
-			var tx: float = 0.5 * ((-p0.x + p2.x)
-					+ 2.0 * (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * u
-					+ 3.0 * (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * u2)
-			var ty: float = 0.5 * ((-p0.y + p2.y)
-					+ 2.0 * (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * u
-					+ 3.0 * (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * u2)
-			var tl := sqrt(tx * tx + ty * ty)
-			if tl < 1e-6:
-				continue
-			var nx2 := -ty / tl * hw
-			var ny2 := tx / tl * hw
-			var cl := Vector3(px + nx2, lvl, py + ny2)
-			var cr := Vector3(px - nx2, lvl, py - ny2)
-			if k > 0:
-				_water_quad(st, [prev_l, prev_r, cl, cr], [depth, depth, depth, depth])
-			prev_l = cl
-			prev_r = cr
-		riv += 1
+		# 站点存**世界坐标（米）**，不是经纬度
+		var pa_w := _xz_of(pa.x, pa.y)
+		var pb_w := _xz_of(pb.x, pb.y)
+		if stations.is_empty():
+			stations.append([pa_w, float(s[5])])
+			widths.append(RiverSurface.shore_half(pa.x, pa.y))
+		else:
+			var last: Array = stations[stations.size() - 1]
+			if (last[0] as Vector2).distance_to(pa_w) < 60.0:
+				pass
+			else:
+				riv += _emit_river_strip(stations, widths, acc)
+				stations = [[pa_w, float(s[5])]]
+				widths = [RiverSurface.shore_half(pa.x, pa.y)]
+		stations.append([pb_w, float(s[6])])
+		widths.append(RiverSurface.shore_half(pb.x, pb.y))
+	if stations.size() >= 2:
+		riv += _emit_river_strip(stations, widths, acc)
 	var lak := 0
 	for l in []:   # 湖泊改由高程水面表现，不再单独铺多边形
 		var poly: Array = l["p"]
@@ -559,8 +601,24 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(p1.x, y, p1.y))
 			lak += 1
-	var mesh := st.commit()
-	if mesh == null or mesh.get_surface_count() == 0:
+	# 河面：整链条带作为独立 surface 并入同一 mesh（顶点共享、无接缝）
+	var mesh0 := st.commit()
+	var mesh: ArrayMesh = mesh0 if mesh0 != null else ArrayMesh.new()
+	var rverts: PackedVector3Array = acc[0]
+	var ridx: PackedInt32Array = acc[2]
+	if rverts.size() > 0 and ridx.size() > 0:
+		var nrm := PackedVector3Array()
+		nrm.resize(rverts.size())
+		for i in rverts.size():
+			nrm[i] = Vector3.UP
+		var rarr := []
+		rarr.resize(Mesh.ARRAY_MAX)
+		rarr[Mesh.ARRAY_VERTEX] = rverts
+		rarr[Mesh.ARRAY_NORMAL] = nrm
+		rarr[Mesh.ARRAY_COLOR] = acc[1]
+		rarr[Mesh.ARRAY_INDEX] = ridx
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rarr)
+	if mesh.get_surface_count() == 0:
 		return
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/water.gdshader")
@@ -569,7 +627,8 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 		mat.set_shader_parameter("deep_color", Color(1, 0, 1))
 		mat.set_shader_parameter("shallow_color", Color(1, 0, 1))
 		mat.set_shader_parameter("sky_color", Color(1, 0, 1))
-	mesh.surface_set_material(0, mat)
+	for si in mesh.get_surface_count():
+		mesh.surface_set_material(si, mat)
 	_water = MeshInstance3D.new()
 	_water.mesh = mesh
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
