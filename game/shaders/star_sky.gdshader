@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, cull_front, depth_draw_never;
+render_mode unshaded, blend_add, cull_front, depth_draw_never, depth_test_disabled;
 
 // 0 = 白天（不显示） 1 = 深夜
 uniform float night = 0.0;

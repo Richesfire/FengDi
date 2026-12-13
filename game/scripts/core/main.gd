@@ -1738,8 +1738,9 @@ func _start_game() -> void:
 	# 视距：地面网格本身一直铺到 90 km（R_MAX），以前相机 far=4000 把 4 km 外全裁掉了，
 	# 站在秦岭北麓看不到关中平原。near 保持 0.4（原 0.05，深度精度太浪费）。
 	if _cam != null:
-		_cam.near = 0.4
-		_cam.far = 45000.0
+		_cam.near = 0.5
+		# far 要越过地形边缘（R_MAX=90 km），否则裁剪面切在地形里、地平线是一道灰带
+		_cam.far = 100000.0
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
 		# 开关来自设置菜单（user://settings.cfg → [display] auto_exposure），--no-autoexp 可强制关
@@ -4185,13 +4186,16 @@ func _setup_world() -> void:
 	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
 	_star_dome = MeshInstance3D.new()
 	var dome := SphereMesh.new()
-	dome.radius = 38000.0
-	dome.height = 76000.0
+	# 深度测试已关：穹顶先画（render_priority 最低），地形后画就盖住星
+	# 半径只需包住相机，不再承担「不被地形穿透」的职责
+	dome.radius = 2000.0
+	dome.height = 4000.0
 	dome.radial_segments = 32
 	dome.rings = 16
 	_star_dome.mesh = dome
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/star_sky.gdshader")
+	sm.render_priority = -128      # 最低：最先画，地形随后覆盖
 	_star_mat = sm
 	_star_dome.material_override = sm
 	_star_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -4585,12 +4589,6 @@ func _process(delta: float) -> void:
 	if _star_dome != null and player != null and player.get("camera_3d") != null:
 		var cam3: Camera3D = player.get("camera_3d")
 		_star_dome.global_position = cam3.global_position
-		# 穹顶半径必须跟相机的远裁剪联动：写死会小于 far，星星就落在远山上
-		var want_r: float = cam3.far * 0.95
-		var gm: SphereMesh = _star_dome.mesh as SphereMesh
-		if gm != null and absf(gm.radius - want_r) > 1.0:
-			gm.radius = want_r
-			gm.height = want_r * 2.0
 	_update_city_hint()
 	if _bb_d != null:
 		_bb_d.poll()
