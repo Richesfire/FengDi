@@ -126,6 +126,8 @@ func restore(data: Dictionary, gear: Gear, food_ids: Array) -> bool:
 		if total == 0 or id not in food_ids or id in food:
 			return false
 		food.append(id)
+	var gear_data: Variant = data.get("gear")
+	var split_sets: bool = gear_data is Dictionary and (gear_data.get("v") == 1 or gear_data.get("v") == 2)
 	var goods := {}
 	var loads := {}
 	for key in stock:
@@ -150,6 +152,14 @@ func restore(data: Dictionary, gear: Gear, food_ids: Array) -> bool:
 				sorted.append(int(dur))
 			sorted.sort()
 			items[id] = sorted
+			if split_sets and Gear.OLD_SETS.has(id):
+				var guard: String = Gear.OLD_SETS[id]
+				if stock[key].has(guard):
+					return false
+				items[guard] = sorted.duplicate()
+				mass += float(gear.table.get_item(guard).weight) * pieces.size()
+				if mass > LIMIT + .000001:
+					return false
 		loads[number] = snappedf(mass, 0.000001)
 		goods[number] = items
 	var extra: Variant = data.get("cargo_ammo", {})

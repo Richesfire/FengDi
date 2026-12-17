@@ -134,14 +134,14 @@ func _run() -> void:
 		for i in 12:
 			await physics_frame
 		_check(not _hero.call("_find_mount_target").is_empty(), "轮盘演练站在可上马处")
-		await _key(KEY_F, true)
+		await _key(KEY_TAB, true)
 		await create_timer(0.4).timeout
 		var motion := InputEventMouseMotion.new()
 		motion.relative = Vector2(160, 0)
 		Input.parse_input_event(motion)
 		await process_frame
-		await _key(KEY_F, false)
-		_check(_world.sheet_open and _world.sheet_panel.page == "char" and not _hero.get("riding"), "长按 F 右划进入信息，不误上马")
+		await _key(KEY_TAB, false)
+		_check(_world.sheet_open and _world.sheet_panel.page == "char" and not _hero.get("riding"), "长按 Tab 右划进入信息，不误上马")
 		await _tap(KEY_RIGHT)
 		_check(_sheet.is_visible_in_tree() and _world.sheet_panel.page == "troops", "信息内切换部队")
 		await _tap(KEY_RIGHT)

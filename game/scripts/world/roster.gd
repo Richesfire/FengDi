@@ -16,8 +16,8 @@ extends RefCounted
 ## 本类**不改** party / equipment / inventory 的任何既有签名（只调它们已有的方法），
 ## 也不写存档：要存就调 T16 的 save_snapshot.gd。
 
-const SLOTS := ["头", "身", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
-const ARMOR_SLOTS := ["头", "身", "手", "腿", "内衬"]
+const SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
+const ARMOR_SLOTS := ["头", "身", "肩", "手", "腿", "内衬"]
 const WEAPON_SLOTS := ["武1", "武2", "武3", "武4"]
 
 var last_reason: String = ""

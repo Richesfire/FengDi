@@ -34,7 +34,8 @@ func _initialize() -> void:
 				print("[携行] 无法烘焙 ", file)
 			else:
 				_count += 1
-		if key == "back":
+		if key == "back" or key == "":
+			# 秦甲图标由试装源离线渲染；沿用旧包时不再索取缺失的肩甲图。
 			continue
 		var icon := Image.load_from_file(_root.path_join("icons/" + id + ".png"))
 		if icon == null or icon.is_empty():

@@ -1,5 +1,5 @@
 extends "res://tests/campaign_scene_test.gd"
-## F 四向、城镇边界和菜单间输入隔离。必须用临时新局。
+## Tab 四向、城镇边界和菜单间输入隔离。必须用临时新局。
 var _horse: CharacterBody3D
 
 
@@ -30,7 +30,7 @@ func _move(change: Vector2) -> void:
 
 func _wheel(index: int, heading := "") -> void:
 	var facing := Vector2(_hero.cam_yaw, _hero.cam_pitch)
-	await _key(KEY_F,true)
+	await _key(KEY_TAB,true)
 	await create_timer(0.39).timeout
 	check(_world.tab_held and _world.tab_cross.is_visible_in_tree() and _hero.world_ui_blocked, "长按显示轮盘")
 	if index >= 0:
@@ -40,7 +40,7 @@ func _wheel(index: int, heading := "") -> void:
 	await create_timer(0.15).timeout
 	if heading != "":
 		await _shot(heading)
-	await _key(KEY_F,false)
+	await _key(KEY_TAB,false)
 	check(not _world.tab_held and not _hero.riding and not _hero.is_mounting, "松手收轮盘，不误交互")
 
 
@@ -76,6 +76,12 @@ func _run() -> void:
 	check(town.is_visible_in_tree() and town.place_id == "xianyang" and town.position.y < root.size.y*0.2, "咸阳左上角箭头标签")
 	check(town.kind == "都城" and town.affiliation == "秦　·　内史" and town.width_m == 3000, "咸阳层级、辖属和实际城宽")
 	await _shot("MilitaryStart")
+	await _key(KEY_TAB,true)
+	await _frames(1)
+	check(not town.expanded and not _world.tab_held, "按下 Tab 不抢先打开城镇")
+	await _tap(KEY_ESCAPE)
+	await _key(KEY_TAB,false)
+	check(not town.expanded and not _world.pause_menu.visible, "短按途中撤销")
 	await _wheel(-1,"Wheel")
 	check(not paused and not _hero.world_ui_blocked and not _world.map_open and not _world.sheet_open and not _book.visible, "不选直接松开")
 	await _wheel(0,"WheelSkills")
@@ -86,7 +92,7 @@ func _run() -> void:
 	await _shot("Skills")
 	await _click("Tab_party")
 	check(_book._body.has_node("Skill_医术") and not _book._body.has_node("Skill_盾防"), "队伍技能筛选")
-	await _tap(KEY_F)
+	await _tap(KEY_TAB)
 	await _wheel(3,"WheelItems")
 	check(_book.visible and _book.page == "bag" and paused, "向左物品")
 	check(_book.section=="items" and not _book._buttons.has("inn"), "物品页独立分组")
@@ -110,26 +116,26 @@ func _run() -> void:
 	await _tap(KEY_RIGHT)
 	check(_world.sheet_panel.page == "route" and _world.sheet_panel._labels.place.text == "咸阳", "行程显示当前城镇")
 	await _shot("Route")
-	await _tap(KEY_F)
+	await _tap(KEY_TAB)
 	await _wheel(2,"WheelMap")
 	check(_world.map_open and _hero.world_ui_blocked and not town.visible, "向下地图")
 	await _mouse(MOUSE_BUTTON_WHEEL_UP,Vector2(600,350))
 	await _tap(KEY_X)
 	check(_game.gear.snapshot() == saved, "地图滚轮与快捷键不改装备")
-	await _tap(KEY_F)
-	check(not _world.map_open and not _hero.world_ui_blocked and not _hero.riding, "F 关闭地图不误上马")
-	await _key(KEY_F,true)
+	await _tap(KEY_TAB)
+	check(not _world.map_open and not _hero.world_ui_blocked and not _hero.riding, "Tab 关闭地图不误上马")
+	await _key(KEY_TAB,true)
 	await create_timer(0.34).timeout
 	await _tap(KEY_RIGHT)
 	check(_world.tab_sel == 1,"方向键辅助选择")
 	await _tap(KEY_ESCAPE)
-	await _key(KEY_F,false)
+	await _key(KEY_TAB,false)
 	check(not _world.sheet_open and not _hero.world_ui_blocked and not _world.pause_menu.visible and not _hero.riding, "Esc 撤销轮盘不误暂停")
-	await _key(KEY_F,true)
+	await _key(KEY_TAB,true)
 	await create_timer(0.34).timeout
 	await _press_mouse(MOUSE_BUTTON_RIGHT,true)
 	await _press_mouse(MOUSE_BUTTON_RIGHT,false)
-	await _key(KEY_F,false)
+	await _key(KEY_TAB,false)
 	check(not _world.tab_held and not _hero.is_blocking and not _hero.riding, "右键取消")
 	await _hold_checks()
 	await _town_checks()

@@ -9,8 +9,11 @@ const Palace := preload("res://scripts/core/palace_ui.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Growth := preload("res://scripts/world/world_growth.gd")
+const UI := preload("res://scripts/core/journey_ui.gd")
+const InventoryView := preload("res://scripts/core/inventory_view.gd")
 const Preview := preload("res://scripts/core/attire_preview.gd")
 const Icons := preload("res://assets/carry/icons.res")
+const ArmorIcons := preload("res://assets/actors/armor_icons.res")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const SIZE := Vector2(1104, 654)
 const PAPER := Color("181a18fa")
@@ -37,7 +40,7 @@ const LEARNING := {
 	"烹饪":"备好军粮后，在等待时选择烹饪。每级增加半种有效军粮。", "教练":"在城镇晋升士兵。同行教练的等级可与自身叠加。",
 }
 const TOWN := ["market", "horses", "produce", "forge", "smith", "inn"]
-const FILTERS := {"":"全部", "头":"头部", "身":"身甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手"}
+const FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手"}
 const TIER := ["","一阶","二阶","三阶","四阶","五阶","六阶"]
 var page := "bag"
 var section := "items"
@@ -68,6 +71,11 @@ var _scroll := 0
 var _stamp: Label
 var _heading: Label
 var _resources: Label
+var _inventory := InventoryView.new()
+var _veil := UI.veil()
+var _board_style: StyleBoxFlat
+var _wide := 1280.0
+var _expanded := false
 var _selected_color := Color("584127")
 
 
@@ -84,6 +92,7 @@ func _ready() -> void:
 	var style := _box(PAPER, Color("ba9253"))
 	style.shadow_color = Color("0908058e")
 	style.shadow_size = 16
+	_board_style = style
 	_paper.add_theme_stylebox_override("panel", style)
 	_root.add_child(_paper)
 	_paper.draw.connect(_trim)
@@ -103,12 +112,29 @@ func _layout() -> void:
 	Palace.cancel(_paper)
 	if is_instance_valid(trade):
 		trade.fit()
+	if _expanded:
+		var k := maxf(.01, minf(_root.size.x / UI.SIZE.x, _root.size.y / UI.SIZE.y))
+		var width := maxf(UI.SIZE.x, _root.size.x / k)
+		var changed := not is_equal_approx(_wide, width) and _paper.size.x == _wide
+		_wide = width
+		_paper.size = Vector2(width, UI.SIZE.y)
+		_paper.scale = Vector2.ONE * k
+		_paper.position = Vector2(0.0, (_root.size.y - UI.SIZE.y * k) * .5).round()
+		_header.size = Vector2(width, 100)
+		_body.size = _paper.size
+		_veil.set_shader_parameter("side_width", 540.0 / width)
+		Palace.at(_header.get_node("Close"), width-165, 32, 122, 43)
+		if changed and visible and _game != null and page == "bag":
+			_rebuild(true)
+		return
 	var k := minf(1.12, minf(_root.size.x / (SIZE.x + 36.0), _root.size.y / (SIZE.y + 36.0)))
 	_paper.scale = Vector2.ONE * k
 	_paper.position = ((_root.size - SIZE * k) * 0.5).round()
 
 
 func _trim() -> void:
+	if _expanded:
+		return
 	_paper.draw_rect(Rect2(6, 6, SIZE.x - 12, SIZE.y - 12), Color("75552f"), false)
 	for x in [12.0, SIZE.x - 12]:
 		for y in [12.0, SIZE.y - 12]:
@@ -222,10 +248,10 @@ func show_book(game: Campaign, hero: Node3D, place: Dictionary, which: String) -
 	visible = true
 	_filter = ""
 	selected = ""
-	_layout()
 	_paper.visible = which not in TradePanel.Trade.STORES
 	if not _paper.visible:
 		section = "town"
+		_presentation(false)
 		page = which
 		_buttons.clear()
 		_erase(_nav)
@@ -245,20 +271,62 @@ func cancel_trade() -> void:
 		trade = null
 
 
+func _presentation(full: bool) -> void:
+	Palace.cancel(_body)
+	_expanded = full
+	_root.material = _veil if full else null
+	_root.color = Color.WHITE if full else Color("0a0f11bc")
+	_paper.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if full else _board_style)
+	_paper.queue_redraw()
+	_stamp.visible = not full
+	_resources.visible = not full
+	var close_button := _header.get_node("Close") as Button
+	if full:
+		Palace.at(_body, 0, 0, 1280, 720)
+		Palace.at(_heading, 47, 25, 145, 60)
+		_heading.add_theme_font_override("font", Palace.font("title"))
+		_heading.add_theme_font_size_override("font_size", 43)
+		Palace.at(_nav, 199, 37, 341, 42)
+		Palace.at(_status, 47, 665, 755, 36)
+		UI.open_button(close_button, false, 18)
+	else:
+		_paper.size = SIZE
+		_header.size = Vector2(SIZE.x, 133)
+		Palace.at(_body, 0, 135, SIZE.x, 455)
+		Palace.at(_heading, 92, 17, 340, 51)
+		_heading.add_theme_font_override("font", Palace.font("script"))
+		_heading.add_theme_font_size_override("font_size", 26)
+		Palace.at(_nav, 32, 83, 1040, 39)
+		Palace.at(_status, 34, 596, 1036, 40)
+		Palace.at(close_button, 965, 24, 108, 38)
+		close_button.add_theme_stylebox_override("normal", _box(RAISED, LINE))
+		close_button.add_theme_stylebox_override("hover", _box(Color("493a28"), GOLD))
+	_layout()
+
+
+func _notification(what: int) -> void:
+	if _expanded and section == "items" and what in [Node.NOTIFICATION_DRAG_BEGIN, Node.NOTIFICATION_DRAG_END]:
+		_inventory.drag_changed(what == Node.NOTIFICATION_DRAG_BEGIN)
+
+
 func _enter(which: String) -> void:
 	section = "items" if which == "bag" else "skills" if which == "study" else "town"
 	if which == "smith":
 		which = "forge"
 	_tab_key = which
+	_presentation(section == "items")
 	var tabs := _tabs()
 	_erase(_nav)
 	_buttons.clear()
-	var step := 1048.0 / float(maxi(1,tabs.size()))
+	var step := (_nav.size.x if _expanded else 1048.0) / float(maxi(1,tabs.size()))
 	for i in tabs.size():
 		var id: String = tabs.keys()[i]
 		_buttons[id] = _button(_nav, "Tab_" + id, tabs[id], roundf(i*step), 0, floorf(step)-8, 39, open_page.bind(id))
 		_buttons[id].add_theme_font_override("font", Palace.font("script"))
 		_buttons[id].add_theme_font_size_override("font_size", 21)
+		if _expanded:
+			UI.open_button(_buttons[id], false, 23)
+			UI.accent(_buttons[id])
 	open_page(which)
 
 
@@ -273,6 +341,11 @@ func _dismiss() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or event.echo:
+		return
+	if get_viewport().gui_is_dragging():
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			get_viewport().gui_cancel_drag()
+		get_viewport().set_input_as_handled()
 		return
 	if event.keycode not in [KEY_ESCAPE, KEY_F, KEY_TAB, KEY_I, KEY_C, KEY_P, KEY_J, KEY_B, KEY_LEFT, KEY_RIGHT]:
 		return
@@ -364,6 +437,9 @@ func _update_title() -> void:
 		var b: Button = _buttons[key]
 		b.disabled = city.is_empty() and key in TOWN
 		b.tooltip_text = "进城后可用" if b.disabled else ""
+		if _expanded:
+			UI.mark(b, key == _tab_key)
+			continue
 		b.add_theme_stylebox_override("normal", _box(RED if key == _tab_key else RAISED, GOLD if key == _tab_key else Color("544b39")))
 		b.add_theme_color_override("font_color", Color("fff1cc") if key == _tab_key else MUTED)
 
@@ -384,7 +460,9 @@ func _rebuild(keep: bool) -> void:
 		_preview = null
 	_message("按 Esc 返回街道")
 	match page:
-		"bag", "forge":
+		"bag":
+			_inventory.build(self, _wide)
+		"forge":
 			if _tab_key == "smith":
 				_smith()
 			else:
@@ -444,8 +522,8 @@ func _equipment() -> void:
 		ids.sort_custom(func(a, b): return _gear.condition(a) < _gear.condition(b))
 	for i in FILTERS.size():
 		var key: String = FILTERS.keys()[i]
-		var x := 32 + 49 * i
-		var b := _button(_body, "Filter" + str(i), FILTERS[key], x, 10, 46, 33, _set_filter.bind(key), _filter == key)
+		var x := 32 + 44 * i
+		var b := _button(_body, "Filter" + str(i), FILTERS[key], x, 10, 42, 33, _set_filter.bind(key), _filter == key)
 		b.add_theme_font_size_override("font_size", 14)
 	_rect(_body, 438, 9, 1, 424, Color("59452d"))
 	_rect(_body, 736, 9, 1, 424, Color("59452d"))
@@ -472,6 +550,8 @@ func _equipment() -> void:
 	if not is_instance_valid(_preview):
 		_preview = Preview.new()
 		_preview.name = "Fitting"
+	_preview.large = false
+	_preview.queue_redraw()
 	_body.add_child(_preview)
 	_preview.position = Vector2(449, 3)
 	_preview.size = Vector2(277, 337)
@@ -500,7 +580,8 @@ func _equipment() -> void:
 
 func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 	var pole := Profile.pole_style(id)
-	if pole == "" and not Icons.has_animation(id):
+	var album := ArmorIcons if ArmorIcons.has_animation(id) else Icons
+	if pole == "" and not album.has_animation(id):
 		# 原有双手剑没有配套图标，用同一材质的细线徽记补齐。
 		var seal := _layer(parent, x, y, side, side)
 		seal.draw.connect(func():
@@ -514,7 +595,7 @@ func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 		return
 	var icon := TextureRect.new()
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.texture = Palace.art("weapon_" + pole) if pole != "" else Icons.get_frame_texture(id, 0)
+	icon.texture = Palace.art("weapon_" + pole) if pole != "" else album.get_frame_texture(id, 0)
 	icon.position = Vector2(x,y)
 	icon.size = Vector2.ONE * side
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -571,6 +652,9 @@ func _show_rack(garments: Dictionary, id: String, dest: String) -> void:
 
 
 func _select_item(id: String, keep_slot := false) -> void:
+	if page == "bag":
+		_inventory.select(id, keep_slot)
+		return
 	if not keep_slot:
 		_replace = ""
 	selected = id
@@ -829,4 +913,3 @@ func _study() -> void:
 func _inspect_skill(key: String) -> void:
 	_skill = key
 	_rebuild(false)
-

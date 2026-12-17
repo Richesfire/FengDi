@@ -226,18 +226,21 @@ func _run() -> void:
 			check(icon.get_parent().size.y >= icon.size.y and icon.position.x + icon.size.x <= icon.get_parent().size.x, "图标不越界")
 	await _shot("Bag")
 	await _tap(KEY_ESCAPE)
-	await create_timer(1.9).timeout
+	await _wait_kit()
 	check(_hero.loadout.single() and _hero.loadout.shield and not _hero.loadout.busy() and not paused, "退出行囊自动换剑盾")
 	check(_hero.skeleton.has_node("Wear_身") and _hero.skeleton.get_node("Wear_身").visible, "角色外形")
 	await _shot("Equipped")
 	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
 	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
+	check(not _game.gear.use_shield and _hero.loadout.busy(), "连滚只发起一次收盾动作")
+	await _wait_kit()
 	check(not _hero.loadout.shield and not _game.gear.use_shield, "连滚两格只收盾一次")
 	await create_timer(0.32).timeout
 	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
+	await _wait_kit()
 	check(_hero.loadout.shield and _game.gear.use_shield, "再滚出盾")
 	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640, 360))
-	await create_timer(1.75).timeout
+	await _wait_kit()
 	check(_hero.loadout.held == "back" and not _hero.loadout.shield, "上滚换主手")
 	await _tap(KEY_X)
 	await create_timer(0.92).timeout
@@ -248,11 +251,11 @@ func _run() -> void:
 	await _tap(KEY_1)
 	check(_game.gear.drawn=="back","数字键不选携行格")
 	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640,360))
-	await create_timer(1.05).timeout
+	await _wait_kit()
 	check(_hero.loadout.shield and _hero.loadout.current_id == "" and _hero.loadout.rig.socket_for("w_greatsword_t1") == "UpperChest"
 			and _hero.loadout.rig.socket_for("w_shield_t1") == "LeftUpperArm", "下滚收双手，左臂有盾，右手空")
 	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640,360))
-	await create_timer(1.65).timeout
+	await _wait_kit()
 	check(_hero.loadout.shield and _hero.loadout.single(), "直接换回剑盾")
 	var maxhp := float(_hero.max_health)
 	_hero.take_damage(30)
@@ -266,6 +269,14 @@ func _run() -> void:
 	print("[城镇实测] 核对 ", _checks, " 项，失败 ", _errors)
 	print("[城镇实测] ", "PASS" if _errors == 0 else "FAIL")
 	quit(0 if _errors == 0 else 1)
+
+
+func _wait_kit() -> void:
+	for i in 4 * Engine.physics_ticks_per_second:
+		await physics_frame
+		if not _hero.loadout.busy():
+			return
+	check(false, "主世界换装没有按时结束")
 
 
 func _wait() -> void:
@@ -447,7 +458,7 @@ func _four_slots() -> void:
 	await _tap(KEY_X)
 	check(_game.gear.snapshot() == in_bag, "行囊内滚轮和 X 不干扰角色")
 	await _tap(KEY_ESCAPE)
-	await create_timer(1.65).timeout
+	await _wait_kit()
 	check(_hero.loadout.held == "bow" and not _hero.has_weapon and not _hero.loadout.shield, "换弓自动收盾")
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
@@ -477,6 +488,6 @@ func _four_slots() -> void:
 		check(_game.gear.arrow_count("w_arrow_t1") == left - 1 and not _hero.loadout.busy()
 				and not _hero.loadout.rig.fetched.visible, "短按完成一发并复位 " + source)
 	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640,360))
-	await create_timer(1.65).timeout
+	await _wait_kit()
 	check(_hero.loadout.shield and _hero.loadout.held == "side" and not _hero.loadout.rig.fetched.visible, "滚轮换回剑盾，箭自动归位")
 	await _shot("WorldKit")

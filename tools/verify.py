@@ -233,6 +233,7 @@ def run_scenarios(world=False, gameplay=False) -> int:
         ("campaign_test", ["--", "--fresh"], "[城务] PASS"),
         ("wagon_train_test", ["--", "--fresh"], "[马车] PASS"),
         ("outfit_test", ["--", "--fresh"], "[衣装] PASS"),
+        ("armor_motion_test", ["--", "--fresh"], "[甲片] PASS"),
         ("loadout_test", ["--", "--fresh"], "[剑盾] PASS"),
         ("campaign_scene_test", common + ["--choose-origin", "--at=108.71,34.33"], "[城镇实测] PASS"),
         ("navigation_scene_test", common + ["--choose-origin", "--at=108.71,34.33"], "[导航] PASS"),

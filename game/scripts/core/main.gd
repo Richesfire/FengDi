@@ -2,7 +2,7 @@ extends Node3D
 
 const Palace := preload("res://scripts/core/palace_ui.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
-## 主控：主菜单 → 游戏；小地图、F 轮盘、Tab 城务、大地图与世界时间
+## 主控：主菜单 → 游戏；小地图、Tab 轮盘与城务、大地图与世界时间
 
 const TG := preload("res://scripts/world/terrain_gen.gd")
 const CityScript := preload("res://scripts/world/city.gd")
@@ -31,6 +31,7 @@ const Recruitment := preload("res://scripts/world/recruitment.gd")
 const RecruitStreet := preload("res://scripts/world/recruit_street.gd")
 const CommandMenu := preload("res://scripts/core/command_menu.gd")
 var commands: CommandMenu
+const GroundItems := preload("res://scripts/world/ground_items.gd")
 const FieldColumn := preload("res://scripts/world/field_column.gd")
 const RecruitDialog := preload("res://scripts/core/recruit_dialog.gd")
 const InformationSheet := preload("res://scripts/core/information_sheet.gd")
@@ -47,7 +48,7 @@ const MARCH_KM_PARTY := 30.0       # 带部队步行
 const MARCH_KM_CART := 22.0        # 带辎重车
 ## 玩家离网格中心超过这个距离就重建（碰撞跟着玩家走）
 const RECENTER_R := 4000.0
-## 长按 F 的轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
+## 长按 Tab 的轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
 const TAB_MOVE_MIN := 8.0
 const TAB_DIR_BIAS := 1.45
 const CLOCK_START := WorldTime.START      # 公元前 209 年正月初一辰时
@@ -92,6 +93,7 @@ var armies := WorldArmies.new(world_time)
 var recruitment := Recruitment.new(world_time, armies)
 var recruit_street: RecruitStreet
 var field_column: FieldColumn
+var ground_items: GroundItems
 var recruit_dialog: RecruitDialog
 var _talking := {}
 var _recruit_hud: Array[CanvasLayer] = []
@@ -179,7 +181,8 @@ var _map_mat: ShaderMaterial
 var _dead := false
 
 var tab_held := false
-var f_hold := 0.0
+const TAB_HOLD_MS := 230
+var _tab_since := -1
 var tab_sel := -1
 var _wheel_hidden: Array[CanvasLayer] = []
 # 信息类页面。物品与技能使用对应的行囊、修习界面。
@@ -370,6 +373,8 @@ func _enter_soul() -> void:
 		return
 	_short_interact = false
 	_soul = true
+	if ground_items != null:
+		ground_items.clear_prompt()
 	if field_column != null:
 		field_column.clear_prompt()
 	player.release_world_controls()
@@ -830,7 +835,7 @@ func _build_ui() -> void:
 	toast_timer.timeout.connect(func() -> void: toast_label.visible = false)
 	add_child(toast_timer)
 
-	# 长按 F 打开四向轮盘。单独一层，打开时隐去世界 HUD。
+	# 长按 Tab 打开四向轮盘。单独一层，打开时隐去世界 HUD。
 	var wheel_layer := CanvasLayer.new()
 	wheel_layer.layer = 48
 	add_child(wheel_layer)
@@ -1826,6 +1831,10 @@ func _start_game() -> void:
 			field_column.name = "FieldColumn"
 			add_child(field_column)
 			field_column.setup(campaign, player, recruit_street, _column_ground)
+			ground_items = GroundItems.new()
+			ground_items.name = "GroundItems"
+			add_child(ground_items)
+			ground_items.setup(campaign, player, terrain, _column_ground)
 			commands = CommandMenu.new()
 			ui_layer.add_child(commands)
 			commands.setup(self)
@@ -2096,6 +2105,22 @@ func _input(e: InputEvent) -> void:
 			sheet_panel._division_name.release_focus()
 			get_viewport().set_input_as_handled()
 		return
+	if _tab_since >= 0 and not tab_held:
+		if e is InputEventKey and e.keycode == KEY_TAB:
+			if not e.pressed:
+				var elapsed := Time.get_ticks_msec() - _tab_since
+				_tab_since = -1
+				if elapsed < TAB_HOLD_MS and _can_wheel() and not journey.town().is_empty():
+					journey.open_town()
+			get_viewport().set_input_as_handled()
+			return
+		if e is InputEventKey and e.pressed and not e.echo:
+			_tab_since = -1
+			if e.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				return
+		elif e is InputEventMouseButton and e.pressed:
+			_tab_since = -1
 	if tab_held:
 		_wheel_input(e)
 		get_viewport().set_input_as_handled()
@@ -2108,8 +2133,9 @@ func _input(e: InputEvent) -> void:
 			if commands != null and not sheet_open and not journey.book.visible and not recruit_dialog.visible and commands.handle(e.keycode):
 				get_viewport().set_input_as_handled()
 				return
-			if e.keycode == KEY_TAB and journey != null and not sheet_open:
-				journey.open_town()
+			if e.keycode == KEY_TAB and _can_wheel():
+				_short_interact = false
+				_tab_since = Time.get_ticks_msec()
 				get_viewport().set_input_as_handled()
 				return
 			if e.keycode in [KEY_I, KEY_J, KEY_C, KEY_B] and journey != null:
@@ -2120,16 +2146,16 @@ func _input(e: InputEvent) -> void:
 				_open_map()
 				get_viewport().set_input_as_handled()
 				return
-		if map_open and e.keycode == KEY_M:
+		if map_open and e.keycode in [KEY_M, KEY_TAB]:
 			_close_map()
 			get_viewport().set_input_as_handled()
 			return
 		if sheet_open and sheet_panel.cargo.visible:
-			if e.keycode in [KEY_ESCAPE, KEY_P, KEY_F]:
+			if e.keycode in [KEY_ESCAPE, KEY_P, KEY_F, KEY_TAB]:
 				_close_sheet()
 			get_viewport().set_input_as_handled()
 			return
-		if sheet_open and (e.keycode in [KEY_ESCAPE, KEY_F] or (e.keycode == KEY_P and army_sheet.visible)):
+		if sheet_open and (e.keycode in [KEY_ESCAPE, KEY_F, KEY_TAB] or (e.keycode == KEY_P and army_sheet.visible)):
 			_close_sheet()
 			get_viewport().set_input_as_handled()
 			return
@@ -2198,9 +2224,8 @@ func _input(e: InputEvent) -> void:
 				if map_open:
 					_close_map()
 					return
-				# 按住时不触发骑乘，松开后再区分交互和轮盘。
+				# F 只交互；松开时确认仍对准有效对象。
 				_short_interact = k.is_action("interact")
-				f_hold = 0.0
 				return
 			var tap := _short_interact
 			_short_interact = false
@@ -2211,11 +2236,17 @@ func _input(e: InputEvent) -> void:
 						_begin_recruit(ticket)
 				else:
 					var number := field_column.target() if field_column != null and not _traveling else 0
+					var piece := ground_items.target() if ground_items != null and not _traveling else 0
 					if number > 0:
 						_open_sheet("cargo",number)
-					else:
+					elif piece > 0:
+						var pickup := ground_items.collect(piece)
+						if pickup.ok:
+							_save_game()
+							_update_hud()
+						toast(pickup.message)
+					elif not _traveling:
 						player.call("interact_mount")
-			f_hold = 0.0
 			return
 		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
 			# 退格：进/出灵魂观察
@@ -2257,6 +2288,8 @@ func _open_sheet(kind: String, vehicle := 0) -> void:
 	if kind == "cargo" and not sheet_panel.display_cart(self,vehicle):
 		return
 	_short_interact = false
+	if ground_items != null:
+		ground_items.clear_prompt()
 	if field_column != null:
 		field_column.clear_prompt()
 	if not sheet_open and player != null:
@@ -2370,9 +2403,13 @@ func _open_map() -> void:
 		terrain.visible = false
 	if _stream_tiles != null:
 		_stream_tiles.visible = false
+	if ground_items != null:
+		ground_items.clear_prompt()
 	if field_column != null:
 		field_column.clear_prompt()
 		field_column.visible = false
+	if ground_items != null:
+		ground_items.visible = false
 	# 每次开图都清一次图标缓存：换了同名 PNG 也能立刻生效
 	_icon_cache.clear()
 	_panel_default()          # 默认就显示咸阳的详情页
@@ -2406,6 +2443,8 @@ func _close_map() -> void:
 		_stream_tiles.visible = true
 	if field_column != null:
 		field_column.visible = true
+	if ground_items != null:
+		ground_items.visible = true
 	# 回到游戏就把鼠标锁回去，否则关图后摄像机不跟鼠标
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -4545,7 +4584,7 @@ func _process(delta: float) -> void:
 			if _perf_n >= 10:
 				print("[perf] 结束（10 行）")
 				get_tree().quit()
-	_f_hold_tick()
+	_tab_hold_tick()
 	if _flags.has("--proftime") and delta > 0.025:
 		print("[proftime] 帧 %.1f ms | HUD %.1f ms | fps %.0f"
 				% [delta * 1000.0, _t_hud / 1000.0, 1.0 / maxf(delta, 0.001)])
@@ -4636,6 +4675,8 @@ func _process(delta: float) -> void:
 			recruit_street.tick(delta, allow)
 			if field_column != null:
 				field_column.tick(delta,allow and recruit_street._nearest < 0, sheet_open and sheet_panel.cargo.visible)
+			if ground_items != null:
+				ground_items.tick(delta, allow and recruit_street._nearest < 0 and (field_column == null or field_column._shown == 0))
 			if city_hint != null:
 				var guide := recruit_street.guide if recruit_street.inside() else ""
 				var caption := _hint_now
@@ -4692,6 +4733,8 @@ func _refresh_region(force := false, relocated := false) -> void:
 		recruit_street.locate(town, terrain, relocated)
 	if field_column != null and relocated:
 		field_column.reset()
+	if ground_items != null and relocated:
+		ground_items.reset()
 	if city_hint == null:
 		return
 	var label := ""
@@ -4707,16 +4750,22 @@ func _refresh_region(force := false, relocated := false) -> void:
 		city_hint.visible = label != ""
 
 
-func _f_hold_tick() -> void:
-	if state != St.GAME or sheet_open or map_open or _soul or pause_menu.visible or wait_menu.visible \
-			or _traveling or boot_layer != null or not _short_interact or player == null or player.is_defeated():
-		f_hold = 0.0
+func _can_wheel() -> bool:
+	return state == St.GAME and not (sheet_open or map_open or _soul or _traveling) \
+			and boot_layer == null and is_instance_valid(player) and not player.is_defeated() \
+			and is_instance_valid(journey) and not journey.book.visible and not journey.town_menu.expanded \
+			and not (pause_menu.visible or wait_menu.visible or settings_menu.visible or recruit_dialog.visible)
+
+
+func _tab_hold_tick() -> void:
+	if _tab_since < 0 or tab_held:
 		return
-	if tab_held or not Input.is_key_pressed(KEY_F):
+	if not _can_wheel():
+		_tab_since = -1
 		return
-	f_hold += get_process_delta_time()
-	if f_hold < 0.25:
+	if Time.get_ticks_msec() - _tab_since < TAB_HOLD_MS:
 		return
+	_tab_since = -1
 	tab_held = true
 	tab_sel = -1
 	_tab_acc = Vector2.ZERO
@@ -4728,6 +4777,8 @@ func _f_hold_tick() -> void:
 			layer.visible = false
 	if recruit_street != null:
 		recruit_street.show_labels(false)
+	if ground_items != null:
+		ground_items.clear_prompt()
 	if field_column != null:
 		field_column.clear_prompt()
 	var where := (_hint_now + "　　　") if _hint_now != "" else ""
@@ -4736,7 +4787,7 @@ func _f_hold_tick() -> void:
 
 func _cancel_wheel() -> void:
 	_short_interact = false
-	f_hold = 0.0
+	_tab_since = -1
 	if not tab_held:
 		return
 	tab_held = false
@@ -4764,7 +4815,7 @@ func _wheel_input(event: InputEvent) -> void:
 		_cancel_wheel()
 		return
 	elif event is InputEventKey and not event.echo:
-		if event.keycode == KEY_F and not event.pressed:
+		if event.keycode == KEY_TAB and not event.pressed:
 			var choice := tab_sel
 			_cancel_wheel()
 			match choice:
@@ -6040,4 +6091,3 @@ func _map_point_pub(lon: float, lat: float) -> Vector2:
 	# 和地图底图同一个变换（_vec_org/_vec_ppd 是画布投影）。
 	# 别再换成 _lonlat_to_screen_off：那是屏幕坐标，两者不在一个空间。
 	return _vec_org + Vector2((lon + 180.0) * _vec_ppd, (LAT_LIMIT - lat) * _vec_ppy)
-

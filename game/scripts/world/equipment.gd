@@ -8,7 +8,7 @@ extends RefCounted
 ##
 ## 规格：Desktop\文工作区\机制\04_物品与装备_V0.1.md
 ## 数据：res://data/generated/equipment.json（tools/test/gen_equipment.py 生成，别手改）
-##      护甲 30 件来自 甘\作品\护甲属性表_秦.xlsx；武器 18 件来自 04 §2，另有 IAS 双手长剑
+##      原 30 件套表拆出 3 副披膊，来自 甘\作品\护甲属性表_秦.xlsx；武器 18 件来自 04 §2，另有 IAS 双手长剑
 ##
 ## 落在士兵身上的状态全在 soldier["equip"] 这个字典里（party.gd 原样保存它）：
 ##     equip = {
@@ -21,10 +21,10 @@ extends RefCounted
 
 const DATA := "res://data/generated/equipment.json"
 
-## 槽位：护甲五件（04 §3）+ 武器四格（04 §2，可任意搭配，弓要另占一格放箭）
-const ARMOR_SLOTS := ["头", "身", "手", "腿", "内衬"]
+## 槽位：护甲六件（披膊独立）+ 武器四格（04 §2，可任意搭配，弓要另占一格放箭）
+const ARMOR_SLOTS := ["头", "身", "肩", "手", "腿", "内衬"]
 const WEAPON_SLOTS := ["武1", "武2", "武3", "武4"]
-const SLOTS := ["头", "身", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
+const SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
 const PARTS := ["head", "body", "leg"]
 
 const DUR_MAX := 100

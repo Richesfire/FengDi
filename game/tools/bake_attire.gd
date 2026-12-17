@@ -100,10 +100,9 @@ func _append(path: String, part: String, tier: int, mesh: ArrayMesh) -> bool:
 
 
 static func _dye(part: String, tier: int, p: Vector3) -> Color:
-	var plates := ["937953", "684833", "474949", "424b50", "493936", "333941"]
-	var cloth := ["79634f", "82705c", "566462", "575748", "764136", "873e2a"]
-	var panel := Color(plates[tier - 1])
-	var trim := Color("bc9252") if tier >= 4 else Color("816044")
+	# 低模与 12 号试装源共用漆面和朱绦。只按材料分色，品阶靠版型和覆盖。
+	var panel := Color("937953") if tier == 1 else Color("282526")
+	var trim := Color("816044") if tier == 1 else Color("a23826")
 	match part:
 		"头盔":
 			if p.y > 1.915:
@@ -115,11 +114,11 @@ static func _dye(part: String, tier: int, p: Vector3) -> Color:
 			if p.y > 1.452 or p.y < 0.995:
 				return trim
 			if tier >= 3 and fposmod(p.y, 0.065) < 0.010:
-				return panel.lightened(0.15)
+				return panel.lightened(0.04)
 			return panel
-		"内衬": return Color("52463d") if p.y < 0.88 else Color(cloth[tier-1])
+		"内衬": return Color("52463d") if p.y < 0.88 else Color("61574a")
 		"鞋": return Color("372921") if p.y < 0.16 else panel
-		"护臂": return panel if tier > 3 else Color("543926")
+		"护臂": return panel if tier > 1 else Color("543926")
 	return panel
 
 

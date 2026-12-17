@@ -12,6 +12,7 @@ const IDLE := preload("res://action/animations/idle_empty.tres")
 var _view: SubViewport
 var _actor: Node3D
 var _drag := false
+var large := false
 var _equipped := {}
 var _angle := -0.53
 var rig := Rig.new()
@@ -76,7 +77,7 @@ func _ready() -> void:
 
 func fit(garments: Dictionary, current := "", shield := "", quiver := "waist") -> void:
 	_equipped = garments.duplicate()
-	Outfit.apply(_actor, _equipped)
+	Outfit.apply(_actor, _equipped, false)
 	var rack := []
 	for key in ["武1", "武2", "武3", "武4"]:
 		if _equipped.has(key):
@@ -97,7 +98,9 @@ func fit(garments: Dictionary, current := "", shield := "", quiver := "waist") -
 	rig.present(rack, current, shield if current == "" or Profile.accepts_shield(current) else "", quiver)
 	var tall := rack.any(func(id): return Profile.kind(id) == "pole")
 	_cam.fov = 42.0 if tall else (30.0 if not rack.is_empty() else 27.0)
-	_cam.look_at(Vector3(0,1.32 if tall else 0.99,0))
+	if large:
+		_cam.fov = 43.5 if tall else (27.5 if not rack.is_empty() else 25.4)
+	_cam.look_at(Vector3(0,1.42 if tall and large else 1.32 if tall else 0.99,0))
 	_show_pose()
 
 
@@ -117,6 +120,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
+	if large:
+		draw_set_transform(Vector2(size.x * .50, size.y * (.844 if _cam and _cam.fov>32 else .942)), 0, Vector2(1.0,.19))
+		for i in range(13,0,-1):
+			draw_circle(Vector2.ZERO, 10.6*i, Color("0b0a0710"))
+		return
 	var center := Vector2(size.x * 0.5, size.y * 0.47)
 	var radius := size.x * 0.46
 	draw_circle(center, radius, Color("97764313"))
@@ -128,4 +136,3 @@ func _draw() -> void:
 	draw_set_transform(Vector2(size.x * 0.5, size.y * 0.944), 0, Vector2(1.0, 0.175))
 	draw_circle(Vector2.ZERO, 71.0, Color("0a070548"))
 	draw_circle(Vector2.ZERO, 54.0, Color("0a070557"))
-

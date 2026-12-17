@@ -5,11 +5,12 @@
     "armor": "C:\\Users\\12980\\Desktop\\甘\\作品\\护甲属性表_秦.xlsx",
     "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2 + IAS 双手剑 + 双手长杆与双手长枪试用款"
   },
-  "note": "别手改本文件：护甲改 xlsx 重跑脚本；武器改 gen_equipment.py 的 WEAPONS 表",
+  "note": "别手改本文件：整甲改 xlsx，肩甲分摊见 split_shoulders；武器改 gen_equipment.py 的 WEAPONS 表",
   "slots": {
     "armor": [
       "头",
       "身",
+      "肩",
       "手",
       "腿",
       "内衬"
@@ -33,9 +34,9 @@
     "horse_bonus": 15
   },
   "count": {
-    "armor": 30,
+    "armor": 33,
     "weapon": 21,
-    "total": 51
+    "total": 54
   },
   "items": [
     {"kind": "armor", "id": "qin_helm_t1", "name": "秦·布巾", "slot": "头", "head": 4, "body": 0, "leg": 0, "weight": 0.25, "price": 20, "strength": 0, "tier": 1},
@@ -47,9 +48,9 @@
     {"kind": "armor", "id": "qin_body_t1", "name": "秦·布衣", "slot": "身", "head": 0, "body": 8, "leg": 2, "weight": 1.4, "price": 60, "strength": 2, "tier": 1},
     {"kind": "armor", "id": "qin_body_t2", "name": "秦·皮甲", "slot": "身", "head": 0, "body": 15, "leg": 4, "weight": 1.89, "price": 210, "strength": 3, "tier": 2},
     {"kind": "armor", "id": "qin_body_t3", "name": "秦·小札甲", "slot": "身", "head": 0, "body": 26, "leg": 7, "weight": 2.66, "price": 720, "strength": 4, "tier": 3},
-    {"kind": "armor", "id": "qin_body_t4", "name": "秦·札甲", "slot": "身", "head": 0, "body": 40, "leg": 11, "weight": 3.64, "price": 2520, "strength": 5, "tier": 4},
-    {"kind": "armor", "id": "qin_body_t5", "name": "秦·加片札甲", "slot": "身", "head": 0, "body": 61, "leg": 17, "weight": 4.48, "price": 8400, "strength": 7, "tier": 5},
-    {"kind": "armor", "id": "qin_body_t6", "name": "秦·精制札甲", "slot": "身", "head": 0, "body": 92, "leg": 26, "weight": 5.32, "price": 28800, "strength": 9, "tier": 6},
+    {"kind": "armor", "id": "qin_body_t4", "name": "秦·札甲", "slot": "身", "head": 0, "body": 32, "leg": 11, "weight": 2.92, "price": 2020, "strength": 5, "tier": 4},
+    {"kind": "armor", "id": "qin_body_t5", "name": "秦·加片札甲", "slot": "身", "head": 0, "body": 49, "leg": 17, "weight": 3.58, "price": 6720, "strength": 7, "tier": 5},
+    {"kind": "armor", "id": "qin_body_t6", "name": "秦·精制札甲", "slot": "身", "head": 0, "body": 74, "leg": 26, "weight": 4.26, "price": 23040, "strength": 9, "tier": 6},
     {"kind": "armor", "id": "qin_arm_t1", "name": "秦·布袖", "slot": "手", "head": 0, "body": 0, "leg": 0, "weight": 0.12, "price": 12, "strength": 0, "tier": 1},
     {"kind": "armor", "id": "qin_arm_t2", "name": "秦·皮护腕", "slot": "手", "head": 0, "body": 1, "leg": 0, "weight": 0.16, "price": 42, "strength": 0, "tier": 2},
     {"kind": "armor", "id": "qin_arm_t3", "name": "秦·皮护臂", "slot": "手", "head": 0, "body": 1, "leg": 1, "weight": 0.23, "price": 144, "strength": 0, "tier": 3},
@@ -68,6 +69,9 @@
     {"kind": "armor", "id": "qin_cloth_t4", "name": "秦·细麻", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 1.3, "price": 1050, "strength": 0, "tier": 4},
     {"kind": "armor", "id": "qin_cloth_t5", "name": "秦·精细麻", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 1.6, "price": 3500, "strength": 0, "tier": 5},
     {"kind": "armor", "id": "qin_cloth_t6", "name": "秦·丝绸", "slot": "内衬", "head": 0, "body": 1, "leg": 1, "weight": 1.9, "price": 12000, "strength": 0, "tier": 6},
+    {"kind": "armor", "id": "qin_shoulder_t4", "name": "秦·札披膊", "slot": "肩", "head": 0, "body": 8, "leg": 0, "weight": 0.72, "price": 500, "strength": 5, "tier": 4},
+    {"kind": "armor", "id": "qin_shoulder_t5", "name": "秦·加片披膊", "slot": "肩", "head": 0, "body": 12, "leg": 0, "weight": 0.9, "price": 1680, "strength": 7, "tier": 5},
+    {"kind": "armor", "id": "qin_shoulder_t6", "name": "秦·精制披膊", "slot": "肩", "head": 0, "body": 18, "leg": 0, "weight": 1.06, "price": 5760, "strength": 9, "tier": 6},
     {"id": "w_greatsword_t1", "name": "双手长剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 160, "strength": 0},
     {"id": "w_sword_t1", "name": "青铜短剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 80, "strength": 0},
     {"id": "w_sword_t2", "name": "铁剑", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 240, "strength": 0},

@@ -141,8 +141,8 @@ func _cards() -> void:
 	ok(not c.is_empty(), "取得到 s_0001 的卡")
 	for k in ["id", "name", "age", "tier", "morale", "slots", "armor", "weight", "worn", "strength"]:
 		ok(c.has(k), "卡上有 %s" % k)
-	ok((c["slots"] as Dictionary).size() == 9, "九个槽位（五护甲 + 四武器）")
-	for slot in ["头", "身", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]:
+	ok((c["slots"] as Dictionary).size() == 10, "十个槽位（六护甲 + 四武器）")
+	for slot in ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]:
 		ok((c["slots"] as Dictionary).has(slot), "槽位 %s 在" % slot)
 	ok(float(c["weight"]) == 0.0, "没穿东西负重 0")
 	ok(float((c["armor"] as Dictionary)["body"]) == 0.0, "没穿东西护身 0")
@@ -170,14 +170,14 @@ func _equip_flow() -> void:
 	ok(not bool((c2["strength"] as Dictionary)["ok"]), "卡上标了「力量不足」")
 	ok((c2["strength"] as Dictionary)["short"] == ["身"], "标出哪个槽不够：%s" % str((c2["strength"] as Dictionary)["short"]))
 	ok(absf(float((c2["strength"] as Dictionary)["move_mult"]) - 0.9) < 0.001, "移动 −10%（0.9）")
-	ok(absf(float((c2["armor"] as Dictionary)["body"]) - 24.0) < 0.001,
-		"护身受罚 40×0.6 = 24（实际 %s）" % str((c2["armor"] as Dictionary)["body"]))
+	ok(absf(float((c2["armor"] as Dictionary)["body"]) - 19.2) < 0.001,
+		"护身受罚 32×0.6 = 19.2（实际 %s）" % str((c2["armor"] as Dictionary)["body"]))
 
 	# 接上力量之后应该恢复正常
 	equip.set_strength(party.get_soldier("s_0002"), 9)
 	var c3: Dictionary = roster.soldier_card("s_0002")
 	ok(bool((c3["strength"] as Dictionary)["ok"]), "给了力量 9 之后 ok")
-	ok(absf(float((c3["armor"] as Dictionary)["body"]) - 40.0) < 0.001, "护身恢复 40（实际 %s）" % str((c3["armor"] as Dictionary)["body"]))
+	ok(absf(float((c3["armor"] as Dictionary)["body"]) - 32.0) < 0.001, "护身恢复 32（实际 %s）" % str((c3["armor"] as Dictionary)["body"]))
 
 
 # 6) 两个兵不能穿同一件 + 没货被拒

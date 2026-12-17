@@ -5,8 +5,10 @@ const Inventory := preload("res://scripts/world/inventory.gd")
 const Money := preload("res://scripts/world/economy.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
-const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "腿": "足部", "手": "护臂", "内衬": "内衬"}
+const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬"}
 const LIMIT := 80
+const VERSION := 3
+const OLD_SETS := {"qin_body_t4":"qin_shoulder_t4", "qin_body_t5":"qin_shoulder_t5", "qin_body_t6":"qin_shoulder_t6"}
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const SLOTS := Equip.WEAPON_SLOTS
 var table := Equip.new()
@@ -307,6 +309,28 @@ func take_loose(id: String) -> int:
 	return _take_used(id)
 
 
+## 丢弃时必须取中选的那件。穿戴件不能先混入同名散件再按磨损排序。
+func take_piece(id: String, on_body: bool) -> Dictionary:
+	if not table.has_item(id):
+		return {}
+	var left := arrow_count(id, on_body) if Profile.kind(id) == "arrows" else FULL
+	if not on_body:
+		var loose := take_loose(id)
+		return {} if loose < 0 else {"id": id, "dur": loose, "left": left}
+	var dest := equipped_slot(id)
+	if dest == "":
+		return {}
+	var dur := condition(id)
+	if not bag.unequip_from(hero, dest, table):
+		return {}
+	bag.remove_item(id)
+	_worn_ammo.erase(id)
+	if dest in SLOTS:
+		_match_slots("")
+	revision += 1
+	return {"id": id, "dur": dur, "left": left}
+
+
 func _put_used(id: String, durability: int, left := FULL) -> void:
 	var used: Array = _used.get(id, [])
 	var index := used.bsearch(durability)
@@ -463,12 +487,12 @@ func movement() -> float:
 
 
 static func empty_snapshot() -> Dictionary:
-	return {"v": 2, "stock": {}, "equipped": {}, "dur": {}, "used": {}, "main": "",
+	return {"v": VERSION, "stock": {}, "equipped": {}, "dur": {}, "used": {}, "main": "",
 			"shield": "", "arrows": "", "stowed": true, "off_mode": false, "quiver": "waist"}
 
 
 func snapshot() -> Dictionary:
-	var data := {"v": 2, "stock": bag.stock.duplicate(), "equipped": bag.equipped_by("player"),
+	var data := {"v": VERSION, "stock": bag.stock.duplicate(), "equipped": bag.equipped_by("player"),
 			"dur": hero.equip._dur.duplicate(), "used": _used.duplicate(true), "main": _main,
 			"shield": _shield, "arrows": _arrows, "stowed": _stowed, "off_mode": _off_mode, "quiver": quiver}
 	if not _loose_ammo.is_empty():
@@ -516,7 +540,7 @@ func _selection(data: Dictionary, by_slot: Dictionary) -> Dictionary:
 
 
 func restore(data: Variant) -> bool:
-	if not data is Dictionary or (data.get("v") != 1 and data.get("v") != 2):
+	if not data is Dictionary or (data.get("v") != 1 and data.get("v") != 2 and data.get("v") != VERSION):
 		return false
 	for key in ["stock", "equipped", "dur", "used"]:
 		if not data.get(key) is Dictionary:
@@ -564,6 +588,21 @@ func restore(data: Variant) -> bool:
 	for id in wearing:
 		if not dur.has(id) or Profile.kind(id) != "arrows" or not Armies._whole(wearing[id]) or wearing[id] >= FULL:
 			return false
+	# v1/v2 披膊原属整甲。只改通过校验的局部副本，散件与穿戴件保留各自磨损。
+	if data.v != VERSION:
+		if by_slot.has("肩"):
+			return false
+		for coat: String in OLD_SETS:
+			var guard: String = OLD_SETS[coat]
+			if stock.has(guard):
+				return false
+			if stock.has(coat):
+				stock[guard] = stock[coat]
+				if used.has(coat):
+					used[guard] = used[coat].duplicate()
+			if by_slot.get("身") == coat:
+				by_slot["肩"] = guard
+				dur[guard] = dur[coat]
 	var selected := _selection(data, by_slot)
 	if selected.is_empty():
 		return false

@@ -85,14 +85,14 @@ func _signature() -> void:
 func _load() -> void:
 	var e := Equip.new()
 	ok(e.load_tables(DATA), "load_tables(equipment.json) 成功")
-	ok(e.item_count() == 51, "共 51 件（护甲 30 + 武器 21，实际 %d）" % e.item_count())
+	ok(e.item_count() == 54, "共 54 件（护甲 33 + 武器 21，实际 %d）" % e.item_count())
 	ok(e.has_item("qin_body_t4"), "有 qin_body_t4（秦·札甲）")
 	ok(e.has_item("w_sword_t1"), "有 w_sword_t1")
 	ok(not e.has_item("没有这件"), "没有的 id → has_item false")
 	ok(not e.load_tables("res://data/generated/没有这个表.json"), "读不存在的表返回 false")
 
-	# 5 槽 × 6 档，且每件字段齐
-	for slot in ["头", "身", "手", "腿", "内衬"]:
+	# 五个常规部位各六阶，独立肩甲从四阶开始
+	for slot in ["头", "身", "肩", "手", "腿", "内衬"]:
 		var n := 0
 		var tiers := {}
 		for id in e.to_dict()["items"].keys():
@@ -100,16 +100,19 @@ func _load() -> void:
 			if str(it["slot"]) == slot:
 				n += 1
 				tiers[int(it["tier"])] = true
-		ok(n == 6, "%s：6 档（实际 %d）" % [slot, n])
-		ok(tiers.size() == 6, "%s：T1–T6 各一件" % slot)
+		var first := 4 if slot == "肩" else 1
+		ok(n == 7 - first, "%s：%d 档（实际 %d）" % [slot, 7 - first, n])
+		for tier in range(first, 7):
+			ok(tiers.has(tier), "%s：T%d 存在" % [slot, tier])
 
 	# 数值抽查（对甘的表）
 	var h4: Dictionary = e.get_item("qin_helm_t4")
 	ok(int(h4["head"]) == 20 and near(float(h4["weight"]), 0.65, 0.001) and int(h4["price"]) == 840,
 		"qin_helm_t4 = 护头20 / 负重0.65 / 价840")
 	var b6: Dictionary = e.get_item("qin_body_t6")
-	ok(int(b6["body"]) == 92 and int(b6["strength"]) == 9 and int(b6["price"]) == 28800,
-		"qin_body_t6 = 护身92 / 需力9 / 价28800")
+	var g6: Dictionary = e.get_item("qin_shoulder_t6")
+	ok(int(b6["body"] + g6["body"]) == 92 and int(b6["strength"]) == 9 and int(g6["strength"]) == 9 and int(b6["price"] + g6["price"]) == 28800,
+		"六阶身甲与肩甲合计护身92 / 需力9 / 价28800")
 
 
 # 3) 槽位规则
@@ -137,7 +140,7 @@ func _slots() -> void:
 func _full_t4() -> void:
 	var e = fresh()
 	var s := soldier(9)
-	for pair in [["头", "qin_helm_t4"], ["身", "qin_body_t4"], ["手", "qin_arm_t4"],
+	for pair in [["头", "qin_helm_t4"], ["身", "qin_body_t4"], ["肩", "qin_shoulder_t4"], ["手", "qin_arm_t4"],
 			["腿", "qin_boot_t4"], ["内衬", "qin_cloth_t4"]]:
 		ok(e.equip(s, pair[0], pair[1]), "穿 T4 %s" % pair[0])
 	var w := e.total_weight(s)
@@ -148,12 +151,13 @@ func _full_t4() -> void:
 	ok(near(float(st["need"]), 5.0, 0.01), "需求力量取最大 = 5（实际 %d）" % int(st["need"]))
 
 
-# 5) 防护值：五件都算，含护臂/内衬的二级贡献
+# 5) 防护值：六件都算，含护臂/内衬的二级贡献
 func _armor_value() -> void:
 	var e = fresh()
 	var s := soldier(9)
 	e.equip(s, "头", "qin_helm_t4")     # head 20
-	e.equip(s, "身", "qin_body_t4")     # body 40 / leg 11
+	e.equip(s, "身", "qin_body_t4")     # body 32 / leg 11
+	e.equip(s, "肩", "qin_shoulder_t4") # body 8
 	e.equip(s, "手", "qin_arm_t4")      # body 2  / leg 1  / weight 0.31
 	e.equip(s, "腿", "qin_boot_t4")     # leg 15
 	e.equip(s, "内衬", "qin_cloth_t4")   # 0/0/0 / weight 1.3
@@ -173,14 +177,15 @@ func _durability() -> void:
 	var e = fresh()
 	var s := soldier(9)
 	e.equip(s, "身", "qin_body_t4")
+	e.equip(s, "肩", "qin_shoulder_t4")
 	e.equip(s, "手", "qin_arm_t4")
 	ok(e.durability(s, "身") == 100, "新穿的耐久 100")
 	ok(near(e.armor_value(s, "身"), 42.0, 0.001), "磨损前护身 42")
 
 	var d: Dictionary = s["equip"]
 	d["_dur"]["qin_body_t4"] = 0
-	ok(near(e.armor_value(s, "身"), 22.0, 0.001),
-		"耐久 0 → 身甲 40×0.5 + 护臂 2 = 22（实际 %s）" % snappedf(e.armor_value(s, "身"), 0.01))
+	ok(near(e.armor_value(s, "身"), 26.0, 0.001),
+		"耐久 0 → 身甲 32×0.5 + 完好肩甲 8 + 护臂 2 = 26（实际 %s）" % snappedf(e.armor_value(s, "身"), 0.01))
 	ok(e.durability(s, "身") == 0, "durability(身) = 0")
 
 	# 掉耐久：2 次命中 → 两件各 −1
@@ -204,13 +209,14 @@ func _strength() -> void:
 	var s := soldier(2)          # 力 2：T4 身甲要 5，靴要 4
 	e.equip(s, "头", "qin_helm_t4")   # 需 0
 	e.equip(s, "身", "qin_body_t4")   # 需 5
+	e.equip(s, "肩", "qin_shoulder_t4")
 	e.equip(s, "手", "qin_arm_t4")    # 需 0
 	e.equip(s, "腿", "qin_boot_t4")   # 需 4
 	var st := e.check_strength(s)
 	ok(not bool(st["ok"]), "力量 2 < 需求 5 → 不足")
 	ok(int(st["need"]) == 5, "需求力量 5")
 	ok(int(st["have"]) == 2, "现有力量 2")
-	ok((st["short"] as Array).size() == 2, "不足的槽位 2 个（身/腿）")
+	ok((st["short"] as Array).size() == 3, "不足的槽位 3 个（身/肩/腿）")
 	ok(near(float(st["move_mult"]), 0.9, 0.001), "移动 −10%（0.9）")
 	ok(near(e.armor_value(s, "身"), 26.0, 0.001),
 		"护身 = 40×0.6 + 2 = 26（实际 %s）" % snappedf(e.armor_value(s, "身"), 0.01))
@@ -221,6 +227,7 @@ func _strength() -> void:
 	# 耐久 0 与力量不足叠乘
 	var d: Dictionary = s["equip"]
 	d["_dur"]["qin_body_t4"] = 0
+	d["_dur"]["qin_shoulder_t4"] = 0
 	ok(near(e.armor_value(s, "身"), 12.0 + 2.0, 0.001),
 		"耐久 0 + 力量不足 → 40×0.5×0.6 + 2 = 14（实际 %s）" % snappedf(e.armor_value(s, "身"), 0.01))
 
@@ -240,8 +247,8 @@ func _sell() -> void:
 	var e = fresh()
 	ok(e.sell_price("qin_helm_t1", 0) == 10, "布巾 20 → 交易 0 卖 10（实际 %d）" % e.sell_price("qin_helm_t1", 0))
 	ok(e.sell_price("qin_helm_t1", 10) == 13, "交易 10 → 10×1.3 = 13（实际 %d）" % e.sell_price("qin_helm_t1", 10))
-	ok(e.sell_price("qin_body_t6", 0) == 14400, "精制札甲 28800 → 14400（实际 %d）" % e.sell_price("qin_body_t6", 0))
-	ok(e.sell_price("qin_body_t6", 20) == 23040, "交易 20 → 28800×0.5×1.6 = 23040（实际 %d）" % e.sell_price("qin_body_t6", 20))
+	ok((e.sell_price("qin_body_t6", 0) + e.sell_price("qin_shoulder_t6", 0)) == 14400, "精制札甲 28800 → 14400（实际 %d）" % (e.sell_price("qin_body_t6", 0) + e.sell_price("qin_shoulder_t6", 0)))
+	ok((e.sell_price("qin_body_t6", 20) + e.sell_price("qin_shoulder_t6", 20)) == 23040, "交易 20 → 28800×0.5×1.6 = 23040（实际 %d）" % (e.sell_price("qin_body_t6", 20) + e.sell_price("qin_shoulder_t6", 20)))
 	ok(e.sell_price("没有这件", 0) == 0, "没有的装备 → 0")
 
 
@@ -281,7 +288,7 @@ func _save_roundtrip() -> void:
 
 	var q := Equip.new()
 	q.from_dict(JSON.parse_string(JSON.stringify(d)))
-	ok(q.item_count() == 51, "往返后 51 件（实际 %d）" % q.item_count())
+	ok(q.item_count() == 54, "往返后 54 件（实际 %d）" % q.item_count())
 	ok(q.get_item("qin_body_t6") == e.get_item("qin_body_t6"), "往返后 qin_body_t6 一字不差")
 
 	var empty := Equip.new()

@@ -98,7 +98,7 @@ func _prices() -> void:
 	ok(e.food_name("food_salt") == "盐", "粮有中文名")
 
 	ok(e.price_of("qin_helm_t1") == 20, "装备价走 equipment.json：布巾 20")
-	ok(e.price_of("qin_body_t6") == 28800, "精制札甲 28800")
+	ok(e.price_of("qin_body_t6") + e.price_of("qin_shoulder_t6") == 28800, "精制札甲含肩 28800")
 	ok(e.price_of("w_sword_t1") == 80, "刀剑 T1 80")
 	ok(e.price_of("没有这个货") == 0, "不认识的货 → 0（不瞎猜价）")
 
@@ -140,12 +140,12 @@ func _upgrade() -> void:
 func _repair() -> void:
 	var e = fresh()
 	ok(e.repair_cost("qin_helm_t1", 1) == 1, "布巾 20 → 1 点 = 1 钱（20×5%）")
-	ok(e.repair_cost("qin_body_t6", 1) == 1440, "札甲 28800 → 1 点 = 1440 钱")
-	ok(e.repair_cost("qin_body_t6", 10) == 14400, "札甲 10 点 = 14400 钱")
+	ok((e.repair_cost("qin_body_t6", 1) + e.repair_cost("qin_shoulder_t6", 1)) == 1440, "札甲 28800 → 1 点 = 1440 钱")
+	ok((e.repair_cost("qin_body_t6", 10) + e.repair_cost("qin_shoulder_t6", 10)) == 14400, "札甲 10 点 = 14400 钱")
 	ok(e.repair_cost("qin_body_t6", 0) == 0, "0 点 = 0 钱")
 	ok(e.repair_cost("qin_body_t6", -5) == 0, "负点数 = 0 钱")
-	ok(e.repair_cost("qin_body_t6", 200) == 115200,
-		"一次最多按 80 点算（28800×5%%×80=115200，实际 %d）" % e.repair_cost("qin_body_t6", 200))
+	ok((e.repair_cost("qin_body_t6", 200) + e.repair_cost("qin_shoulder_t6", 200)) == 115200,
+		"一次最多按 80 点算（28800×5%%×80=115200，实际 %d）" % (e.repair_cost("qin_body_t6", 200) + e.repair_cost("qin_shoulder_t6", 200)))
 
 
 # 7) 给钱提士气 20 钱 × 点 × 人（05 §2）
@@ -215,9 +215,9 @@ func _trade() -> void:
 	ok(int(e.inventory.get("qin_helm_t1", 0)) == 5, "背包 5 件")
 
 	var poor: Dictionary = e.buy("qin_body_t6", 1)
-	ok(not bool(poor["ok"]), "买不起 28800 的札甲 → 失败")
+	ok(not bool(poor["ok"]), "买不起 23040 的身甲 → 失败")
 	ok(e.gold == 900, "失败不动钱")
-	ok(int(poor["short"]) == 28800 - 900, "报出还差多少（%d）" % int(poor["short"]))
+	ok(int(poor["short"]) == 23040 - 900, "报出还差多少（%d）" % int(poor["short"]))
 
 	ok(not bool(e.buy("qin_helm_t1", 0)["ok"]), "数量 0 → 失败")
 	ok(not bool(e.buy("qin_helm_t1", -3)["ok"]), "数量负数 → 失败")
@@ -281,10 +281,10 @@ func _crosscheck() -> void:
 	var eq := Equip.new()
 	eq.load_tables()
 	var same := true
-	for id in ["qin_helm_t1", "qin_body_t4", "w_bow_t2"]:
+	for id in ["qin_helm_t1", "qin_body_t4", "qin_shoulder_t4", "w_bow_t2"]:
 		for trade in [0, 5, 10]:
 			same = same and e.sell_price_of(id, trade) == eq.sell_price(id, trade)
-	ok(same, "economy.sell_price_of 与 equipment.sell_price 逐项相同（3 件 × 3 档交易）")
+	ok(same, "economy.sell_price_of 与 equipment.sell_price 逐项相同（4 件 × 3 档交易）")
 
 
 # 13) 边界：05 §5 二十等爵是提案，不许实现

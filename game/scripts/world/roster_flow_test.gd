@@ -263,7 +263,7 @@ func _step3_card() -> void:
 	ok(int(card.get("age", 0)) == 33, "年龄 33")
 	ok(int(card.get("tier", 0)) == 3, "阶位 3")
 
-	var slots := need_dict(card.get("slots", null), "card.slots", ["头", "身", "手", "腿", "内衬", "武1", "武2", "武3", "武4"])
+	var slots := need_dict(card.get("slots", null), "card.slots", ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"])
 	for slot in slots.keys():
 		var cell: Variant = slots[slot]
 		ok(typeof(cell) == TYPE_DICTIONARY, "槽位 %s 是字典（空槽是 {}）" % str(slot))
@@ -325,9 +325,9 @@ func _step4_equip() -> void:
 
 	var armor: Dictionary = card.get("armor", {})
 	ok(absf(float(armor.get("head", 0.0)) - 4.0) < 0.001, "护头 4（布巾）")
-	ok(absf(float(armor.get("body", 0.0)) - 40.0) < 0.001, "护身 40（札甲，力 9 够）")
-	ok(absf(float(card.get("weight", 0.0)) - (0.25 + 3.64 + 1.5)) < 0.01,
-		"负重 0.25+3.64+1.5 = 5.39（实际 %s）" % str(card.get("weight")))
+	ok(absf(float(armor.get("body", 0.0)) - 32.0) < 0.001, "护身 32（不含肩甲，力 9 够）")
+	ok(absf(float(card.get("weight", 0.0)) - (0.25 + 2.92 + 1.5)) < 0.01,
+		"负重 0.25+2.92+1.5 = 4.67（实际 %s）" % str(card.get("weight")))
 	var st: Dictionary = card.get("strength", {})
 	ok(bool(st.get("ok", false)), "力量够（have 9 ≥ need 5）")
 	ok(int(st.get("need", 0)) == 5, "需求力量 5")

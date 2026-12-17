@@ -2,6 +2,8 @@ extends SceneTree
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Money := preload("res://scripts/world/economy.gd")
+const Carry := preload("res://action/scripts/carry_rig.gd")
+const Icons := preload("res://assets/actors/armor_icons.res")
 var failures := 0
 
 func _initialize() -> void:
@@ -18,12 +20,16 @@ func _run() -> void:
 	var wallet := Money.new()
 	var gear := Gear.new()
 	_check(wallet.load_prices() and gear.setup(wallet), "读表")
+	_check(Icons.get_meta("outfit_sha256", "") == FileAccess.get_sha256("res://assets/actors/ren_outfit.res"), "换装库和图标须同批导出")
+	for id: String in gear.ids:
+		if id.begins_with("qin_"):
+			_check(Icons.has_animation(id) and Icons.get_frame_texture(id, 0) != null, "衣甲图标 " + id)
 	wallet.gold = 800000
 	var cam := Camera3D.new()
 	root.add_child(cam)
 	cam.position = Vector3(0, 1.4, 6.8)
 	cam.look_at(Vector3(0, 1.03, 0))
-	cam.fov = 25.0
+	cam.fov = 31.0
 	var light := DirectionalLight3D.new()
 	root.add_child(light)
 	light.rotation_degrees = Vector3(-40, -24, 0)
@@ -43,16 +49,47 @@ func _run() -> void:
 			for prefix in ["helm", "body", "arm", "boot", "cloth"]:
 				var id := "qin_%s_t%d" % [prefix, i]
 				_check(gear.buy(id) and gear.put_on(id) and gear.worn(id) and gear.bag.count(id) == 0, "换上 " + id)
+		if i >= 4:
+			var shoulder := "qin_shoulder_t%d" % i
+			_check(gear.buy(shoulder) and gear.put_on(shoulder) and gear.worn(shoulder), "独立肩位 " + shoulder)
 		var worn := gear.bag.equipped_by("player")
 		Outfit.apply(model, worn)
 		Outfit.apply(model, worn)
+		var sk := model.get_node("ren/Skeleton3D") as Skeleton3D
+		var body := sk.get_node("Body") as MeshInstance3D
+		_check(body.mesh.resource_name == "RenBody" and sk.get_bone_count() == 20, "主角沿用动作骨架")
+		for key in ["RenKnot", "RenFeet"]:
+			var exposed := sk.get_node_or_null(NodePath(key)) as MeshInstance3D
+			_check((exposed != null and exposed.visible) == (i == 0), "帽靴遮挡 " + key)
+		if i == 1:
+			var rig := Carry.new()
+			rig.setup(sk)
+			var left := body.find_blend_shape_by_name("GripLeft")
+			var right := body.find_blend_shape_by_name("GripRight")
+			_check(left >= 0 and right >= 0 and left != right, "左右手独立")
+			if left >= 0 and right >= 0:
+				for item in [["w_spear_t1", "", 0, 1], ["w_spear_t1", "w_shield_t1", 1, 1],
+					["w_polearm_t1", "", 1, 1], ["w_lance_t1", "", 1, 1], ["w_bow_t1", "", 1, 0],
+					["w_greatsword_t1", "", 1, 1], ["w_javelin_t1", "", 0, 1], ["", "", 0, 0]]:
+					var rack: Array = [item[0], item[1]].filter(func(id): return id != "")
+					rig.present(rack, item[0], item[1], "waist")
+					Outfit.apply(model, worn)
+					_check(body.get_blend_shape_value(left) == item[2] and body.get_blend_shape_value(right) == item[3], "换装保持握姿 " + item[0])
+			Outfit.apply(model, {})
+			_check(sk.get_node("RenKnot").visible and sk.get_node("RenFeet").visible, "卸下帽靴恢复发髻和双足")
+			for slot in Outfit.SLOTS:
+				_check(not sk.get_node("Wear_" + slot).visible, "卸下 " + slot)
+			Outfit.apply(model, worn)
 		var animation := model.get_node("AnimationPlayer") as AnimationPlayer
 		var library := AnimationLibrary.new()
 		library.add_animation("idle", preload("res://action/animations/idle_empty.tres"))
 		animation.add_animation_library("pose", library)
 		animation.play("pose/idle")
 		animation.seek(0.3, true)
-		_check(model.find_children("Wear_*", "MeshInstance3D", true, false).size() == worn.size(), "各槽只绑一个实例")
+		_check(model.find_children("Wear_*", "MeshInstance3D", true, false).size() == worn.size() - int(worn.has("肩")), "躯干槽只绑一个实例")
+	var shoulder_cost := gear.incoming()
+	_check(gear.remove("qin_shoulder_t6") and gear.worn("qin_body_t6") and gear.incoming() > shoulder_cost, "只卸披膊，身甲保留，防护减少")
+	_check(gear.put_on("qin_shoulder_t6") and is_equal_approx(gear.incoming(), shoulder_cost), "重穿肩甲恢复防护")
 	var cost := gear.incoming()
 	gear.damage_worn(3)
 	var last := "qin_body_t6"
@@ -68,11 +105,28 @@ func _run() -> void:
 	_check(gear.movement() == 0.9 and gear.incoming() < 1.0 and gear.weight() > 25.0, "负重、力量和防护")
 	data.equipped["身"] = "qin_helm_t1"
 	_check(not gear.restore(data) and gear.worn(last), "拒绝串槽坏档")
+	var final_weight := gear.weight()
+	var legacy := Gear.empty_snapshot()
+	legacy.v = 2
+	legacy.stock = {"qin_body_t4":2}
+	legacy.used = {"qin_body_t4":[62]}
+	legacy.equipped = {"身":"qin_body_t5"}
+	legacy.dur = {"qin_body_t5":71}
+	_check(gear.restore(legacy) and gear.worn("qin_shoulder_t5") and gear.condition("qin_shoulder_t5") == 71, "旧档已穿披膊保留磨损")
+	_check(gear.bag.count("qin_shoulder_t4") == 2 and gear.condition("qin_shoulder_t4", false) == 62, "散件成对拆分")
+	var split := gear.snapshot()
+	_check(gear.restore(split) and gear.snapshot() == split and legacy.stock.size() == 1, "二次读档不增发，不改入参")
+	var train := preload("res://scripts/world/wagon_train.gd").new()
+	var cargo := {"gear":legacy,"v":2,"carts":2,"food":[],"cargo":{"2":{"qin_body_t6":[93, 35]}}}
+	_check(train.restore(cargo, gear, []) and train.condition(2, "qin_shoulder_t6") == 35 and train.quantity(2, "qin_shoulder_t6") == 2 and is_equal_approx(train.weight(), 10.64), "按原车和每件耐久拆分，重量守恒")
+	cargo.gear = split
+	cargo.cargo = train.manifest()
+	_check(train.restore(cargo, gear, []) and train.manifest() == cargo.cargo, "再次读取车上散件不重复拆分")
 	for i in 4:
 		await process_frame
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--look=") and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			_check(root.get_texture().get_image().save_png(arg.trim_prefix("--look=")) == OK, "截图")
-	print("[衣装] ", "PASS" if failures == 0 else "FAIL", " 30 件，防护后倍率=", cost, " 负重=", gear.weight())
+	print("[衣装] ", "PASS" if failures == 0 else "FAIL", " 33 件，防护后倍率=", cost, " 负重=", final_weight)
 	quit(0 if failures == 0 else 1)

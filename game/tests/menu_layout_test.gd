@@ -1,5 +1,5 @@
 extends SceneTree
-## 标题、全屏设置、暂停、F 轮盘与演武预览。使用内存设置，不写入玩家的 user://。
+## 标题、全屏设置、暂停、Tab 轮盘与演武预览。使用内存设置，不写入玩家的 user://。
 const Title := preload("res://scripts/core/title_screen.gd")
 const Settings := preload("res://scripts/core/settings_menu.gd")
 const Pause := preload("res://scripts/core/pause_menu.gd")
@@ -114,7 +114,23 @@ func _run() -> void:
 			title.restore_focus())
 	await frames(4)
 	await create_timer(.48).timeout
+	var land := title._land
+	land._aim(land.size * Vector2(.54, .99))
+	land._process(2.0)
+	check(land._pointer == 0.0 and not land.is_processing(), "左侧静区无自动漂移")
 	await snap("TitleNow")
+	land._aim(land.size * Vector2(1.0, .1))
+	land._process(.04)
+	check(land._pointer > 0.0 and land._pointer < 1.0, "右侧水平平滑跟随")
+	land._process(2.0)
+	var shifts := []
+	for layer in land._planes:
+		shifts.append(layer.material.get_shader_parameter("slide"))
+	check(shifts[2] > shifts[1] and shifts[1] > shifts[0] and shifts[0] > 0.0, "城阙右移最多，远天最少")
+	await snap("TitleRight")
+	land._aim(land.size * Vector2(.29,.8))
+	land._process(2.0)
+	check(land._pointer == 0.0 and not land.is_processing(), "归位停止绘制")
 	await key(KEY_DOWN)
 	await key(KEY_ENTER)
 	check(menu.visible and not title.nav.is_visible_in_tree(),"键盘打开设置并隔离标题焦点")

@@ -9,7 +9,7 @@
   id / 名称 / 槽位 / 护头→head / 护身→body / 护腿→leg / 负重→weight / 价格→price /
   需求力量→strength / 阶位→tier
 
-槽位：护甲 5 个（头/身/手/腿/内衬），武器 4 个通用格（武1–武4，可任意搭配；
+槽位：护甲 6 个（头/身/肩/手/腿/内衬），武器 4 个通用格（武1–武4，可任意搭配；
 弓必须另占一格放箭 —— 04 §2 的用户决定）。
 
 用法：
@@ -28,7 +28,8 @@ SRC = r"C:\Users\12980\Desktop\甘\作品\护甲属性表_秦.xlsx"
 SHEET = "护甲表"
 DST = os.path.join(ROOT, "game", "data", "generated", "equipment.json")
 
-ARMOR_SLOTS = ["头", "身", "手", "腿", "内衬"]
+BASE_SLOTS = ["头", "身", "手", "腿", "内衬"]
+ARMOR_SLOTS = ["头", "身", "肩", "手", "腿", "内衬"]
 WEAPON_SLOTS = ["武1", "武2", "武3", "武4"]
 COLUMNS = [
     ("id", "id", str),
@@ -120,6 +121,21 @@ def build_weapons():
     return out
 
 
+def split_shoulders(armor):
+    """旧表四至六阶身甲为整套。成对拆购时保持总价、护身、负重和力量要求。"""
+    shares = {4: ("札披膊", 8, 0.72, 500), 5: ("加片披膊", 12, 0.9, 1680),
+              6: ("精制披膊", 18, 1.06, 5760)}
+    for tier, (label, defense, mass, price) in shares.items():
+        body = next(row for row in armor if row["id"] == f"qin_body_t{tier}")
+        armor.append(dict(body, id=f"qin_shoulder_t{tier}", name="秦·" + label, slot="肩",
+                          body=defense, leg=0, weight=mass, price=price))
+        body["body"] -= defense
+        body["weight"] = round(body["weight"] - mass, 2)
+        body["price"] -= price
+        if min(body["body"], body["weight"], body["price"]) <= 0:
+            raise ValueError("身甲整套数值不足，需复核肩甲分摊")
+
+
 def build():
     armor = read_armor()
     weapons = build_weapons()
@@ -130,10 +146,11 @@ def build():
     counts = {}
     for it in armor:
         counts[it["slot"]] = counts.get(it["slot"], 0) + 1
-    for s in ARMOR_SLOTS:
+    for s in BASE_SLOTS:
         if counts.get(s) != 6:
             sys.exit("槽位 %s 应有 6 档，实际 %d" % (s, counts.get(s, 0)))
 
+    split_shoulders(armor)
     return {
         "schema": 1,
         "generated_by": "tools/test/gen_equipment.py",
@@ -141,7 +158,7 @@ def build():
             "armor": SRC,
             "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2 + IAS 双手剑 + 双手长杆与双手长枪试用款",
         },
-        "note": "别手改本文件：护甲改 xlsx 重跑脚本；武器改 gen_equipment.py 的 WEAPONS 表",
+        "note": "别手改本文件：整甲改 xlsx，肩甲分摊见 split_shoulders；武器改 gen_equipment.py 的 WEAPONS 表",
         "slots": {"armor": ARMOR_SLOTS, "weapon": WEAPON_SLOTS},
         "rules": RULES,
         "count": {"armor": len(armor), "weapon": len(weapons), "total": len(armor) + len(weapons)},
@@ -183,7 +200,7 @@ def main():
     doc = build()
     text = render(doc)
     json.loads(text)
-    print("装备 %d 件（护甲 %d / 武器 %d），5 槽各 6 档"
+    print("装备 %d 件（护甲 %d / 武器 %d），原 5 槽各 6 档，另有 3 副肩甲"
           % (doc["count"]["total"], doc["count"]["armor"], doc["count"]["weapon"]))
 
     if args.check:

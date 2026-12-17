@@ -1,7 +1,7 @@
 extends Control
 ## 四个方向沿用原来的上、右、下、左编号。所有图形在当前分辨率绘制，打开时才取样场景。
 const Palace := preload("res://scripts/core/palace_ui.gd")
-const TITLES := ["技　能", "信　息", "地　图", "物　品"]
+const TITLES := ["天　赋", "信　息", "地　图", "物　品"]
 const DETAILS := ["四象　·　修习", "角色　·　部队　·　故交　·　行程", "天下　·　行旅", "行囊　·　身上装备"]
 const AXES := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 const GOLD := Color("efc07a")
@@ -147,86 +147,49 @@ func _emblem(which: int, color: Color) -> void:
 
 
 func _dial() -> void:
-	var center := Vector2.ZERO
-	draw_circle(center, 78, Color("141514c0"), true, -1, true)
-	for r in [32.0,38.0,69.0,77.0,98.0]:
-		draw_arc(center, r, 0, TAU, 128, Color(BRONZE, 0.84 if r == 77 else 0.44), 1.0, true)
-	for i in 64:
-		var u := Vector2.RIGHT.rotated(TAU * i / 64.0)
-		var major := i % 4 == 0
-		_line(u * (84.0 if major else 91.0), u * 95, Color(BRONZE, 0.88 if major else 0.43), 1.25 if major else 0.9)
+	# 只用四个短箭头和中间的留白指示方向，不挡住角色。
 	for i in 4:
 		var u: Vector2 = AXES[i]
 		var v := u.orthogonal()
 		var f: float = _focus[i]
-		var a := u.angle()
-		var color := BRONZE.lerp(GOLD, f)
-		var end := 112.0 + 18.0 * f
-		var front := u * end
-		var right := v * (10.0 + 4.0 * f)
-		var pts := PackedVector2Array([u * 41.0, u * 62.0 + right, front, u * 62.0 - right])
-		draw_colored_polygon(pts, Color("2c302af2").lerp(Color("b24c2e"), f))
-		draw_colored_polygon(PackedVector2Array([u * 41.0, u * 62.0 + right, front]), Color(color, 0.33 + 0.33 * f))
-		_path([pts[0],pts[1],pts[2],pts[3],pts[0]],color,1.35)
-		_line(u*66, front, color)
-		_diamond(u * 62.0, 3.5, color)
-		for side in [-1,1]:
-			var slant := u.rotated(side * PI * 0.25)
-			_line(slant * 39, slant * 60, Color(BRONZE,0.74))
-			_diamond(slant * 65, 2.9, BRONZE)
-		if f > 0.0:
-			draw_arc(center, 101, a - 0.46 * f, a + 0.46 * f, 32, Color(GOLD,0.9 * f), 2.1, true)
-			_path([front - u * 2 + v * 10, front + u * 7, front - u * 2 - v * 10], Color(GOLD,f), 1.8)
-	_diamond(center, 31, Color("673527"))
-	_diamond(center, 28.7, GOLD)
-	_diamond(center, 27, Color("783724"))
+		var color := Color(SILK, .65).lerp(GOLD, f)
+		var tip := u * (23.0 + f * 6.0)
+		_path([u * 9.0, u * 15.0 + v * 3.8, tip, u * 15.0 - v * 3.8, u * 9.0], color, 1.3)
+		_line(u * 14, tip, color, 1.4)
+		if f > 0:
+			_diamond(tip + u * 6.5, 2.1, Color(GOLD, f))
+	_diamond(Vector2.ZERO, 2.0, PAPER)
 
 
 func _draw() -> void:
 	if size.x < 1 or size.y < 1:
 		return
-	_k = minf(size.x / 1000.0, size.y / 710.0)
-	_center = (size * Vector2(0.5,0.49)).round()
+	_k = minf(size.x / 1030.0, size.y / 720.0)
+	_center = (size * Vector2(.5, .49)).round()
 	var opening := 1.0 - pow(1.0 - _t, 3.0)
-	var travel := 1.0 - opening
-	_center += _point * 3.5 * _k
-	draw_set_transform(_center, -.34*travel, Vector2.ONE * _k * (.59+opening*.41))
-	for i in 4:
-		var u:Vector2 = AXES[i]
-		var a:=u.angle()
-		draw_arc(Vector2.ZERO,107.0+12.0*travel,a+.23,a+PI*.5-.23,26,Color(BRONZE,.47*opening),1.0,true)
-		_diamond(u.rotated(PI*.25)*(107.0+12.0*travel),3.0,Color(GOLD,.7*opening))
-	draw_set_transform(_center, 0.0, Vector2.ONE * _k * (0.55 + opening * 0.45))
+	draw_set_transform(_center + _point * 2.0, 0, Vector2.ONE * _k * (.72 + .28 * opening))
 	_dial()
 	for i in 4:
-		var f: float = _focus[i]
-		var h := i % 2 == 1
 		var u: Vector2 = AXES[i]
-		var p: Vector2 = u * ((292.0 if h else 199.0) + 13.0*f - (66.0 if h else 41.0)*travel)
-		var color := SILK.lerp(GOLD, f)
-		color.a = clampf(opening*1.4,0.0,1.0)
-		draw_set_transform(_center, 0.0, Vector2.ONE * _k)
-		if h:
-			var dist := lerpf(134.0,191.0,opening)
-			_line(u*134, u*dist, Color(color,0.58*opening))
-			_diamond(u*(dist+3), 2.5 + f, color)
-		if f>.001:
-			var accent := Color(GOLD,f*.87)
-			for side: int in [-1,1]:
-				var mark := p+Vector2(side*(88.0-16.0*f),5)
-				_path([mark+Vector2(side*7,-6),mark,mark+Vector2(side*7,6)],accent,1.6)
-				_diamond(mark+Vector2(side*13,0),2.7,accent)
-		var y := p.y + 28
-		for sign_ in [-1, 1]:
-			_line(Vector2(p.x + sign_*6, y),Vector2(p.x + sign_*(46 + f*18),y),Color(color,0.6+0.4*f))
-		_diamond(Vector2(p.x,y),3.2+f,color)
-		draw_set_transform(_center + (p + Vector2(0,-33))*_k, 0.0, Vector2.ONE * _k * (1.0+0.12*f))
-		_emblem(i,color)
+		var f: float = _focus[i]
+		var horizontal := i % 2 == 1
+		var p := u * ((229.0 if horizontal else 143.0) - (1.0 - opening) * 44.0 + f * 8.0)
+		var color := Color(SILK.lerp(PAPER, f), opening)
+		var accent := Color(BRONZE.lerp(GOLD, f), opening)
+		draw_set_transform(_center, 0, Vector2.ONE * _k)
+		_line(u * 44, p - u * (102 if horizontal else 68), Color(accent, opening * (.38 + f * .5)))
+		_diamond(p - u * (98 if horizontal else 64), 2.0 + f, accent)
+		if f > 0:
+			Palace.wash(self, Rect2(p.x-103, p.y-24, 206, 50), Color("a76436", .19*f), .5)
+			for side in [-1,1]:
+				var mark := p + Vector2(side * (69.0 - f * 7.0), 1)
+				_path([mark+Vector2(side*6,-5), mark, mark+Vector2(side*6,5)],Color(GOLD,f),1.3)
+		draw_set_transform(_center + (p + Vector2(0,-35))*_k, 0.0, Vector2.ONE * _k * (.7 + .16*f))
+		_emblem(i, accent)
 		draw_set_transform(Vector2.ZERO)
-		_text(TITLES[i], p + Vector2(0,6), 29.0+4.0*f, Color(SILK.lerp(PAPER,f),opening))
-		_text(DETAILS[i], p + Vector2(0,48), 14.0, Color(Color("d5c8ae").lerp(GOLD, f),opening))
-	_text("F",Vector2(0,-1),21,PAPER)
-	_text(context, Vector2(0,-300), 15, Color("ded3b9"))
-	var hint: String = "移动鼠标或按方向键选择" if selected < 0 else "松开 F 进入" + TITLES[selected].replace("　","")
-	_text(hint + "　　　Esc 取消", Vector2(0,304), 16, SILK)
-
+		_text(TITLES[i], p, 26.0 + 3.0*f, color)
+		if f > 0:
+			_text(DETAILS[i], p + Vector2(0,31), 14, Color(SILK, f))
+	_text(context, Vector2(0,-287), 15, Color(SILK, opening*.85))
+	var hint: String = "滑动鼠标或按方向键" if selected < 0 else "松开 Tab 进入" + TITLES[selected].replace("　","")
+	_text(hint + "　　　Esc 取消", Vector2(0,306), 15, Color(SILK, opening))

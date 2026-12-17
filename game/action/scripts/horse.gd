@@ -61,6 +61,11 @@ func _ready() -> void:
 	process_physics_priority = -1
 	add_to_group("horse")
 	_skel = find_child("Skeleton3D", true, false)
+	# 只换可见蒙皮。骑乘挂点、碰撞与两个播放器继续使用原始 ma。
+	if _skel and _skel.has_node("马"):
+		var coat := preload("res://assets/actors/ma_chestnut.scn").instantiate()
+		_skel.add_child(coat)
+		_skel.get_node("马").hide()
 	var _rb := get_node_or_null("RideBone")
 	if _skel and _rb:
 		# 必须同时打开 use_external_skeleton，否则 external_skeleton 不起作用（没绑上骨）

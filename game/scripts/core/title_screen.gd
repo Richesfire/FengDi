@@ -37,7 +37,7 @@ func _ready() -> void:
 	nav = Choices.new()
 	_lettering.add_child(nav)
 	nav.populate(["开始游戏", "设　　置", "演武预览", "退出游戏"], [start_requested.emit, _settings, _preview, quit_requested.emit])
-	_keys = Ink.label(self, "WASD  行走　　　　长按 F  轮盘　　　　进城 Tab  城镇事务", 15, Color("baa989"))
+	_keys = Ink.label(self, "F  互动　　　　长按 Tab  轮盘　　　　城内短按 Tab  城务", 15, Color("baa989"))
 	_by = Ink.label(self, "该游戏由沙漠蝗虫牛闪闪倾情打造　｜　Godot 4.7", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)
 	resized.connect(_arrange)
 	visibility_changed.connect(_wake)
@@ -143,4 +143,3 @@ func _ornament() -> void:
 	c.draw_rect(Rect2(seal+Vector2(2,2)*k,Vector2(23,47)*k), Color("f9d19d"), false, 1.0)
 	Ink.text(c,"秦",seal+Vector2(0,15*k),18*k,Color("ffe0ac"),"script",HORIZONTAL_ALIGNMENT_CENTER,27*k)
 	Ink.text(c,"末",seal+Vector2(0,35*k),18*k,Color("ffe0ac"),"script",HORIZONTAL_ALIGNMENT_CENTER,27*k)
-

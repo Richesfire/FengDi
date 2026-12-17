@@ -93,8 +93,16 @@ func _prepare_scene() -> void:
 	_camera = Camera3D.new()
 	_scene.add_child(_camera)
 	_camera.fov = 35
-	Outfit.apply(_hero.get_node("CharacterRig/character"), {"头":"qin_helm_t4", "身":"qin_body_t4", "腿":"qin_boot_t3", "手":"qin_arm_t3"})
+	Outfit.apply(_hero.get_node("CharacterRig/character"), {"头":"qin_helm_t4", "身":"qin_body_t4", "肩":"qin_shoulder_t4", "腿":"qin_boot_t3", "手":"qin_arm_t3"})
 	await _frame(12)
+
+
+func _await_kit() -> void:
+	for i in 260:
+		if not _kit.busy():
+			return
+		await physics_frame
+	_check(false, "换装未在限定时间结束")
 
 
 func _run() -> void:
@@ -107,7 +115,7 @@ func _run() -> void:
 	var switched := false
 	var start := _hero.global_position
 	Input.action_press("move_forward")
-	for i in 190:
+	for i in 260:
 		await physics_frame
 		if _kit.busy():
 			seen[_kit.active_clip] = true
@@ -120,7 +128,7 @@ func _run() -> void:
 	Input.action_release("move_forward")
 	await _frame(18)
 	_check(_hero.global_position.distance_to(start) > 1.5, "切换期间仍可行走")
-	_check(not _kit.busy() and seen.has("switch_left") and _events == ["empty","side"], "先收后取，只交接一次")
+	_check(not _kit.busy() and seen.has("switch_left") and seen.has("switch_shield") and _events == ["empty","side"], "先收后取，只交接一次")
 	_check(_kit.rig.parts.size() == 3 and _kit.rig.socket_for(BACK) == "UpperChest" and not _kit._long.visible, "挂件唯一")
 	_check(_kit.rig.socket_for(OFF) == "LeftUpperArm" and _kit.rig.socket_for(SWORD) == "RightHand", "原文件约束")
 	_check(is_equal_approx(_hero._get_anim_length("attack_left_swing", 0.0), 14.0 / 24.0), "时长取单手剑片")
@@ -146,6 +154,9 @@ func _run() -> void:
 		await create_timer(0.31).timeout
 		_check(not _hero.is_blocking and not _hero.is_recovering, "收盾 " + dir)
 	_kit.equip(KIT, SWORD, "", "", "waist", true)
+	_check(_kit.active_clip == "switch_shield" and _kit.action == "put" and _kit.rig.socket_for(OFF) == "LeftUpperArm"
+			and not _kit.permits_melee() and not _kit.permits_guard(), "收盾从左臂开始，动作中不能出招")
+	await _await_kit()
 	_check(_kit.rig.socket_for(OFF) == "UpperChest" and not _kit.shield and _kit._attacks.get_node("block_up").animation == "dsj_block_up", "切到单手剑格挡")
 	_hero._set_blocking(true)
 	await create_timer(0.36).timeout
@@ -154,6 +165,9 @@ func _run() -> void:
 	_hero._set_blocking(false)
 	await create_timer(0.92).timeout
 	_kit.equip(KIT, SWORD, OFF, "", "waist", true)
+	_check(_kit.active_clip == "switch_shield" and _kit.action == "take" and _kit.rig.socket_for(OFF) == "UpperChest", "同一片取盾从背上开始")
+	await _await_kit()
+	_check(_kit.shield and _kit.rig.socket_for(OFF) == "LeftUpperArm", "完成取盾")
 	for dir in ["left","right","up","thrust"]:
 		_hero._begin_charge(dir)
 		await create_timer(0.25).timeout
@@ -207,7 +221,7 @@ func _run() -> void:
 	_check(_kit._moves.get_node("idle_weapon").animation == "s_idle_weapon" and _kit._attacks.get_node("attack_left_swing").animation == "s_attack_left_swing", "恢复原套装")
 	var poles := [BACK, OFF, "w_spear_t1"]
 	_kit.equip(poles, "", OFF, "", "waist", true)
-	await create_timer(1.05).timeout
+	await _await_kit()
 	_check(_kit.shield and not _hero.has_weapon and _kit.rig.socket_for(BACK) == "UpperChest" and _kit.rig.socket_for(OFF) == "LeftUpperArm"
 			and not _kit.permits_melee() and _kit.permits_guard(), "空右手、单持盾")
 	await _shot("ShieldOnly", Vector3(1.55, 1.52, -3.7))
@@ -232,7 +246,7 @@ func _run() -> void:
 	_check(_hero.riding and not _hero.is_mounting, "上马")
 	if _hero.riding:
 		_kit.equip(KIT, SWORD, OFF, "", "waist", true)
-		await create_timer(1.72).timeout
+		await _await_kit()
 		_hero._begin_charge("right")
 		await create_timer(0.45).timeout
 		_check(_hero.riding and _hero.is_charging and _hero.blend_node.filter_enabled and _kit.shield, "骑乘上身分层")

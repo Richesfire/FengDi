@@ -9,6 +9,7 @@ const Gear := preload("res://scripts/world/world_gear.gd")
 const Growth := preload("res://scripts/world/world_growth.gd")
 const March := preload("res://scripts/world/march.gd")
 const Money := preload("res://scripts/world/economy.gd")
+const Ground := preload("res://scripts/world/ground_stock.gd")
 const Train := preload("res://scripts/world/wagon_train.gd")
 const CART_PRICE := 600
 const PACK_PRICE := 150
@@ -27,6 +28,7 @@ const GUESTS := {
 }
 signal recovery_due(amount: float)
 var gear := Gear.new()
+var ground := Ground.new()
 var growth := Growth.new()
 var march := March.new()
 var morale := 60
@@ -324,6 +326,26 @@ func _debit(amount: int) -> bool:
 	return true
 
 
+## 位置与可达性由主世界提供。落地只搬移实物，绝不进入辎重或商铺。
+func drop_piece(id: String, on_body: bool, lon: float, lat: float) -> Dictionary:
+	if active_battle or rules.origin == "":
+		return _no("当前无法丢弃物品")
+	if not ground.place(gear, id, on_body, lon, lat):
+		return _no("物品或落点已改变")
+	return _ok("已放下%s，靠近按 F 捡回" % gear.table.get_item(id).name)
+
+
+func collect_piece(key: int) -> Dictionary:
+	if active_battle or rules.origin == "" or not ground.pieces.has(key):
+		return _no("当前无法拾取")
+	var row := gear.table.get_item(ground.pieces[key].id)
+	if gear.weight() + float(row.weight) > personal_capacity() * March.OVERLOAD_HARD + 0.000001:
+		return _no("行囊过重，腾出一些余量再捡")
+	if not ground.recover(gear, key):
+		return _no("物品已不在原处")
+	return _ok("已捡回%s" % row.name)
+
+
 ## 仅由主场景在实体马车交互中调用。逐车核对库存、载重与耐久。
 func transfer_cargo(number: int, id: String, put: bool) -> Dictionary:
 	if active_battle:
@@ -484,6 +506,8 @@ func snapshot() -> Dictionary:
 	var data := {"v": 2, "uniforms":uniforms.duplicate(), "cargo": train.manifest(), "gear": gear.snapshot(), "growth": growth.snapshot(), "morale": morale,
 			"food": food.duplicate(), "carts": carts, "pack": pack, "fast": fast,
 			"job": job.duplicate(), "deliveries": deliveries, "field": _field_minutes, "heal": _heal_bank, "days": _day_count}
+	if not ground.pieces.is_empty():
+		data["drops"] = ground.pieces.values().duplicate(true)
 	var ammo := train.ammo_manifest()
 	if not ammo.is_empty():
 		data["cargo_ammo"] = ammo
@@ -526,6 +550,9 @@ func restore(data: Variant) -> bool:
 				or region.place(order.from).is_empty() or region.place(order.to).is_empty() or not Armies._whole(order.get("pay")) \
 				or order.pay < bounds.x or order.pay > bounds.y:
 			return false
+	var found := Ground.new()
+	if not found.restore(data.get("drops", []), gear):
+		return false
 	var learned := Growth.new()
 	if not learned.restore(data.get("growth")) or not gear.restore(data.get("gear")):
 		return false
@@ -533,6 +560,7 @@ func restore(data: Variant) -> bool:
 		learned.select(LEGACY)
 		learned.levels["统御"] = rules.command
 	growth = learned
+	ground = found
 	uniforms = checked
 	train = loaded
 	morale = int(data.morale)

@@ -295,11 +295,17 @@ func _command(action: String, id: String, arg: String, count: int) -> void:
 		else:
 			book.trade.error(purchase.message)
 		return
-	var result := _game.execute(place.get("id", ""), action, id, arg, count)
+	var result: Dictionary
+	if action == "drop":
+		if book.section != "items" or _world.ground_items == null or arg not in ["loose", "worn"]:
+			return
+		result = _world.ground_items.release(id, arg == "worn")
+	else:
+		result = _game.execute(place.get("id", ""), action, id, arg, count)
 	if result.ok:
 		if action in ["cart","hero","food"] and _world.field_column != null:
 			_world.field_column.tick(0.0,false,false)
-		if action in ["wear","take_off"]:
+		if action in ["wear","take_off"] or (action == "drop" and arg == "worn"):
 			if _game.gear.slot(id) in ["武1","武2"]:
 				_dirty_kit = true
 			else:

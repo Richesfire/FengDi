@@ -3,10 +3,12 @@ extends Control
 const Ink := preload("res://scripts/core/palace_ui.gd")
 const LAYERS := ["dusk", "valley", "gate"]
 var _planes: Array[TextureRect] = []
-var _time := 0.0
-var _pointer := Vector2.ZERO
+const DEPTH := [.115, .46, 1.0]
+const STILL := .615
+const RANGE := .094
+var _pointer := 0.0
 var _home := Vector2.ZERO
-var _target := Vector2.ZERO
+var _target := 0.0
 var quiet := false
 
 
@@ -17,6 +19,9 @@ func _ready() -> void:
 	for id in LAYERS:
 		var plane := TextureRect.new()
 		plane.texture = Ink.art(id)
+		var pan := ShaderMaterial.new()
+		pan.shader = preload("res://shaders/landscape_pan.gdshader")
+		plane.material = pan
 		plane.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		plane.mouse_filter = MOUSE_FILTER_IGNORE
 		plane.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -41,23 +46,46 @@ func _arrange() -> void:
 	for plane in _planes:
 		plane.position = _home
 		plane.size = art.ceil()
+	_paint()
+	if is_visible_in_tree() and not quiet and not Ink.reduced_motion:
+		_aim(get_local_mouse_position())
 
 
 func _wake() -> void:
-	set_process(is_visible_in_tree() and not quiet and not Ink.reduced_motion)
-	if not is_processing():
-		_pointer = Vector2.ZERO
-		_arrange()
+	var active := is_visible_in_tree() and not quiet and not Ink.reduced_motion
+	set_process_input(active)
+	set_process(false)
+	if active:
+		_aim(get_local_mouse_position())
+	else:
+		_pointer = 0.0
+		_target = 0.0
+		_paint()
+
+
+func _aim(mouse: Vector2) -> void:
+	# 左侧菜单和画面中部为静区。向右越过分界后缓入，纵向移动不牵动城阙。
+	_target = smoothstep(STILL, 1.0, mouse.x / maxf(1.0, size.x))
+	set_process(_target != _pointer)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and is_visible_in_tree():
+		_aim(get_global_transform_with_canvas().affine_inverse() * event.position)
+
+
+func _paint() -> void:
+	for i in _planes.size():
+		var px: float = _pointer * size.x * RANGE * DEPTH[i]
+		(_planes[i].material as ShaderMaterial).set_shader_parameter("slide", px / maxf(1.0, _planes[i].size.x))
 
 
 func _process(delta: float) -> void:
-	if Ink.reduced_motion:
+	if Ink.reduced_motion or quiet:
 		_wake()
 		return
-	_time += delta
-	var mouse := (get_local_mouse_position() / size.max(Vector2.ONE) - Vector2(.5,.5)).limit_length(.64)
-	_target = mouse * -11.0 + Vector2(sin(_time * .135) * 2.7, cos(_time * .17) * 1.9)
-	_pointer = _pointer.lerp(_target, 1.0 - exp(-delta * 2.5))
-	for i in _planes.size():
-		_planes[i].position = _home + _pointer * (.16 + i * .43)
-
+	_pointer = lerpf(_pointer, _target, 1.0 - exp(-delta * 10.0))
+	if absf(_pointer - _target) < .00025:
+		_pointer = _target
+		set_process(false)
+	_paint()

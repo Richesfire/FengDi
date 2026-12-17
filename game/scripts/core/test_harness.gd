@@ -632,10 +632,10 @@ func _bug_test() -> void:
 			ok = false
 		m.journey.apply_origin()
 
-	# 1a1) F 轮盘：上移选“上”，按键重复不能把它打回地图
+	# 1a1) Tab 轮盘：上移选“上”，按键重复不能把它打回地图
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var ev := InputEventKey.new()
-	ev.keycode = KEY_F
+	ev.keycode = KEY_TAB
 	ev.pressed = true
 	Input.parse_input_event(ev)
 	await get_tree().create_timer(0.3).timeout
@@ -650,10 +650,10 @@ func _bug_test() -> void:
 	var sel_after_echo: int = m.tab_sel
 	var b1a: bool = (sel_up == 0 and sel_after_echo == 0)
 	ok = ok and b1a
-	print("[回归] F 轮盘：上移选中 %d，重复按键后 %d → %s"
+	print("[回归] Tab 轮盘：上移选中 %d，重复按键后 %d → %s"
 			% [sel_up, sel_after_echo, "OK" if b1a else "FAIL"])
 	var evup := InputEventKey.new()
-	evup.keycode = KEY_F
+	evup.keycode = KEY_TAB
 	evup.pressed = false
 	Input.parse_input_event(evup)
 	await get_tree().process_frame
@@ -666,10 +666,10 @@ func _bug_test() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
 
-	# 1a1b) F 轮盘斜划：先向上、再往左上甩 —— 应该能切到“左”
+	# 1a1b) Tab 轮盘斜划：先向上、再往左上甩 —— 应该能切到“左”
 	# （以前只允许换到对面方向，相邻方向永远切不过去，手感像卡住）
 	var evp2 := InputEventKey.new()
-	evp2.keycode = KEY_F
+	evp2.keycode = KEY_TAB
 	evp2.pressed = true
 	Input.parse_input_event(evp2)
 	await get_tree().create_timer(0.3).timeout
@@ -687,7 +687,7 @@ func _bug_test() -> void:
 	ok = ok and b_diag
 	print("[回归] 轮盘斜划：上→左上 选中 %d→%d → %s" % [s_up2, s_left, "OK" if b_diag else "FAIL"])
 	var evr2 := InputEventKey.new()
-	evr2.keycode = KEY_F
+	evr2.keycode = KEY_TAB
 	evr2.pressed = false
 	Input.parse_input_event(evr2)
 	await get_tree().process_frame

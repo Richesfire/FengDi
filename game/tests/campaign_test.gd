@@ -36,12 +36,49 @@ func _run() -> void:
 	clock.set_country("秦")
 	check(armies.load_catalog() and rules.setup() and game.setup(), "载入正式表")
 	check(rules.choose("merchant") and game.growth.select("ziwei") and not game.growth.select("tianshi"), "一次选定根骨")
+	_ground_stock()
 	_arrow_stock()
 	_trade()
 	check(_gear() and _service() and _heroes() and _supply() and _growth() and _saves(), "完整流程")
 	print("[城务] 核对 ", _checks, " 项，失败 ", _fails)
 	print("[城务] ", "PASS" if _fails == 0 else "FAIL")
 	quit(0 if _fails == 0 else 1)
+
+
+func _ground_stock() -> void:
+	var before := game.snapshot()
+	var gear := game.gear
+	var arrows := "w_arrow_t1"
+	var sword := "w_sword_t1"
+	check(gear.add(arrows, 77, 9) and gear.put_on(arrows) and gear.add(arrows, 25, 4), "穿戴与备用箭袋")
+	check(gear.add(sword, 94) and gear.put_on(sword) and gear.add(sword, 12), "穿戴与备用剑")
+	check(not game.drop_piece(arrows, true, NAN, 0.0).ok and gear.worn(arrows), "坏坐标不移除物品")
+	check(game.drop_piece(arrows, true, 108.7123456789, 34.330123456).ok and gear.arrow_count(arrows, false) == 4
+			and not gear.worn(arrows), "丢掉穿戴箭袋保留备用件")
+	check(game.drop_piece(sword, true, 108.71234, 34.33).ok and gear.condition(sword, false) == 12, "丢掉指定佩剑")
+	check(not game.drop_piece(sword, true, 0.0, 0.0).ok and game.ground.pieces.size() == 2, "不重复丢弃")
+	check(game.drop_piece(sword, false, -179.999999, 34.33).ok and game.ground.nearby(179.999999, 34.33).size() == 1, "跨经度边界索引")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(game.snapshot()))
+	check(game.restore(saved) and game.ground.pieces.size() == 3, "地面实物存读档")
+	var present := game.snapshot()
+	for pair in [["id", "bad"], ["left", 0], ["left", 31], ["dur", -1], ["lon", 200], ["lat", "0"]]:
+		var broken := present.duplicate(true)
+		broken.drops[0][pair[0]] = pair[1]
+		check(not game.restore(broken) and game.snapshot() == present, "坏掉落档整体拒绝 " + str(pair))
+	var near := game.ground.nearby(108.71234, 34.33)
+	check(near.size() == 2 and absf(game.ground.pieces[near[0]].lon - 108.7123456789) < 0.00000001, "脚边定位精度及远处分区")
+	var a: int = near[0]
+	var b: int = near[1]
+	game.active_battle = true
+	check(not game.collect_piece(a).ok and game.ground.pieces.has(a), "交战不拾取")
+	game.active_battle = false
+	check(game.collect_piece(a).ok and not game.collect_piece(a).ok and gear.loose_condition(arrows, 1) == 77
+			and gear.arrow_count(arrows, false, 1) == 9 and gear.arrow_count(arrows, false, 0) == 4, "只取回一次且保留余箭与磨损")
+	check(game.collect_piece(b).ok and gear.loose_condition(sword, 0) == 94, "原佩剑耐久")
+	gear.bag.add_item(sword, 100)
+	var remote: int = game.ground.pieces.keys()[0]
+	check(not game.collect_piece(remote).ok and game.ground.pieces.size() == 1, "超重物品留在地面")
+	check(game.restore(before) and game.ground.pieces.is_empty() and game.snapshot() == before, "兼容无地面物品的旧存档")
 
 
 func _trade() -> void:

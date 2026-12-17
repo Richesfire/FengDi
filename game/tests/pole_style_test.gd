@@ -49,6 +49,9 @@ func _run() -> void:
 		return
 	_purchase()
 	await _prepare_scene()
+	# 此用例自行喂入鼠标方向，窗口外的真实鼠标不参与判向。
+	_hero.set_process_input(false)
+	_hero.set_process_unhandled_input(false)
 	var fitting := Fitting.new()
 	root.add_child(fitting)
 	fitting.size = Vector2(430, 600)
@@ -104,21 +107,22 @@ func _run() -> void:
 				active_samples += 1
 				if active_samples == 3:
 					landed = _hero.weapon_area.damage > 0.0 and _kit._attacks.get_node(_hero.attack_sm.get_current_node()).animation == prefix + strike_name
+					# 在第 3 个有效物理帧提交下一击，避免截图读回跨过连击窗口。
+					_hero.lmb_held = true
+					_hero.attack_buffered = true
+					_hero.mouse_move_delta = Vector2(26, 8)
 					await _shot(style + "_strike", Vector3(4.8, 1.75, -3.1), 1.23)
 					break
 			if _hero.is_recovering:
 				break
 		_check(landed, "有效帧与武器伤害 " + style)
-		_hero.lmb_held = true
-		_hero.attack_buffered = true
-		_hero.mouse_move_delta = Vector2(26, 8)
 		for step in 90:
 			await physics_frame
 			if _hero.is_charging and _hero._charge_clip != "" and _hero.attack_sm.get_current_node() == StringName(_hero._charge_clip):
 				break
 		_check(_hero.weapon_hitbox.disabled and not _hero._strike_live(), "连招蓄力期间关闭判定 " + style)
 		var expected := "right" if four else "thrust"
-		_check(_hero.is_charging and _hero.current_attack == expected and _hero._charge_clip == "attack_combo_raise_" + hit_dir + "_to_" + expected and _kit._attacks.get_node(_hero.attack_sm.get_current_node()).animation == prefix + _hero._charge_clip, "真实连击 " + style)
+		_check(_hero.is_charging and _hero.current_attack == expected and _hero._charge_clip == "attack_combo_raise_" + hit_dir + "_to_" + expected and _kit._attacks.get_node(_hero.attack_sm.get_current_node()).animation == prefix + _hero._charge_clip, "真实连击 %s：预期 %s → %s，实际 %s / %s" % [style, hit_dir, expected, _hero._charge_clip, _hero.attack_sm.get_current_node()])
 		_hero.lmb_held = false
 		_hero._release_attack()
 		var recovery_limit := Time.get_ticks_msec() + 2600

@@ -1,14 +1,82 @@
 extends RefCounted
 ## 主世界换装只替换当前实例的显示网格。物理、动画树和挂点仍由动作系统管理。
+const Hem := preload("res://scripts/world/armor_hem.gd")
 const BASE := preload("res://action/assets/models/character.glb")
 const Actor := preload("res://scripts/world/recruit_actor.gd")
 const SLOTS := ["头", "身", "手", "腿", "内衬"]
 static var _bases := {}
 static var _original: Mesh
 static var _pieces := {}
+static var _wardrobe: MeshLibrary
 
 
-static func apply(model: Node3D, worn: Dictionary) -> void:
+static func _fitted_piece(id: String) -> Mesh:
+	if id.is_empty():
+		return null
+	if _wardrobe == null:
+		_wardrobe = load("res://assets/actors/ren_outfit.res") as MeshLibrary
+	if not _wardrobe:
+		return null
+	var index := _wardrobe.find_item_by_name(id)
+	if index >= 0:
+		return _wardrobe.get_item_mesh(index)
+	var file := "res://assets/attire/" + id + ".res"
+	return load(file) as Mesh if id.is_valid_identifier() and ResourceLoader.exists(file) else null
+
+
+static func _show_piece(sk: Skeleton3D, tag: String, mesh: Mesh, skin: Skin) -> void:
+	var part := sk.get_node_or_null(NodePath(tag)) as MeshInstance3D
+	if mesh == null:
+		if part:
+			part.hide()
+		return
+	if part == null:
+		part = MeshInstance3D.new()
+		part.name = tag
+		part.skin = skin
+		part.skeleton = ^".."
+		sk.add_child(part)
+	part.mesh = mesh
+	part.show()
+
+
+static func apply(model: Node3D, worn: Dictionary, simulate := true) -> void:
+	var sk := model.get_node_or_null("ren/Skeleton3D") as Skeleton3D
+	if not sk:
+		return
+	var body := sk.get_node("Body") as MeshInstance3D
+	# 行囊和主角共用一个离线绑定的模型库。体型、挂点和动画在换装时保持一致。
+	var base := _fitted_piece("RenBody")
+	if base == null:
+		apply_march(model, worn)
+		return
+	if body.mesh != base:
+		body.mesh = base
+	var helmet := _fitted_piece(worn.get("头", ""))
+	var boots := _fitted_piece(worn.get("腿", ""))
+	_show_piece(sk, "RenKnot", null if helmet else _fitted_piece("RenKnot"), body.skin)
+	_show_piece(sk, "RenFeet", null if boots else _fitted_piece("RenFeet"), body.skin)
+	for slot: String in SLOTS:
+		var id: String = worn.get(slot, "")
+		var piece := _fitted_piece(id)
+		_show_piece(sk, "Wear_" + slot, piece, body.skin)
+	var coat: String = worn.get("身", "")
+	var leaves := _fitted_piece(coat + "_skirt") if not coat.is_empty() else null
+	var guards := _fitted_piece(worn.get("肩", ""))
+	# 只在穿披膊时压薄肩袖，卸下后恢复原体型；左右握姿各自独立。
+	var under := body.find_blend_shape_by_name("UnderGuard")
+	if under >= 0:
+		body.set_blend_shape_value(under, 1.0 if guards else 0.0)
+	var hem := sk.get_node_or_null("ArmorHem") as Hem
+	if (leaves or guards) and not hem:
+		hem = Hem.new()
+		hem.setup(sk)
+	if hem:
+		hem.wear(leaves, guards, simulate)
+
+
+## 行军批量绘制只支持顶点色，继续使用轻量的原始衣装。
+static func apply_march(model: Node3D, worn: Dictionary) -> void:
 	var skeleton := model.get_node_or_null("ren/Skeleton3D") as Skeleton3D
 	if not skeleton:
 		return

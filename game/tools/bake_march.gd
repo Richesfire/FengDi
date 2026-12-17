@@ -1,10 +1,11 @@
 extends SceneTree
 ## 在 IAS 原始骨架上采样待机、行走、跑步的蒙皮矩阵。行军时按队列批绘，不实例化成百个玩家控制器。
 ## godot --headless --path game --script res://tools/bake_march.gd
+const Attire := preload("res://tools/bake_attire.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Actor := preload("res://scripts/world/recruit_actor.gd")
 const BASE := Actor.CHARACTER
-const TARGET := "res://assets/march/"
+var _target := "res://assets/march/"
 const STEPS := 48
 var _errors := 0
 
@@ -14,7 +15,10 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TARGET))
+	var args := OS.get_cmdline_user_args()
+	if args.size() == 1:
+		_target = args[0]
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_target))
 	var model := BASE.instantiate() as Node3D
 	root.add_child(model)
 	var skeleton := model.get_node("ren/Skeleton3D") as Skeleton3D
@@ -58,7 +62,7 @@ func _run() -> void:
 			var wear := {"身":"qin_body_t%d" % i}
 			if i >= 3:
 				wear["头"] = "qin_helm_t%d" % i
-			Outfit.apply(model,wear)
+			Outfit.apply_march(model,wear)
 			sources.append(body.mesh)
 			for key: String in wear:
 				var mesh := skeleton.get_node("Wear_"+key) as MeshInstance3D
@@ -72,7 +76,7 @@ func _run() -> void:
 
 
 func _save(resource: Resource, name_: String) -> void:
-	if ResourceSaver.save(resource,TARGET+name_+".res",ResourceSaver.FLAG_COMPRESS) != OK:
+	if ResourceSaver.save(resource,_target.path_join(name_+".res"),ResourceSaver.FLAG_COMPRESS) != OK:
 		_errors += 1
 
 
@@ -102,6 +106,11 @@ func _join(sources: Array) -> ArrayMesh:
 			positions.append_array(verts)
 			normals.append_array(data[Mesh.ARRAY_NORMAL])
 			var tint: PackedColorArray = data[Mesh.ARRAY_COLOR]
+			# 历史低模保留原三角和蒙皮，只在离线合批时同步衣甲色板。
+			if mesh.resource_name.begins_with("qin_"):
+				var part := "头盔" if mesh.resource_name.begins_with("qin_helm_") else "身甲"
+				for k in verts.size():
+					tint[k] = Attire._dye(part, mesh.resource_name.right(1).to_int(), verts[k])
 			for c in tint:
 				colors.append(c.srgb_to_linear())
 			for index in binds:

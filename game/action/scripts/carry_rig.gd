@@ -11,6 +11,7 @@ const BOW_BODIES := {
 	"w_bow_t2": preload("res://action/animations/fd_bow_t2.res"),
 	"w_bow_t3": preload("res://action/animations/fd_bow_t3.res")
 }
+const SHIELD_CLIP: Animation = preload("res://action/animations/switch_shield.res")
 const CHEST := "UpperChest"
 const BELT := "Hips"
 const HAND := "RightHand"
@@ -21,7 +22,6 @@ var _sockets := {}
 var parts := {}
 var fetched: Node3D
 var _transfer := {}
-var _pack := []
 var _place := "waist"
 
 
@@ -108,24 +108,49 @@ func _frame(bone: String, point: Vector3, axis: Vector3, normal := Vector3.UP) -
 	return rest.affine_inverse() * Transform3D(Basis(x, z.cross(x), z), point)
 
 
-func _rest(key: String, n: int) -> Array:
+## 以背心为基准，沿同一斜线横向排开，不按件数向背后堆深度。
+func _shaft(id: String, n: int, count: int) -> Transform3D:
+	var armor := _sk.get_node_or_null("Wear_身") as MeshInstance3D
+	var plated := armor and armor.visible and armor.mesh != null and armor.mesh.resource_name != "qin_body_t1"
+	var axis := Vector3(-.415, .909, -.046).normalized()
+	var across := Vector3(axis.y, -axis.x, 0).normalized()
+	var center := Vector3(-.025, 1.342, -.198 if plated else -.176)
+	center += across * ((float(n) - .5 * (count - 1)) * .054)
+	var family := Profile.kind(id)
+	if family == "back":
+		return _frame(CHEST, center + axis * .41, -axis)
+	var offset := Vector3.ZERO
+	var style := Profile.pole_style(id)
+	if style in ["polearm", "lance"]:
+		# 这两份模型的握柄有离轴量，按杆芯对准；戟刃朝外侧，平行于背甲。
+		offset = Vector3(0, -.002971, .032113)
+	# 按实物尾端定高度，避免不同握点让长枪高出木矛一截。戟尾略高于矛尾。
+	var drop := .225
+	if family == "pole":
+		var tail := mesh_for(id).get_aabb().position.x
+		drop = (center.y - (.54 if style == "polearm" else .27)) / axis.y + tail
+	var seat := _frame(CHEST, center - axis * drop, axis, Vector3.FORWARD)
+	return seat.translated_local(-offset)
+
+
+func _rest(id: String, key: String, n: int, count: int) -> Array:
 	var gap := float(n) * 0.05
 	match key:
 		"side":
 			return [BELT, _frame(BELT, Vector3(0.21 + gap, 1.103, 0.16), Vector3(0.085, -0.53, -0.84))]
-		"back":
-			return [CHEST, _frame(CHEST, Vector3(-0.115 - gap, 1.79, -0.225 - gap), Vector3(0.55, -0.83, -0.09))]
+		"back", "pole", "throw":
+			return [CHEST, _shaft(id, n, count)]
 		"shield":
-			var next_to_pack := _place == "back" and _pack.any(func(id): return Profile.kind(id) == "arrows")
-			return [CHEST, _frame(CHEST, Vector3(0.080 if next_to_pack else 0.0, 1.202, -0.297 - gap if next_to_pack else -0.252 - gap), Vector3.RIGHT)]
+			var seat: Transform3D = SHIELD_CLIP.get_meta("seat")
+			return [CHEST, seat.translated_local(Vector3(0, 0, -n * .066))]
 		"arrows":
 			if _place == "back":
-				return [CHEST, _frame(CHEST, Vector3(-0.245 - gap, 1.273, -0.255 - gap), Vector3(0.283, 0.956, 0.068))]
+				return [CHEST, _frame(CHEST, Vector3(-.252 - gap, 1.273, -.214), Vector3(0.283, 0.956, 0.068))]
 			return [BELT, _frame(BELT, Vector3(-0.224 - gap, 0.716, -0.135), Vector3(0.015, 0.91, -0.41))]
 		"bow":
-			return [CHEST, _frame(CHEST, Vector3(0.12 + gap, 1.285, -0.365 - gap), Vector3(-0.60, 0.799, 0))]
+			return [CHEST, _frame(CHEST, Vector3(0.12 + gap, 1.285, -.242 - gap), Vector3(-0.60, 0.799, 0))]
 		_:
-			return [CHEST, _frame(CHEST, Vector3(-0.105 - gap, 1.12, -0.224 - gap), Vector3(-0.46, 0.887, 0.0))]
+			return [CHEST, Transform3D.IDENTITY]
 
 
 func _set_part(id: String, socket: String, xf: Transform3D, blend: bool) -> void:
@@ -147,28 +172,47 @@ func _set_part(id: String, socket: String, xf: Transform3D, blend: bool) -> void
 
 
 func present(items: Array, main: String, off: String, place: String, smooth := false) -> void:
-	_pack = items.duplicate()
 	_place = place
 	for id: String in parts.keys():
 		if id not in items:
 			_transfer.erase(id)
 			parts[id].free()
 			parts.erase(id)
+	var shafts: Array[String] = []
+	for id: String in items:
+		# 戟刃沿横排负方向伸出，预留最外侧一位，不改滚轮顺序。
+		if Profile.pole_style(id) == "polearm":
+			shafts.push_front(id)
+		elif Profile.kind(id) in ["back", "pole", "throw"]:
+			shafts.append(id)
 	var offsets := {}
 	for id: String in items:
 		var key := Profile.kind(id)
-		var n := int(offsets.get(key, 0))
-		offsets[key] = n + 1
+		var n := shafts.find(id)
+		if n < 0:
+			n = int(offsets.get(key, 0))
+			offsets[key] = n + 1
 		if id == main:
 			if key == "bow":
 				_set_part(id, "LeftHand", Transform3D.IDENTITY, smooth)
 			else:
 				_set_part(id, HAND, Transform3D.IDENTITY, false)
 		elif id == off:
-			_set_part(id, ARM, Transform3D.IDENTITY, smooth)
+			_set_part(id, ARM, Transform3D.IDENTITY, false)
 		else:
-			var rest := _rest(key, n)
-			_set_part(id, rest[0], rest[1], smooth and key in ["shield","bow"])
+			var rest := _rest(id, key, n, shafts.size())
+			_set_part(id, rest[0], rest[1], smooth and key == "bow")
+	# 20 骨主角沿用取物帧切换握姿。演武人物由分指骨骼驱动。
+	var body := _sk.get_node_or_null("Body") as MeshInstance3D
+	if body and body.get_blend_shape_count() > 0:
+		var left := body.find_blend_shape_by_name("GripLeft")
+		var right := body.find_blend_shape_by_name("GripRight")
+		var kind := Profile.kind(main)
+		var both := kind == "back" or (kind == "pole" and not Profile.accepts_shield(main))
+		if left >= 0:
+			body.set_blend_shape_value(left, 1.0 if both or kind == "bow" or off != "" else 0.0)
+		if right >= 0:
+			body.set_blend_shape_value(right, 1.0 if main != "" and kind != "bow" else 0.0)
 	if Profile.kind(main) != "bow":
 		fetched.visible = false
 	if smooth:
