@@ -18,6 +18,7 @@ var _days_slider: HSlider
 var _hours_slider: HSlider
 var _days_label: Label
 var _hours_label: Label
+var _activity: OptionButton
 var _ok: Button
 var _base_min := 0.0
 
@@ -141,6 +142,12 @@ func _build() -> void:
 	_target_label.add_theme_color_override("font_color", Color(0.70, 0.78, 0.88))
 	_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_target_label)
+	_activity = OptionButton.new()
+	_activity.name = "Activity"
+	_activity.custom_minimum_size = Vector2(0, 37)
+	for label in ["休整　按正常速度恢复", "养伤　额外恢复一半", "操练　带队练统御和力量", "读书　研习增长智力", "烹饪　用现有食材练厨艺"]:
+		_activity.add_item(label)
+	v.add_child(_activity)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -189,6 +196,17 @@ func _style(b: Button) -> void:
 
 
 ## now_min：当前游戏内分钟（连续）；打开时天数归 0、小时回 3。
+func activity() -> String:
+	return ["休整", "养伤", "操练", "读书", "烹饪"][_activity.selected]
+
+
+func set_options(has_army: bool, has_food: bool, hurt: bool) -> void:
+	_activity.select(0)
+	_activity.set_item_disabled(1, not hurt)
+	_activity.set_item_disabled(2, not has_army)
+	_activity.set_item_disabled(4, not has_food)
+
+
 func open(now_min: float, info: String) -> void:
 	_base_min = now_min
 	_info.text = info
@@ -247,7 +265,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed \
 			and not (event as InputEventKey).echo \
-			and (event as InputEventKey).keycode == KEY_T:
+			and (event as InputEventKey).keycode in [KEY_T, KEY_ESCAPE]:
 		visible = false
 		closed.emit()
 		get_viewport().set_input_as_handled()

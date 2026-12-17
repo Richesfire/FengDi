@@ -11,6 +11,7 @@ const GP := preload("res://scripts/core/game_paths.gd")
 
 const TG := preload("res://scripts/world/terrain_gen.gd")
 const Kit := preload("res://scripts/world/settlement_kit.gd")
+const RecruitRoutes := preload("res://scripts/world/recruit_routes.gd")
 
 const BUILD_RADIUS_KM := 36.0        # 只建玩家周围这个范围内的定居点
 const SETTLE_KINDS := ["都", "城"]     # 县治暂时不建（数量太多，以后用极简版）
@@ -21,7 +22,7 @@ static var _setts_loaded := false
 ## 城池构件（甘的第 1 批）：名字 → [lod0, lod1] 网格
 static var _mods: Dictionary = {}
 static var _mods_loaded := false
-## 已建城池：{lon, lat, half, h}（出生/传送时把玩家放到城台上）
+## 已建城池：城台尺寸、定居点身份、当前场景的城心和募兵出城路径，换区后全部重算。
 static var platforms: Array = []
 
 
@@ -87,11 +88,12 @@ static func _load_modules() -> void:
 				if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
 					mi = c
 					break
-		if mi == null or mi.mesh == null:
-			continue
-		if not _mods.has(base):
-			_mods[base] = [null, null]
-		(_mods[base] as Array)[lod] = mi.mesh
+		if mi != null and mi.mesh != null:
+			if not _mods.has(base):
+				_mods[base] = [null, null]
+			(_mods[base] as Array)[lod] = mi.mesh
+		# 缓存持有 Mesh 资源，取样用的临时场景不进入场景树。
+		inst.free()
 	if not _mods.is_empty():
 		print("[城池] 构件 %d 种：%s" % [_mods.size(), ", ".join(_mods.keys())])
 
@@ -103,6 +105,8 @@ func _mod(name: String) -> Mesh:
 	return arr[0] if arr[0] != null else arr[1]
 var _body: StaticBody3D
 var _mats := {}
+var _extra := {}  # 走出初始建城圈后按距离加载的城市。与初始城市使用同一个投影原点。
+var _near_detail := false
 
 
 func _mat(key: String, c: Color, rough: float) -> Material:
@@ -154,6 +158,7 @@ func rebuild(clon: float, clat: float) -> void:
 	for c in get_children():
 		c.queue_free()
 	_mats.clear()
+	_extra.clear()
 	_body = StaticBody3D.new()
 	add_child(_body)
 	_load_modules()
@@ -171,6 +176,31 @@ func rebuild(clon: float, clat: float) -> void:
 
 
 
+
+
+## 城市远近切换不动地形原点、马匹、时间和兵源。只在主线程安装场景。
+func update_window(player_ll: Vector2, origin: Vector2) -> void:
+	var present := {}
+	for i in range(platforms.size() - 1, -1, -1):
+		var p: Dictionary = platforms[i]
+		if _extra.has(p.id) and TG.distance_m(p.lon, p.lat, player_ll.x, player_ll.y) > 8000.0:
+			_extra[p.id].queue_free()
+			_extra.erase(p.id)
+			platforms.remove_at(i)
+		else:
+			present[p.id] = true
+	for city in _load_settlements():
+		if present.has(city.id) or absf(float(city.lat) - player_ll.y) > 0.05:
+			continue
+		if TG.distance_m(city.lon, city.lat, player_ll.x, player_ll.y) > 4500.0:
+			continue
+		var block: Node3D = get_script().new()
+		add_child(block)
+		block._body = StaticBody3D.new()
+		block.add_child(block._body)
+		block._near_detail = true
+		block._build_one(city, origin.x, origin.y)
+		_extra[city.id] = block
 
 
 func _build_one(s: Dictionary, clon: float, clat: float) -> void:
@@ -205,7 +235,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 挡土墙：压平后只剩很小的高差，封顶 3 m
 	var skirt := clampf(h - h_min + 0.8, 0.0, 3.0)
 	var wall_h := float(kit["wall_h"]) * float(tier["wall_scale"])
-	platforms.append({"lon": lon, "lat": lat, "half": half, "h": h})
+	var platform := {"lon": lon, "lat": lat, "half": half, "h": h,
+			"id": s["id"], "name": s["name"], "kind": s["kind"], "faction": s["faction"],
+			"center": Vector3(x, h, z)}
+	platforms.append(platform)
 	var wall_t := float(kit["wall_t"])
 	var road_w_pre := 18.0 if str(s["kind"]) == "都" else 13.0
 	_rng.seed = hash(str(s["id"])) + 729
@@ -335,6 +368,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 普通城仍按老规矩做 U 形瓮城；甘的 cn_wengcheng_side 不删，留给别的文化/别的城用。
 	var weng_side: Mesh = _mod("cn_wengcheng_side")
 	var weng_mesh: Mesh = _mod("cn_wengcheng")
+	var south_exit := PackedVector3Array([Vector3(x, h, z + half)])
+	if capital_city or weng_mesh == null:
+		south_exit.append(Vector3(x, h, z + half + 72.0))
 	if capital_city:
 		# 南门门道两侧各一座阙楼，间距 24 m 夹住门道，高度略高于城墙
 		var que_mesh: Mesh = _mod("cn_que")
@@ -375,6 +411,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 			add_child(wi)
 			var basis := Basis(Vector3.UP, gyaw)
 			if use_side:
+				# 侧门两段碰撞止于 26 m、始于 28 m，走正中再向东出瓮城。
+				south_exit.append(Vector3(wx, h, wz + 27.0))
+				south_exit.append(Vector3(wx + 35.0, h, wz + 27.0))
 				# 侧开版：外门在 +X 侧墙、门洞中心距外端 18 m（= 模型局部 z≈30）。
 				# -X 整面封死；+X 只在门洞处留 8 m 缺口，其余补实心
 				var end2 := basis * Vector3(0.0, 0.0, 45.0)
@@ -393,6 +432,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 									Vector3(6.0, 15.0, 26.0))
 			else:
 				# 碰撞：左右墙 + 端墙（按放大后的尺寸）
+				if is_south:
+					# 缺少侧开构件时旧瓮城有封闭端墙，在主城门外、端墙前集合。
+					south_exit.append(Vector3(wx, h, wz + 32.0))
 				for sx: float in [-1.0, 1.0]:
 					var off := basis * Vector3(sx * 15.0 * WS.x, 0.0, 10.0 * WS.z)
 					_add_collider(Vector3(wx + off.x, h + 6.0, wz + off.z),
@@ -404,7 +446,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
 	var kit2: Node3D = load("res://scripts/world/city_kit2.gd").new()
 	add_child(kit2)
-	kit2.build(s, x, z, half, h)
+	kit2.build(s, x, z, half, h, _near_detail)
+	for i in south_exit.size():
+		south_exit[i].y = kit2._ground_y(south_exit[i].x, south_exit[i].z)
+	platform["routes"] = RecruitRoutes.build(kit2, platform["center"], half, south_exit)
 	return
 func yaw_of(dir: Vector3) -> float:
 	if dir.z > 0.5:

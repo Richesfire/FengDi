@@ -1,0 +1,34 @@
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform sampler2D loaded : filter_nearest, repeat_disable;
+uniform vec2 anchor;
+uniform bool joining = false;
+uniform vec2 geographic_offset;
+uniform float east_scale = 1.0;
+uniform sampler2D world_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D noise_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float veg_center = 0.75;
+uniform float snow_line = 2800.0;
+varying vec2 local_xz;
+varying vec3 ground_normal;
+varying float altitude;
+#include "res://shaders/land_cover.gdshaderinc"
+void vertex() {
+	local_xz = VERTEX.xz;
+	altitude = VERTEX.y;
+	ground_normal = NORMAL;
+}
+void fragment() {
+	vec2 uv = (local_xz - anchor) / 256000.0 + vec2(0.5);
+	if (!joining && texture(loaded, uv).r > 0.5) { discard; }
+	vec2 field = geographic_offset + local_xz*vec2(east_scale,1.0);
+	float snow = smoothstep(snow_line,snow_line+600.0,altitude);
+	float slope = 1.0-clamp(ground_normal.y,0.0,1.0);
+	vec3 ground = regional_surface(local_xz,field,altitude,snow);
+	float soil;
+	vec3 cover = land_cover(field,ground,ground,0.0,snow,slope,0.0,soil);
+	ALBEDO = cover;
+	ALBEDO *= 1.0 - 0.22*smoothstep(0.30,0.72,slope);
+	ROUGHNESS = 0.97;
+	SPECULAR = 0.06;
+}

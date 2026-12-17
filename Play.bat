@@ -26,7 +26,7 @@ if "%GODOT_EXE%"=="" goto nogodot
 rem NOTE: keep "echo %GODOT_EXE%" out of any ( ) block - the ")" in "(x86)"
 rem would close the block early. That is why --check uses goto, not an if-block.
 if /i "%~1"=="--check" goto check
-start "" "%GODOT_EXE%" --path "%~dp0game" --resolution 1600x900
+start "" "%GODOT_EXE%" --path "%~dp0game" --resolution 1600x900 -- %*
 exit /b 0
 
 :check

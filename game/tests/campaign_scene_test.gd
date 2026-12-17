@@ -1,0 +1,482 @@
+extends SceneTree
+## 真实默认世界，用独立新局检查菜单输入、外观、旅程及存读。禁止操作玩家存档。
+const Campaign := preload("res://scripts/world/world_campaign.gd")
+const Controller := preload("res://scripts/core/campaign_controller.gd")
+const Book := preload("res://scripts/core/campaign_book.gd")
+const Rules := preload("res://scripts/world/recruitment.gd")
+const Clock := preload("res://scripts/world/world_time.gd")
+const Armies := preload("res://scripts/world/world_armies.gd")
+const Location := preload("res://scripts/world/world_location.gd")
+const Outfit := preload("res://scripts/world/world_outfit.gd")
+const Main := preload("res://scripts/core/main.gd")
+var _world: Main
+var _ctl: Controller
+var _book: Book
+var _game: Campaign
+var _hero: CharacterBody3D
+var _checks := 0
+var _errors := 0
+var _shots := ""
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, msg: String) -> bool:
+	_checks += 1
+	if not ok:
+		print("[城镇实测] FAIL ", msg)
+		_errors += 1
+	return ok
+
+
+func _frames(n := 3) -> void:
+	for i in n:
+		await process_frame
+
+
+func _tap(code: Key) -> void:
+	for down in [true,false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+		await _frames(2)
+
+
+func _mouse(mode: MouseButton, pos: Vector2) -> void:
+	var mm := InputEventMouseMotion.new()
+	mm.position = pos
+	mm.global_position = pos
+	Input.parse_input_event(mm)
+	await _frames(2)
+	for down in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = mode
+		click.position = pos
+		click.global_position = pos
+		click.pressed = down
+		Input.parse_input_event(click)
+		await _frames(2)
+
+
+func _click(id: String, panel: Node = null) -> bool:
+	if panel == null:
+		panel = _book
+	var button := panel.find_child(id, true, false) as Button
+	if not check(button != null and button.is_visible_in_tree() and not button.disabled, "可点 " + id):
+		return false
+	var parent := button.get_parent()
+	while parent != null and not parent is ScrollContainer:
+		parent = parent.get_parent()
+	var scroll := parent as ScrollContainer
+	if scroll != null:
+		scroll.ensure_control_visible(button.get_parent() if button.get_parent() is Button else button)
+		await _frames()
+	var mouse := button.get_global_transform_with_canvas() * (button.size * 0.5)
+	await _mouse(MOUSE_BUTTON_LEFT, mouse)
+	return true
+
+
+func _town_option(key:String) -> void:
+	await _tap(KEY_TAB)
+	await create_timer(0.22).timeout
+	await _click("Town_"+key,_ctl.town_menu)
+
+
+func _store(shop:String) -> void:
+	await _town_option("market")
+	await _click("Stall_"+shop,_ctl.town_menu)
+
+
+func _drag_trade(id:String, source:int) -> void:
+	var row := _book.find_child(("Item_" if source==0 else "Bag_")+id,true,false) as Button
+	if not check(row!=null,"可拖动 "+id):
+		return
+	var panel := _book.trade
+	panel._lists[source].ensure_control_visible(row)
+	await _frames(4)
+	var start := row.get_global_transform_with_canvas()*(row.size*0.5)
+	var dst := panel._lists[1-source]
+	var end := dst.get_global_transform_with_canvas()*(dst.size*0.5)
+	for i in 7:
+		var mm := InputEventMouseMotion.new()
+		mm.position = start.lerp(end,i/6.0)
+		mm.global_position = mm.position
+		if i>0:
+			mm.relative=(end-start)/6.0
+			mm.button_mask=MOUSE_BUTTON_MASK_LEFT
+		Input.parse_input_event(mm)
+		await _frames(2)
+		if i==0 or i==6:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = i==0
+			click.position = mm.position
+			click.global_position = mm.position
+			click.button_mask = MOUSE_BUTTON_MASK_LEFT if i==0 else 0
+			Input.parse_input_event(click)
+			await _frames(4)
+
+
+func _shot(title: String) -> void:
+	if _shots == "" or DisplayServer.get_name() == "headless":
+		return
+	await _frames(4)
+	await RenderingServer.frame_post_draw
+	check(root.get_texture().get_image().save_png(_shots.path_join("FengDi-" + title + ".png")) == OK, "保存画面 " + title)
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not (args.has("--start") and args.has("--fresh") and args.has("--choose-origin")):
+		quit(2)
+		return
+	for arg in args:
+		if arg.begins_with("--book-shots="):
+			_shots = arg.trim_prefix("--book-shots=")
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1280, 720)
+	_world = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(_world)
+	current_scene = _world
+	var deadline := Time.get_ticks_msec() + 100000
+	while Time.get_ticks_msec() < deadline and (_world.boot_layer != null or _world.journey == null or not _world.recruit_dialog.visible):
+		await process_frame
+	if not check(_world.journey != null and not _world._save_read_only and _world.recruit_dialog.visible, "启动并接入主场景"):
+		quit(1)
+		return
+	_ctl = _world.journey
+	_book = _ctl.book
+	_game = _world.campaign
+	_hero = _world.player
+	await _shot("Origin")
+	await _click("Origin2", _world.recruit_dialog)
+	await _click("Root0", _world.recruit_dialog)
+	await _click("ConfirmOrigin", _world.recruit_dialog)
+	await _frames(6)
+	if not check(_game.growth.root == "ziwei" and _game.money.gold == 3500 and not paused, "点选商户与紫微垣"):
+		quit(1)
+		return
+	check(_ctl.town().get("id") == "xianyang", "咸阳城务")
+	check(_game.gear.worn("qin_body_t1") and _game.gear.worn("w_sword_t1") and _hero.loadout.current_id == "w_sword_t1"
+			and _hero.loadout.rig.parts.size() == 1 and not _hero.loadout.shield, "选完商户即装备布衣与单剑")
+	var initial := _game.gear.snapshot()
+	check(_ctl.town_menu.is_visible_in_tree() and not _ctl.town_menu.expanded and _ctl.town_menu.town_name == "咸阳", "城内左上角出现城镇签")
+	if DisplayServer.get_name() != "headless":
+		await create_timer(0.9).timeout
+	await _shot("TownTag")
+	await _tap(KEY_TAB)
+	if not check(_ctl.town_menu.expanded and not _book.visible and _hero.world_ui_blocked, "Tab 先展开城镇选项"):
+		quit(1)
+		return
+	await create_timer(0.21).timeout
+	await _shot("TownMenu")
+	await _click("Town_market", _ctl.town_menu)
+	check(_ctl.town_menu.in_market and not _book.visible,"市集二级商家")
+	await _shot("Stalls")
+	await _click("Stall_market",_ctl.town_menu)
+	if not check(_book.visible and _book.page == "market" and paused and not _ctl.town_menu.expanded, "选中市集后打开"):
+		quit(1)
+		return
+	var before := _world.clock_min
+	await _tap(KEY_RIGHT)
+	await _tap(KEY_B)
+	check(_book.visible and _book.page=="market" and not _book.find_child("Tab_forge",true,false),"商家独立")
+	await _drag_trade("qin_body_t3",0)
+	check(_book.trade.order.lines.get("qin_body_t3")==1 and _book.trade._net.text.begins_with("-"),"拖入行囊，支出为负")
+	await _shot("Market")
+	await _drag_trade("qin_body_t3",1)
+	check(_book.trade.order.lines.is_empty(),"拖回撤销")
+	await _click("Add_w_shield_t1")
+	await _tap(KEY_ESCAPE)
+	check(_game.gear.snapshot()==initial and _game.money.gold==3500,"离开未成交")
+	await _store("market")
+	var goods := ["qin_body_t3","qin_helm_t3","w_greatsword_t1","w_shield_t1"]
+	for id in goods:
+		await _click("Add_" + id)
+	print("[货单] ",_book.trade.order.lines," ",_book.trade.order.quote())
+	check(_game.gear.snapshot() == initial and _game.money.gold==3500,"确认前不入库")
+	if not await _click("Complete"):
+		quit(1)
+		return
+	check(_game.money.gold == 2320 and not _hero.lmb_held and not _hero.is_attacking and _world.clock_min-before<2,"整单扣款")
+	await _tap(KEY_I)
+	for id in goods:
+		await _click("Item_" + id)
+		await _click("Wear")
+		check(_game.gear.worn(id), "买入穿戴 " + id)
+	await _click("Carry1")
+	await _click("Wear")
+	check(not _game.gear.worn("w_sword_t1") and _game.gear.bag.count("w_sword_t1") == 1, "卸下初始佩剑归库")
+	await _click("Wear")
+	await _click("Item_qin_body_t3")
+	check(_book._preview.rig.socket_for("w_sword_t1") == "RightHand" and _book._preview.rig.socket_for("w_shield_t1") == "LeftUpperArm", "试装与实景挂点一致")
+	var pole_set := {"武1":"w_spear_t2", "武2":"w_shield_t1"}
+	_book.fit_model(_book._preview, pole_set, "w_spear_t2")
+	check(_book._preview._anim.assigned_animation == "fitting/pole" and _book._preview.rig.socket_for("w_spear_t2") == "RightHand"
+			and _book._preview.rig.socket_for("w_shield_t1") == "LeftUpperArm", "行囊试装显示矛盾与长杆待机")
+	_book.fit_model(_book._preview, pole_set, "w_shield_t1")
+	check(_book._preview.rig.socket_for("w_spear_t2") == "RightHand" and _book._preview.rig.socket_for("w_shield_t1") == "LeftUpperArm", "试盾可配单手长杆")
+	_book.fit_model(_book._preview, _game.gear.hero.equip, "qin_body_t3")
+	for icon: TextureRect in _book._body.find_children("*","TextureRect",true,false):
+		if icon.get_parent() is Button:
+			check(icon.get_parent().size.y >= icon.size.y and icon.position.x + icon.size.x <= icon.get_parent().size.x, "图标不越界")
+	await _shot("Bag")
+	await _tap(KEY_ESCAPE)
+	await create_timer(1.9).timeout
+	check(_hero.loadout.single() and _hero.loadout.shield and not _hero.loadout.busy() and not paused, "退出行囊自动换剑盾")
+	check(_hero.skeleton.has_node("Wear_身") and _hero.skeleton.get_node("Wear_身").visible, "角色外形")
+	await _shot("Equipped")
+	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
+	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
+	check(not _hero.loadout.shield and not _game.gear.use_shield, "连滚两格只收盾一次")
+	await create_timer(0.32).timeout
+	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
+	check(_hero.loadout.shield and _game.gear.use_shield, "再滚出盾")
+	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640, 360))
+	await create_timer(1.75).timeout
+	check(_hero.loadout.held == "back" and not _hero.loadout.shield, "上滚换主手")
+	await _tap(KEY_X)
+	await create_timer(0.92).timeout
+	check(not _hero.has_weapon and _game.gear.drawn == "empty", "收起主手")
+	await _tap(KEY_X)
+	await create_timer(0.93).timeout
+	check(_hero.loadout.held == "back" and _hero.loadout.rig.socket_for("w_sword_t1") == "Hips", "X 重新拔出原来那一件")
+	await _tap(KEY_1)
+	check(_game.gear.drawn=="back","数字键不选携行格")
+	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640,360))
+	await create_timer(1.05).timeout
+	check(_hero.loadout.shield and _hero.loadout.current_id == "" and _hero.loadout.rig.socket_for("w_greatsword_t1") == "UpperChest"
+			and _hero.loadout.rig.socket_for("w_shield_t1") == "LeftUpperArm", "下滚收双手，左臂有盾，右手空")
+	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640,360))
+	await create_timer(1.65).timeout
+	check(_hero.loadout.shield and _hero.loadout.single(), "直接换回剑盾")
+	var maxhp := float(_hero.max_health)
+	_hero.take_damage(30)
+	check(maxhp - _hero.health < 30 and _game.gear.condition("qin_body_t3") == 99, "伤害减免和耐久")
+	await create_timer(0.55).timeout
+	await _wait()
+	await _business()
+	_save_check()
+	await _route()
+	await _four_slots()
+	print("[城镇实测] 核对 ", _checks, " 项，失败 ", _errors)
+	print("[城镇实测] ", "PASS" if _errors == 0 else "FAIL")
+	quit(0 if _errors == 0 else 1)
+
+
+func _wait() -> void:
+	await _tap(KEY_T)
+	var menu = _world.wait_menu
+	check(menu.visible and paused and menu._activity.is_item_disabled(2) and menu._activity.is_item_disabled(4), "无兵无粮禁用对应活动")
+	var before := _world.clock_min
+	var hp := float(_hero.health)
+	menu._activity.select(1)
+	menu._days_slider.value = 1
+	menu._hours_slider.value = 0
+	await _shot("Wait")
+	await _mouse(MOUSE_BUTTON_LEFT, menu._ok.get_global_transform_with_canvas() * (menu._ok.size * 0.5))
+	check(absf(_world.clock_min - before - Clock.DAY) < 2 and absf(_hero.health - hp - 75.0 / 7.0) < 0.001, "养伤一天只过一天且实际恢复")
+	check(not menu.visible and not paused and _game.growth.xp.has("医术"), "养伤提供医术经验")
+	await _tap(KEY_T)
+	before = _world.clock_min
+	await _tap(KEY_ESCAPE)
+	check(not paused and not menu.visible and _world.clock_min - before < 1, "取消等待不多算")
+
+
+func _business() -> void:
+	await _town_option("inn")
+	check(_book.visible and _book.page == "inn", "由城务进入客舍")
+	await _click("Meet")
+	await _shot("Guest")
+	await _click("Invite")
+	check(_game.effective("医术") == 2 and _game.armies.roster().members.size() == 1, "客舍结识后邀约")
+	check(not _book._buttons.has("supplies") and not _book._buttons.has("cargo"), "镇中没有辎重页")
+	await _tap(KEY_ESCAPE)
+	await _store("horses")
+	check(_book.page=="horses" and _game.carts==0, "马贩")
+	var loose := ""
+	for key: String in _game.gear.ids:
+		if _game.gear.bag.count(key) > 0:
+			loose = key
+			break
+	check(loose != "" and not _book.find_child("Item_"+loose,true,false),"马贩不混售其他摊位商品")
+	if loose != "":
+		await _drag_trade(loose,1)
+		check(_book.trade.order.lines.get(loose)==-1 and _book.trade.order.quote().net>0,"马贩处行囊散件可卖")
+		await _drag_trade(loose,0)
+		check(_book.trade.order.lines.is_empty(),"马贩拖回原物不扣钱")
+	await _click("Add_cart")
+	await _click("Add_pack")
+	await _shot("MarketWagons")
+	await _click("Complete")
+	await _store("produce")
+	var sample := _game.money.food_ids().slice(0, 5)
+	for id in sample:
+		await _click("Add_" + id)
+	await _shot("FoodMarket")
+	await _click("Complete")
+	check(_game.food.size() == 5 and _game.capacity() == 190 and _game.speed() == 22, "辎重、军粮、速度")
+	await _tap(KEY_P)
+	await _frames(4)
+	var sheet := _world.sheet_panel
+	check(sheet.page == "troops" and sheet._wagon.is_visible_in_tree(), "部队里出现新马车")
+	await _shot("PartyWagon")
+	check(sheet._wagon is Panel and not sheet.find_child("ArmyWagon",true,false), "部队页只有马车状态")
+	await _tap(KEY_ENTER)
+	check(not sheet.cargo.visible and sheet.page == "troops" and not sheet.display_cart(_world,1), "进城不能靠按键或失效车号打开辎重")
+	await _tap(KEY_F)
+	check(not _world.sheet_open and _hero.is_processing_input(), "退出部队正常")
+	_game.armies.add_troops("player", "qin_t1_01", 3)
+	await _town_option("army")
+	var gold := _game.money.gold
+	await _click("Gift")
+	check(_game.morale == 61 and _game.money.gold == gold - 80, "犒赏含英雄")
+	check(not _book.find_child("Promote_qin_t1_01_qin_t2_01",true,false),"军务不能直接升阶")
+	await _tap(KEY_ESCAPE)
+	await _town_option("forge")
+	await _click("Tab_smith")
+	await _click("Craft_qin_t1_01_qin_t2_01")
+	check(_game.uniforms.get("qin_t2_01")==1 and _game.armies.available("qin_t2_01")==0,"打造后配发前")
+	await _shot("Promotion")
+	await _click("Promote_qin_t1_01_qin_t2_01")
+	check(_game.armies.available("qin_t2_01") == 1 and _game.money.gold == gold - 480, "铁匠铺配发升阶")
+	await _tap(KEY_ESCAPE)
+	await _tap(KEY_C)
+	await _click("Skill_医术")
+	check(_book.section == "skills" and _book._skill == "医术" and _game.effective("医术") == 2, "修习中查看同行医术")
+	var desc := _book._body.get_node("LedgerDescription") as Label
+	check(desc != null and desc.position.x + desc.size.x <= 346.0 and desc.position.y + desc.size.y <= 334.0 and desc.get_line_count() >= 7, "医术说明分行且不侵入右栏")
+	await _shot("Study")
+	await _tap(KEY_J)
+	await _shot("Post")
+	var choices := _game.routes("xianyang")
+	await _click("Accept_" + choices[0].id)
+	check(not _game.job.is_empty() and _game.job.to == choices[0].id and _game.job.pay == choices[0].pay, "驿站接信")
+	print("[城镇实测] 接信 ", _game.order_text(), " 余钱 ", _game.money.gold)
+
+
+func _save_check() -> void:
+	var snap: Dictionary = JSON.parse_string(JSON.stringify(_world._save_snapshot(), "", true, true))
+	# 只有两个分钟余量会在 JSON 十进制往返时发生末位差。读档仍须忠实恢复磁盘数值。
+	var expected := _game.snapshot()
+	for key in ["field", "heal"]:
+		check(snap.campaign.has(key) and absf(expected[key] - snap.campaign[key]) < 1e-11, "计时余量精度 " + key)
+		expected[key] = snap.campaign[key]
+	var clock := Clock.new()
+	clock.restore(snap.t, snap.world_time)
+	var army := Armies.new(clock)
+	var hire := Rules.new(clock, army)
+	var game := Campaign.new(clock, army, hire, _game.region)
+	check(snap.v == 5 and army.load_catalog() and army.restore(snap.armies) and hire.setup() and hire.restore(snap.recruitment)
+			and game.setup() and game.restore(snap.campaign) and game.snapshot() == expected, "主档跨实例还原")
+	check(game.gear.shield_ready() and game.money.gold == _game.money.gold and game.gear.condition("qin_body_t3") == 99
+			and game.effective("医术") == 2 and game.growth.root == "ziwei", "装备状态、英雄与根骨保留")
+	var old := snap.duplicate(true)
+	old.erase("campaign")
+	old.v = 4
+	var migrated := _world._migrate_save(old, 4)
+	check(game.restore(migrated.campaign) and game.growth.root == "taiwei" and game.rules.origin == "merchant"
+			and game.money.gold == _game.money.gold and army.soldier_count() == 3, "旧档保留盘缠部队，补默认根骨")
+	for key in ["food", "gear", "growth", "days"]:
+		var wrong: Dictionary = snap.campaign.duplicate(true)
+		wrong.erase(key)
+		check(not game.restore(wrong), "缺损记录拒绝 " + key)
+
+
+func _route() -> void:
+	if _game.job.is_empty():
+		check(false, "没有待交驿信")
+		return
+	var dest := _game.region.place(_game.job.to)
+	var amount := int(_game.job.pay)
+	var days := Location.distance_km(_world._player_lonlat(), Vector2(dest.lon, dest.lat)) / _game.speed()
+	var before := _world.clock_min
+	var gold := _game.money.gold
+	await _click("Journey")
+	var limit := Time.get_ticks_msec() + 60000
+	while (_world._traveling or _world.boot_layer != null) and Time.get_ticks_msec() < limit:
+		await process_frame
+	await _frames(8)
+	var elapsed := (_world.clock_min - before) / Clock.DAY
+	print("[城镇实测] 抵达 ", _ctl.town().get("name"), " 预计 ", days, " 日，实际 ", elapsed, " 日")
+	check(_ctl.town().get("id") == dest.id and absf(elapsed - days) < 0.002, "实际抵达，可在城内交付")
+	check(_ctl.town_menu.delivery and _ctl.town_menu.visible and _ctl.town_menu.kind == "城池" and _ctl.town_menu.width_m == 840, "旅行后换城并显示可交信")
+	await _tap(KEY_TAB)
+	await create_timer(0.25).timeout
+	await _shot("TownDelivery")
+	await _click("Town_post",_ctl.town_menu)
+	check(_book.visible and _book.page == "post", "城务进入驿站交付")
+	await _shot("Mail")
+	await _click("Deliver")
+	check(_game.job.is_empty() and _game.deliveries == 1 and _game.money.gold == gold + amount and not _game.execute(dest.id, "deliver").ok, "交付只付一次")
+	await _tap(KEY_ESCAPE)
+	check(not _book.visible and _hero.is_processing_input() and not paused, "关闭后可继续")
+	check(_ctl.town_menu.visible and not _ctl.town_menu.delivery, "交信后红点消失")
+	check(_game.carts==1 and _game.train.manifest().is_empty() and _game.gear.bag.count("qin_body_t1")==1, "跨城不自动把行囊物品装车")
+
+func _four_slots() -> void:
+	await _store("market")
+	check(_book.visible and _book.page=="market","栎阳行装铺")
+	await _drag_trade("qin_body_t1",1)
+	check(_book.trade._net.text.begins_with("+"),"卖出为正")
+	await _shot("Sell")
+	await _drag_trade("qin_body_t1",0)
+	await _click("Add_w_bow_t1")
+	await _click("Add_w_arrow_t1")
+	await _click("Complete")
+	await _tap(KEY_I)
+	for id in ["w_bow_t1","w_arrow_t1"]:
+		await _click("Item_" + id)
+		if id == "w_arrow_t1":
+			var button := _book.find_child("Wear", true, false) as Button
+			check(button.disabled and _game.gear.rack().size() == 4, "四格满时必须先选一格")
+			await _click("Carry2")
+			await _shot("ReplaceSlot")
+		await _click("Wear")
+	check(_game.gear.rack() == ["w_sword_t1", "w_arrow_t1", "w_shield_t1", "w_bow_t1"]
+			and _game.gear.drawn == "bow" and _game.gear.bag.count("w_greatsword_t1") == 1, "替换双手剑，剑盾弓箭共存")
+	await _click("Tab_bag")
+	await _click("Carry4")
+	await _shot("FourSlots")
+	var in_bag := _game.gear.snapshot()
+	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(670,320))
+	await _tap(KEY_X)
+	check(_game.gear.snapshot() == in_bag, "行囊内滚轮和 X 不干扰角色")
+	await _tap(KEY_ESCAPE)
+	await create_timer(1.65).timeout
+	check(_hero.loadout.held == "bow" and not _hero.has_weapon and not _hero.loadout.shield, "换弓自动收盾")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	Input.parse_input_event(press)
+	await create_timer(1.82).timeout
+	check(_ctl._reticle.visible and _hero.loadout.ranged.phase == "hold", "主世界按住出现准星")
+	await _tap(KEY_I)
+	press = press.duplicate()
+	press.pressed = false
+	Input.parse_input_event(press)
+	await _frames()
+	check(_book.visible, "持弓保持时打开行囊")
+	check(not _hero.loadout.busy() and not _ctl._reticle.visible, "打开时立即收回并隐藏准星")
+	check(_game.gear.arrow_count("w_arrow_t1") == 30, "开行囊无损取消")
+	await _tap(KEY_ESCAPE)
+	for source in ["waist","back"]:
+		if source == "back":
+			await _tap(KEY_R)
+		var left := _game.gear.arrow_count("w_arrow_t1")
+		await _mouse(MOUSE_BUTTON_LEFT, Vector2(640,360))
+		check(_game.gear.quiver == source and _hero.loadout.action == "arrow" and _hero.loadout.active_clip == ("switch_down" if source == "waist" else "switch_up"), "主世界取箭 " + source)
+		await create_timer(0.82).timeout
+		check(_hero.loadout.rig.fetched.visible and not _hero.is_attacking and _hero.weapon_hitbox.disabled, "取箭后没有近战判定")
+		check(_game.gear.arrow_count("w_arrow_t1") == left, "取箭不扣库存")
+		await create_timer(2.0).timeout
+		check(_game.gear.arrow_count("w_arrow_t1") == left - 1 and not _hero.loadout.busy()
+				and not _hero.loadout.rig.fetched.visible, "短按完成一发并复位 " + source)
+	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640,360))
+	await create_timer(1.65).timeout
+	check(_hero.loadout.shield and _hero.loadout.held == "side" and not _hero.loadout.rig.fetched.visible, "滚轮换回剑盾，箭自动归位")
+	await _shot("WorldKit")

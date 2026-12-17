@@ -2,7 +2,7 @@
 #   序列：载表 → 招 3 个兵 → 取列表 3 行 → 选第 2 个 → 换头/身/武1 → 查槽位与库存 → 脱一件
 #         → snapshot → 乱改 → restore → 再取列表，逐字节对回。
 #   形状：列表行 / 详情卡 / 槽位 / 库存概览 / 可穿清单 / 快照 都按字段+类型断言，缺字段或类型不对直接 FAIL。
-# 另外跑：存档 9 字段 + 六个回归（party / equip / march / econ / inv / roster）。
+# 另外跑：主存档版本、结构与写入校验 + 六个回归（party / equip / march / econ / inv / roster）。
 #   （snap 回归不单跑：本演练的第 6–7 步就是 snapshot→restore 的完整用法）
 # 跑法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\test\roster_flow_test.ps1
 # 本文件必须存 UTF-8 带 BOM。
@@ -65,30 +65,12 @@ if ($scriptErrs.Count -gt 0) {
     Write-Host '[flow] stderr 无 SCRIPT ERROR' -ForegroundColor Green
 }
 
-# ---- 2) 存档字段数（_save_game 必须仍 9 个）----
-$mainPath = Join-Path $game 'scripts\core\main.gd'
-$lines = @(Get-Content $mainPath -Encoding UTF8)
-$start = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^func\s+_save_game\s*\(\s*\)') { $start = $i; break }
-}
-if ($start -lt 0) {
-    Write-Host '[flow] 找不到 _save_game()，存档检查跳过' -ForegroundColor Yellow
-} else {
-    $end = $lines.Count
-    for ($j = $start + 1; $j -lt $lines.Count; $j++) {
-        if ($lines[$j] -match '^func\s') { $end = $j; break }
-    }
-    $keys = @()
-    for ($k = $start; $k -lt $end; $k++) {
-        if ($lines[$k] -match '^\s*"([A-Za-z_]+)"\s*:') { $keys += $Matches[1] }
-    }
-    if ($keys.Count -eq 9) {
-        Write-Host ("[flow] 存档字段 {0} 个（{1}）" -f $keys.Count, ($keys -join ',')) -ForegroundColor Green
-    } else {
-        Write-Host ("[flow] 存档字段 {0} 个（{1}），期望 9" -f $keys.Count, ($keys -join ',')) -ForegroundColor Red
-        $fail++
-    }
+# ---- 2) 主存档版本、字段和写入 ----
+try {
+    & (Join-Path $PSScriptRoot 'check_main_save.ps1')
+} catch {
+    Write-Host "[save] $_" -ForegroundColor Red
+    $fail++
 }
 
 # ---- 3) 六个回归 ----

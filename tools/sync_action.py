@@ -1,14 +1,10 @@
 # -*- coding: utf-8 -*-
-"""把 IAS 仓库的最新动作系统同步进 game/action，并保证引擎侧改动只剩白名单。
+"""盘点旧同步范围内的 IAS 差异。新版使用三方合并，保留主世界的骑乘、交互、装备和战败适配。
 
-用法：
-    python tools/sync_action.py            # 同步（复制 + 改写 res:// 前缀 + 应用白名单补丁）
-    python tools/sync_action.py --check    # 只检查：打印 game/action 与 IAS 的差异，不写文件
-    python tools/sync_action.py --ias <路径>   # 指定 IAS 工程目录（默认读 FENGDI_IAS 或桌面路径）
+    python tools/sync_action.py --check --ias <IAS 工程目录>
 
-为什么需要这个脚本：
-    动作系统正本是 Desktop\\IAS（独立 git 仓库）。FengDi 里的 game/action 是它的副本，
-    只允许存在**白名单**内的差异（越界保护之类）。以前靠手工复制，差一点就把补丁丢了。
+--check 只读。默认路径优先读取 FENGDI_IAS，桌面旧副本可能指向不同上游。
+新版运行时阻止覆盖式复制，合并与验证方法见 docs/动作系统差异.md。
 """
 import argparse
 import io
@@ -146,6 +142,8 @@ def main() -> None:
     ias = ias_root(a.ias)
     if a.check:
         sys.exit(check(ias))
+    if any(os.path.isfile(os.path.join(root, "scripts", "block_rules.gd")) for root in (ias, ACTION)):
+        sys.exit("新版 IAS 需要三方合并，以保留锋镝骑乘适配。见 docs/动作系统差异.md；--check 仍可用。")
     sync(ias)
     print("---- 同步后自检 ----")
     check(ias)

@@ -1,7 +1,7 @@
 ﻿# T11 验收（三条一次跑完）：
 #   1) march_selftest.gd ≥50 项（编制换算 / 256 上限 / 五档速度 / 负重→速度 / 士气档位）
 #   2) party_selftest.ps1 仍 67/67，equipment_selftest.ps1 仍 117/117（没踩 T1/T9）
-#   3) _save_game 仍 9 字段
+#   3) 主存档版本、结构与写入校验
 # 跑法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\test\march_selftest.ps1
 # 本文件必须存 UTF-8 带 BOM。
 
@@ -63,31 +63,12 @@ if ($p.ExitCode -ne 0) {
     }
 }
 
-# ---- 2) 存档字段数（_save_game 必须仍 9 个）----
-$mainPath = Join-Path $game 'scripts\core\main.gd'
-$lines = @(Get-Content $mainPath -Encoding UTF8)
-$start = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^func\s+_save_game\s*\(\s*\)') { $start = $i; break }
-}
-if ($start -lt 0) {
-    Write-Host '[march] 找不到 _save_game()，存档检查跳过' -ForegroundColor Yellow
-    $skipped += '存档字段数'
-} else {
-    $end = $lines.Count
-    for ($j = $start + 1; $j -lt $lines.Count; $j++) {
-        if ($lines[$j] -match '^func\s') { $end = $j; break }
-    }
-    $keys = @()
-    for ($k = $start; $k -lt $end; $k++) {
-        if ($lines[$k] -match '^\s*"([A-Za-z_]+)"\s*:') { $keys += $Matches[1] }
-    }
-    if ($keys.Count -eq 9) {
-        Write-Host ("[march] 存档字段 {0} 个（{1}）" -f $keys.Count, ($keys -join ',')) -ForegroundColor Green
-    } else {
-        Write-Host ("[march] 存档字段 {0} 个（{1}），期望 9" -f $keys.Count, ($keys -join ',')) -ForegroundColor Red
-        $fail++
-    }
+# ---- 2) 主存档版本、字段和写入 ----
+try {
+    & (Join-Path $PSScriptRoot 'check_main_save.ps1')
+} catch {
+    Write-Host "[save] $_" -ForegroundColor Red
+    $fail++
 }
 
 # ---- 3) 前两张卡的回归 ----

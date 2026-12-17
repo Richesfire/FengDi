@@ -1,7 +1,7 @@
 extends SceneTree
 ## economy.gd 的 headless 自检（T12 验收第 1 条：≥50 项）。
 ## 跑法：godot --headless --path game --script res://scripts/world/economy_selftest.gd
-##       （或 tools/test/economy_selftest.ps1，它顺带跑 party 67 / equip 117 / march 100 / 存档 9 字段）
+##       （或 tools/test/economy_selftest.ps1，它顺带跑 party 67 / equip 117 / march 100 / 主存档版本与字段）
 ## 退出码 0 = 全过。输出末尾一行必须是「全部通过」。
 
 const Econ := preload("res://scripts/world/economy.gd")

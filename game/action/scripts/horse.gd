@@ -103,10 +103,15 @@ func rider_anchor(side: int = 1) -> Transform3D:
 		return seat.global_transform      # BoneAttachment3D 子节点：随骨骼动画一起动
 	return global_transform
 
+func _can_control() -> bool:
+	# 战败期间仍有骑手，保留鞍座绑定与马匹重力，忽略移动、转向和跳跃。
+	return has_rider and not (rider != null and rider.has_method("is_defeated") \
+			and (rider.is_defeated() or rider.get("world_ui_blocked") == true))
+
 func _physics_process(delta: float) -> void:
 	var fwd: float = 0.0
 	var turn: float = 0.0
-	if has_rider:
+	if _can_control():
 		fwd = Input.get_axis("move_back", "move_forward")
 		turn = 0.0 if steer_locked else Input.get_axis("move_left", "move_right")
 	_walk_mode = has_rider and rider != null and bool(rider.get("is_walking"))
@@ -126,7 +131,7 @@ func _update_turn_head(delta: float) -> void:
 	if _turn_ap == null or _turn_ap.current_animation == "":
 		return
 	var turn: float = 0.0
-	if has_rider:
+	if _can_control():
 		turn = 0.0 if steer_locked else Input.get_axis("move_left", "move_right")
 	var want: int = 0
 	if turn > 0.1:
@@ -184,7 +189,7 @@ func _update_speed(fwd: float, delta: float) -> void:
 func _update_gravity(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
-	elif has_rider and Input.is_action_just_pressed("jump"):
+	elif _can_control() and rider != null and not rider.is_hit_stunned() and Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
 
 func _update_turn(turn: float, delta: float) -> void:

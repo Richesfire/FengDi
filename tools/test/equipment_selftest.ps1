@@ -1,7 +1,7 @@
 ﻿# T9 验收（第 1/2/3 条一次跑完）：
 #   1) equipment_selftest.gd  ≥60 项全过（30 件读入 / 5 槽 6 档 / 满装 T4 负重 / 耐久 / 力量 / 卖价 / 存档往返）
 #   2) gen_equipment.py --check  与 甘 的 xlsx 30×10 逐格一致
-#   3) _save_game 仍 9 字段；party_selftest.ps1 仍 67/67（没踩 T1）
+#   3) 主存档版本、结构与写入校验；party_selftest.ps1 仍 67/67（没踩 T1）
 # 跑法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\test\equipment_selftest.ps1
 # 本文件必须存 UTF-8 带 BOM。
 
@@ -92,31 +92,12 @@ if (-not $py) {
     }
 }
 
-# ---- 3) 存档字段数（_save_game 必须仍 9 个）----
-$mainPath = Join-Path $game 'scripts\core\main.gd'
-$lines = @(Get-Content $mainPath -Encoding UTF8)
-$start = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^func\s+_save_game\s*\(\s*\)') { $start = $i; break }
-}
-if ($start -lt 0) {
-    Write-Host '[equip] 找不到 _save_game()，存档检查跳过' -ForegroundColor Yellow
-    $skipped += '存档字段数'
-} else {
-    $end = $lines.Count
-    for ($j = $start + 1; $j -lt $lines.Count; $j++) {
-        if ($lines[$j] -match '^func\s') { $end = $j; break }
-    }
-    $keys = @()
-    for ($k = $start; $k -lt $end; $k++) {
-        if ($lines[$k] -match '^\s*"([A-Za-z_]+)"\s*:') { $keys += $Matches[1] }
-    }
-    if ($keys.Count -eq 9) {
-        Write-Host ("[equip] 存档字段 {0} 个（{1}）" -f $keys.Count, ($keys -join ',')) -ForegroundColor Green
-    } else {
-        Write-Host ("[equip] 存档字段 {0} 个（{1}），期望 9" -f $keys.Count, ($keys -join ',')) -ForegroundColor Red
-        $fail++
-    }
+# ---- 3) 主存档版本、字段和写入 ----
+try {
+    & (Join-Path $PSScriptRoot 'check_main_save.ps1')
+} catch {
+    Write-Host "[save] $_" -ForegroundColor Red
+    $fail++
 }
 
 # ---- 4) party 侧没被踩：67/67 ----

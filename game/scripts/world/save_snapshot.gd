@@ -4,9 +4,8 @@ extends RefCounted
 ## snapshot(party, equipment, inventory, march, economy) → 纯数据字典
 ## restore(snap, party, equipment, inventory, march, economy) → bool
 ##
-## 为什么单独一个文件：main.gd 现在只存 9 个字段（T1 起就是硬约束，不动它），
-## 而五个模块各有 to_dict/from_dict。中间这一层负责"**一次拿全、一次放回**"，
-## 崔以后要接存档时只调这两个函数，不用记住五个模块的调用顺序。
+## 本文件只管理五个业务模块的快照，版本号独立于主世界存档。
+## 主世界存档由 main.gd 的 _save_snapshot 管理，军队使用 world_armies.gd 的计数模型。
 ##
 ## 返回形状（键名固定，卡上定的）：
 ##     { "v": 1,

@@ -50,6 +50,29 @@ func _key(code: Key, down: bool) -> void:
 	Input.parse_input_event(ev)
 
 
+func _mounted_attack_hits(player: Node3D, enemy: Node3D) -> bool:
+	# Keep the real enemy and sword collision logic. Place the stationary target
+	# in the blade's path once the swing opens its damage window.
+	enemy.set_physics_process(false)
+	enemy.global_position = player.global_position + Vector3(12.0, 0.0, 0.0)
+	var before: float = float(enemy.get("health"))
+	var blade: CollisionShape3D = player.get("weapon_hitbox")
+	var body := enemy.get_node("BodyCollision") as CollisionShape3D
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	await get_tree().create_timer(0.45).timeout
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	var positioned := false
+	for _frame in 90:
+		await get_tree().physics_frame
+		if not positioned and not blade.disabled:
+			enemy.global_position += blade.global_position - body.global_position
+			positioned = true
+		if float(enemy.get("health")) < before:
+			print("[冒烟] ⑧ 骑乘攻击命中: PASS  敌血 ", before, " → ", enemy.get("health"))
+			return true
+	print("[冒烟] ⑧ 骑乘攻击命中: FAIL  敌血 ", before, " → ", enemy.get("health"))
+	return false
+
 func _smoke() -> void:
 	var player: Node3D = find_child("Player", true, false) as Node3D
 	var enemy: Node3D = find_child("AttackThrust", true, false) as Node3D
@@ -82,6 +105,7 @@ func _smoke() -> void:
 
 	# ③ 上马
 	var horse: Node3D = find_child("Horse", true, false) as Node3D
+	var riding_checks_ok := false
 	if horse != null:
 		player.global_position = horse.global_position + Vector3(0.0, 0.0, 1.2)
 		for _i in 8:
@@ -101,7 +125,12 @@ func _smoke() -> void:
 		var moved: float = Vector2(player.global_position.x - p0.x, player.global_position.z - p0.z).length()
 		print("[冒烟] ④ 骑乘移动: ", ("PASS" if moved > 2.0 else "FAIL"), "  1 秒位移 ", "%.2f" % moved, " m")
 
+		await get_tree().create_timer(1.2).timeout
+		var hit := false
+		if riding:
+			hit = await _mounted_attack_hits(player, enemy)
 		# ⑤ 下马
+		player.set("cam_pitch", -0.75)
 		_key(KEY_F, true)
 		await get_tree().create_timer(0.12).timeout
 		_key(KEY_F, false)
@@ -110,13 +139,15 @@ func _smoke() -> void:
 		var horse_pos: Vector3 = horse.global_position if horse != null else Vector3.ZERO
 		var dismount_gap: float = player.global_position.distance_to(horse_pos) if horse != null else 0.0
 		var dismount_ok: bool = (not riding2) and dismount_gap < 8.0 and player.global_position.y > -50.0
+		riding_checks_ok = riding and moved > 2.0 and hit and dismount_ok
 		print("[冒烟] ⑤ 下马: ", ("PASS" if dismount_ok else "FAIL"),
 			"  riding=", riding2, " 离马=", snappedf(dismount_gap, 0.1), " m  y=", snappedf(player.global_position.y, 0.1))
 	else:
 		print("[冒烟] ③ 上马: FAIL（场景没有 Horse）")
 
-	# ⑦ 收剑期按左键 → 立刻举剑（中段）。原版玩家没这条机制 → SKIP
-	if player.has_method("_quick_raise_from_recover"):
+	# ⑦ 新版 IAS 在收势中接下一刀的中段，观察实际状态机和再一次有效挥击。
+	var recovery_ok := false
+	if player.has_method("_start_combo_mid_from_recover"):
 		_mouse(MOUSE_BUTTON_LEFT, true)
 		await get_tree().create_timer(0.45).timeout
 		_mouse(MOUSE_BUTTON_LEFT, false)
@@ -127,18 +158,23 @@ func _smoke() -> void:
 		var rec_ok: bool = bool(player.get("is_recovering"))
 		await get_tree().create_timer(0.08).timeout
 		_mouse(MOUSE_BUTTON_LEFT, true)
-		await get_tree().physics_frame
-		await get_tree().physics_frame
+		for i in 4:
+			await get_tree().physics_frame
 		var charging: bool = bool(player.get("is_charging"))
-		var still_rec: bool = bool(player.get("is_recovering"))
+		var mid: String = str(player.get("_charge_clip"))
+		var serial := int(player.get("attack_gen"))
 		_mouse(MOUSE_BUTTON_LEFT, false)
-		await get_tree().create_timer(0.6).timeout
-		var swung: bool = bool(player.get("is_attacking")) or not bool(player.get("is_charging"))
-		print("[冒烟] ⑦ 收剑中按左键立刻举剑: ",
-			("PASS" if (rec_ok and charging and not still_rec) else "FAIL"),
-			"  收剑=", rec_ok, " 举剑=", charging, " 仍在收剑=", still_rec, " 松手后已挥=", swung)
+		var swung := false
+		for i in 100:
+			await get_tree().physics_frame
+			if player.get("is_attacking") and int(player.get("attack_gen")) > serial:
+				swung = true
+				break
+		recovery_ok = rec_ok and charging and mid.ends_with("_mid") and swung
+		print("[冒烟] ⑦ 收剑接中段: ", ("PASS" if recovery_ok else "FAIL"), " 片段=",mid," 再挥=",swung)
+		await get_tree().create_timer(1.4).timeout
 	else:
-		print("[冒烟] ⑦ 收剑打断: SKIP（原版触发机制：收剑期要按住到结束才接下一刀）")
+		print("[冒烟] ⑦ 收剑接中段: FAIL 缺少衔接动作")
 
 	# ⑥ 四向攻击跟鼠标
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -154,7 +190,7 @@ func _smoke() -> void:
 	var after: String = String(player.get("current_attack"))
 	print("[冒烟] ⑥ 四向攻击: ", ("PASS" if after == "left" else "FAIL"), "  → ", after)
 
-	get_tree().quit()
+	get_tree().quit(0 if hp1 < hp0 and blocking and riding_checks_ok and recovery_ok and after == "left" else 1)
 
 ## 专项验证：收剑期按左键 → 是否真的从"收剑当前帧"切到"举剑中段"
 func _test_quick_raise() -> void:

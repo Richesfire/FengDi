@@ -9,20 +9,12 @@
     ],
     "shift_m": 4201,
     "transition_km": 20,
-    "reason": "渭河在咸阳段穿城；南移后最近处距南墙 ≥1500 m"
-  },
-  "jing_join_wei": {
-    "type": "join",
-    "river": "jing",
-    "bbox": [
-      108.6,
-      109.2,
-      34.33,
-      34.55
+    "reason": "渭河在咸阳段穿城；南移后最近处距南墙 ≥1500 m",
+    "lat": [
+      34.27,
+      34.46
     ],
-    "max_gap_km": 1.5,
-    "extend_km": 5.0,
-    "reason": "渭河南移后泾河入渭口断开；把泾河南端接到新渭河中心线"
+    "fade_lat_deg": 0.12
   },
   "huanghe_xihan": {
     "type": "replace",

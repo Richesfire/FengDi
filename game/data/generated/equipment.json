@@ -3,7 +3,7 @@
   "generated_by": "tools/test/gen_equipment.py",
   "sources": {
     "armor": "C:\\Users\\12980\\Desktop\\甘\\作品\\护甲属性表_秦.xlsx",
-    "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2"
+    "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2 + IAS 双手剑 + 双手长杆与双手长枪试用款"
   },
   "note": "别手改本文件：护甲改 xlsx 重跑脚本；武器改 gen_equipment.py 的 WEAPONS 表",
   "slots": {
@@ -34,8 +34,8 @@
   },
   "count": {
     "armor": 30,
-    "weapon": 18,
-    "total": 48
+    "weapon": 21,
+    "total": 51
   },
   "items": [
     {"kind": "armor", "id": "qin_helm_t1", "name": "秦·布巾", "slot": "头", "head": 4, "body": 0, "leg": 0, "weight": 0.25, "price": 20, "strength": 0, "tier": 1},
@@ -68,6 +68,7 @@
     {"kind": "armor", "id": "qin_cloth_t4", "name": "秦·细麻", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 1.3, "price": 1050, "strength": 0, "tier": 4},
     {"kind": "armor", "id": "qin_cloth_t5", "name": "秦·精细麻", "slot": "内衬", "head": 0, "body": 0, "leg": 0, "weight": 1.6, "price": 3500, "strength": 0, "tier": 5},
     {"kind": "armor", "id": "qin_cloth_t6", "name": "秦·丝绸", "slot": "内衬", "head": 0, "body": 1, "leg": 1, "weight": 1.9, "price": 12000, "strength": 0, "tier": 6},
+    {"id": "w_greatsword_t1", "name": "双手长剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 160, "strength": 0},
     {"id": "w_sword_t1", "name": "青铜短剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 80, "strength": 0},
     {"id": "w_sword_t2", "name": "铁剑", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 240, "strength": 0},
     {"id": "w_sword_t3", "name": "环首刀", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 720, "strength": 0},
@@ -77,6 +78,8 @@
     {"id": "w_spear_t1", "name": "木矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 90, "strength": 0},
     {"id": "w_spear_t2", "name": "铁矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 270, "strength": 0},
     {"id": "w_spear_t3", "name": "长铍", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 810, "strength": 0},
+    {"id": "w_polearm_t1", "name": "双手戟", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 3.2, "price": 110, "strength": 0},
+    {"id": "w_lance_t1", "name": "双手长枪", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.8, "price": 100, "strength": 0},
     {"id": "w_bow_t1", "name": "猎弓", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 70, "strength": 0},
     {"id": "w_bow_t2", "name": "角弓", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 210, "strength": 0},
     {"id": "w_bow_t3", "name": "强弓", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 630, "strength": 0},

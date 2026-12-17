@@ -67,8 +67,49 @@ func _preview_tile(lon: float, lat: float, span: float, px: int, out_path: Strin
 	get_tree().quit()
 
 
+## 流式地形在玩家身边滚动。向东移动 5 km，原点不变，脚下应换成细网格。
+func _selftest_stream() -> void:
+	var tiles: Node3D = m._stream_tiles
+	var until := Time.get_ticks_msec() + 90000
+	while tiles.get("_near_done") < 0 and Time.get_ticks_msec() < until:
+		await get_tree().physics_frame
+	var old_origin := Vector2(m.terrain.center_lon, m.terrain.center_lat)
+	var target := Vector2(5000.0, 1000.0)
+	var height: float = tiles.call("walk_y", target.x, target.y)
+	if not is_finite(height) or tiles.get("_near_done") < 0:
+		print("[自测] 有失败项，初始区域未覆盖目标")
+		get_tree().quit(1)
+		return
+	var hash_before := _hash_samples(800)
+	var expected := Gen.lonlat_of(target.x, target.y, old_origin.x, old_origin.y)
+	m.player.global_position = Vector3(target.x, height + 0.5, target.y)
+	m.player.velocity = Vector3.ZERO
+	var ground_ok := false
+	while Time.get_ticks_msec() < until:
+		await get_tree().physics_frame
+		if tiles.get("_level").get(Vector2i(2, 0), -1) != 1 or not tiles.get("_pending").is_empty():
+			continue
+		var p: Vector3 = m.player.global_position
+		var ground: float = tiles.call("walk_y", p.x, p.z)
+		if m.player.is_on_floor() and absf(p.y - ground) < 1.0:
+			ground_ok = true
+			break
+	var probe: Dictionary = tiles.call("probe_collision")
+	var collision_ok: bool = probe.n == 100 and probe.over == 0 and probe.seams.mixed > 0 and probe.seams.peak < 0.001
+	var same_origin := old_origin == Vector2(m.terrain.center_lon, m.terrain.center_lat)
+	var here: Vector2 = m._player_lonlat()
+	var error_m := Gen.distance_m(expected.x, expected.y, here.x, here.y)
+	var ok := same_origin and ground_ok and collision_ok and error_m < 2.0 and hash_before == _hash_samples(800)
+	print("[自测] 流式跟随 原点不变=", same_origin, " 已着地=", ground_ok, " 碰撞=", collision_ok, " 定位误差米=", error_m)
+	print("[自测] 结果：", "全部通过" if ok else "有失败项")
+	get_tree().quit(0 if ok else 1)
+
+
 ## 自测：跟随重建
 func _selftest() -> void:
+	if m._stream_tiles != null:
+		await _selftest_stream()
+		return
 	await get_tree().process_frame
 	# 1) 先等任何进行中的重建稳定（批跑时前面的测试可能留下未完成的重建）
 	var last0 := -999.0
@@ -581,10 +622,15 @@ func _bug_test() -> void:
 	await get_tree().process_frame
 	m._close_map()
 	await get_tree().process_frame
-	var b1: bool = (m.map_open == false and m.map_open == false)
+	var b1: bool = not m.map_open and not m.player.world_ui_blocked and m.player.is_processing_input()
 	ok = ok and b1
-	print("[回归] 关图后 player.map_open=%s / map_open=%s → %s"
-			% [m.map_open, m.map_open, "OK" if b1 else "FAIL"])
+	print("[回归] 关图后恢复角色操作 → ", "OK" if b1 else "FAIL")
+	# 无档演练也走一次正式的初装选择，避免第一次打开行囊时弹出出身页。
+	if m._debug_fresh and m.recruitment.origin == "" and m.journey != null:
+		if not m.campaign.choose_origin("military", "taiwei"):
+			print("[回归] FAIL 无法选择演练出身")
+			ok = false
+		m.journey.apply_origin()
 
 	# 1a1) F 轮盘：上移选“上”，按键重复不能把它打回地图
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -611,12 +657,11 @@ func _bug_test() -> void:
 	evup.pressed = false
 	Input.parse_input_event(evup)
 	await get_tree().process_frame
-	# 松开时选中"上"会打开角色界面（轮盘：上=角色 / 右=部队 / 左=背包），测试里先关掉
-	var sheet_ok: bool = m.sheet_open
+	var sheet_ok: bool = m.journey != null and m.journey.book.visible and m.journey.book.page == "study"
 	ok = ok and sheet_ok
-	print("[回归] 轮盘上=角色界面：sheet_open=%s → %s" % [sheet_ok, "OK" if sheet_ok else "FAIL"])
-	if m.sheet_open:
-		m._close_sheet()
+	print("[回归] 轮盘上=技能 → ", "OK" if sheet_ok else "FAIL")
+	if m.journey != null:
+		m.journey.close()
 	# 无头模式下鼠标捕获可能被忽略，这里显式再设一次，后面的俯仰测试依赖它
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
@@ -646,8 +691,11 @@ func _bug_test() -> void:
 	evr2.pressed = false
 	Input.parse_input_event(evr2)
 	await get_tree().process_frame
-	if m.sheet_open:
-		m._close_sheet()
+	var bag_ok: bool = m.journey != null and m.journey.book.visible and m.journey.book.page == "bag"
+	ok = ok and bag_ok
+	print("[回归] 轮盘左=物品 → ", "OK" if bag_ok else "FAIL")
+	if m.journey != null:
+		m.journey.close()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
 
@@ -675,7 +723,7 @@ func _bug_test() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
 
-	# 1a1d) 地图开着时按 TAB 也只负责关掉，松开不能重开，镜头要解锁
+	# 1a1d) 地图开着时按 F 也只负责关掉，松开不能重开，镜头要解锁
 	m._open_map()
 	await get_tree().process_frame
 	var evp4 := InputEventKey.new()
@@ -724,7 +772,8 @@ func _bug_test() -> void:
 	mm.relative = Vector2(60.0, 0.0)
 	Input.parse_input_event(mm)
 	await get_tree().process_frame
-	var b1b: bool = absf(float(m.player.get("cam_yaw")) if m.player.get("cam_yaw") != null else m.player.rotation.y - yaw0) > 0.01
+	var yaw1: float = float(m.player.get("cam_yaw")) if m.player.get("cam_yaw") != null else m.player.rotation.y
+	var b1b: bool = absf(yaw1 - yaw0) > 0.01
 	ok = ok and b1b
 	print("[回归] 关图后转视角：yaw %.4f → %.4f → %s"
 			% [yaw0, float(m.player.get("cam_yaw")) if m.player.get("cam_yaw") != null else m.player.rotation.y, "OK" if b1b else "FAIL"])

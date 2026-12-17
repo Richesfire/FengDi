@@ -277,6 +277,11 @@ func industry_ids() -> Array:
 	return out
 
 
+func reward_range(key: String) -> Vector2i:
+	var table: Dictionary = _cfg.get(key, {})
+	return Vector2i(int(table.get("min", 0)), int(table.get("max", 0)))
+
+
 func food_ids() -> Array:
 	var out: Array = []
 	for k in _food.keys():
@@ -302,7 +307,7 @@ func food_price_range() -> Array:
 
 func _resolve(path: String) -> String:
 	var p := path.strip_edges().replace("\\", "/")
-	if p.begins_with("res://") or p.begins_with("user://"):
+	if p.is_absolute_path() or p.begins_with("res://") or p.begins_with("user://"):
 		return p
 	if p.begins_with("data/"):
 		p = p.substr(5)
@@ -330,7 +335,7 @@ func _ensure_equip() -> void:
 	if _equip_tried:
 		return
 	_equip_tried = true
-	var f := FileAccess.open(EQUIP_DATA, FileAccess.READ)
+	var f := FileAccess.open(preload("res://scripts/core/game_paths.gd").d("generated/equipment.json"), FileAccess.READ)
 	if f == null:
 		return
 	var txt := f.get_as_text()

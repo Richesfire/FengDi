@@ -1,7 +1,7 @@
 extends SceneTree
 ## roster.gd 的 headless 自检（T18 验收第 1 条：≥40 项）。
 ## 跑法：godot --headless --path game --script res://scripts/world/roster_selftest.gd
-##       （或 tools/test/roster_selftest.ps1，它顺带跑六个回归 + 存档 9 字段）
+##       （或 tools/test/roster_selftest.ps1，它顺带跑六个回归 + 主存档版本与字段）
 ## 退出码 0 = 全过。输出末尾一行必须是「全部通过」。
 
 const Roster := preload("res://scripts/world/roster.gd")

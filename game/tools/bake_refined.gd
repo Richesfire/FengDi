@@ -1,0 +1,152 @@
+extends SceneTree
+## 将 05 动作台采样结果写到指定暂存目录。通过全部检查才生成六套动作和两件兵器。
+## godot --headless --path game --script res://tools/bake_refined.gd -- INPUT.json STAGING
+const BASE := preload("res://action/assets/models/character.glb")
+const SOURCES := {
+	"single": preload("res://action/animations/ias_single.res"),
+	"extra": preload("res://action/animations/ias_extra.res"),
+	"pole": preload("res://action/animations/ias_pole.res"),
+}
+const PATCH_COUNT := 12
+const NEW_SETS := {"polearm": 41, "lance": 23}
+var _errors := 0
+
+func _check(ok: bool, note: String) -> void:
+	if not ok:
+		_errors += 1
+		push_error(note)
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 2:
+		push_error("需要采样文件和暂存目录")
+		quit(2)
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	if not data is Dictionary or data.get("libraries", {}).size() != 6 or data.get("fps") != 24.0:
+		push_error("无法识别动作文件")
+		quit(2)
+		return
+	var root_model := BASE.instantiate()
+	var sk := root_model.get_node("ren/Skeleton3D") as Skeleton3D
+	var ap := root_model.get_node("AnimationPlayer") as AnimationPlayer
+	_check(sk.get_bone_count() == data.bones.size(), "骨数与人物不符")
+	for i in data.bones.size():
+		var idx := sk.find_bone(data.bones[i])
+		_check(idx >= 0, data.bones[i])
+		if idx < 0:
+			continue
+		var rest := sk.get_bone_rest(idx)
+		_check(rest.origin.distance_to(_pos(data.rest[i])) < 0.001, "静置偏移 %s" % data.bones[i])
+		_check(rest.basis.get_rotation_quaternion().angle_to(_rot(data.rest[i])) < 0.005, "静置角度 %s" % data.bones[i])
+	var builds := {}
+	for key: String in ["refined", "single", "extra", "pole", "polearm", "lance"]:
+		var from_glb := key == "refined"
+		var generated := NEW_SETS.has(key)
+		var original: AnimationLibrary = ap.get_animation_library(&"") if from_glb else SOURCES.get(key)
+		var source: Dictionary = data.libraries.get(key, {})
+		var lib := AnimationLibrary.new()
+		lib.set_meta("source_sha256", data.sources[key].sha256)
+		lib.set_meta("source_file", data.sources[key].source)
+		var count: int = NEW_SETS[key] if generated else (PATCH_COUNT if from_glb else original.get_animation_list().size())
+		_check(source.size() == count, "片段数不符 " + key)
+		for label: String in source:
+			if generated:
+				var poses: Array = source[label]
+				_check(label.begins_with("fd_" + key + "_") and poses.size() >= 2, "长杆组名和帧长 " + label)
+				var clip := _make(label, data.bones, poses, 24.0)
+				_check(lib.add_animation(label, clip) == OK, label)
+				continue
+			_check(original.has_animation(label), "没有原始动作 " + label)
+			if not original.has_animation(label):
+				continue
+			var previous := original.get_animation(label)
+			var frames: Array = source[label]
+			var expected := roundi(previous.length * 24.0) + (0 if from_glb else 1)
+			_check(frames.size() == expected, "帧长不符 " + label)
+			if frames.size() != expected:
+				continue
+			var anim := _make(label, data.bones, frames, 24.0)
+			anim.length = previous.length
+			anim.loop_mode = previous.loop_mode
+			anim.step = previous.step
+			_check(lib.add_animation(label, anim) == OK, label)
+		builds[key] = lib
+	root_model.free()
+	if _errors == 0:
+		DirAccess.make_dir_recursive_absolute(args[1])
+		for key: String in builds:
+			var dest := args[1].path_join("ias_%s.res" % key)
+			_check(ResourceSaver.save(builds[key], dest, ResourceSaver.FLAG_COMPRESS) == OK, dest)
+			print("[动作] ", key, " ", builds[key].get_animation_list().size())
+		for id: String in ["w_polearm_t1", "w_lance_t1"]:
+			var mesh := _model(id, data.weapons[id])
+			_check(mesh.get_aabb().size.x > 1.8, "长杆尺寸 " + id)
+			_check(ResourceSaver.save(mesh, args[1].path_join(id + ".res"), ResourceSaver.FLAG_COMPRESS) == OK, id)
+	print("[动作] 检查失败 ", _errors)
+	quit(0 if _errors == 0 else 1)
+
+func _pos(v: Array) -> Vector3:
+	return Vector3(v[0], v[1], v[2])
+
+
+func _rot(v: Array) -> Quaternion:
+	return Quaternion(v[3], v[4], v[5], v[6]).normalized()
+
+
+func _make(label: String, bones: Array, frames: Array, fps: float) -> Animation:
+	var anim := Animation.new()
+	anim.resource_name = label
+	anim.length = (frames.size() - 1) / fps
+	anim.step = 1.0 / fps
+	if label.ends_with("_weapon") or label.ends_with("_hold"):
+		anim.loop_mode = Animation.LOOP_LINEAR
+	for i in bones.size():
+		var path := NodePath("ren/Skeleton3D:" + str(bones[i]))
+		var p := anim.add_track(Animation.TYPE_POSITION_3D)
+		var q := anim.add_track(Animation.TYPE_ROTATION_3D)
+		anim.track_set_path(p, path)
+		anim.track_set_path(q, path)
+		var first := _pos(frames[0][i])
+		var moving := false
+		for frame: Array in frames:
+			if first.distance_squared_to(_pos(frame[i])) > 0.0000000001:
+				moving = true
+				break
+		var prev := _rot(frames[0][i])
+		for f in frames.size():
+			var row: Array = frames[f][i]
+			var rotation := _rot(row)
+			if prev.dot(rotation) < 0.0:
+				rotation = -rotation
+			if moving or f == 0:
+				anim.position_track_insert_key(p, f / fps, _pos(row))
+			anim.rotation_track_insert_key(q, f / fps, rotation)
+			prev = rotation
+	return anim
+
+
+func _model(id: String, data: Dictionary) -> ArrayMesh:
+	var result := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for tri: Array in data.triangles:
+		var a := _pos(data.vertices[tri[0]])
+		var b := _pos(data.vertices[tri[1]])
+		var c := _pos(data.vertices[tri[2]])
+		var normal := (c - a).cross(b - a).normalized()
+		var rgb: Array = tri[3]
+		var pigment := Color(rgb[0], rgb[1], rgb[2]).linear_to_srgb()
+		for vert in [a, b, c]:
+			st.set_color(pigment)
+			st.set_normal(normal)
+			st.add_vertex(vert)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.52
+	mat.metallic = 0.23
+	st.set_material(mat)
+	st.commit(result)
+	return result
+

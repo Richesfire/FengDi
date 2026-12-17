@@ -2,7 +2,7 @@
 #   1) roster_selftest.gd ≥40 项（列表 / 换装 / 脱装 / 没货被拒 / 两个兵不能穿同一件 / 力量不足要标记）
 #      —— 另外查 stderr 有没有 SCRIPT ERROR
 #   2) party 67 / equip 117 / march 100 / econ 117 / inv 103 / snap 96 六个回归全过
-#   3) _save_game 仍 9 字段
+#   3) 主存档版本、结构与写入校验
 # 跑法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\test\roster_selftest.ps1
 # 本文件必须存 UTF-8 带 BOM。
 
@@ -74,31 +74,12 @@ if ($scriptErrs.Count -gt 0) {
     Write-Host '[roster] stderr 无 SCRIPT ERROR' -ForegroundColor Green
 }
 
-# ---- 2) 存档字段数（_save_game 必须仍 9 个）----
-$mainPath = Join-Path $game 'scripts\core\main.gd'
-$lines = @(Get-Content $mainPath -Encoding UTF8)
-$start = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^func\s+_save_game\s*\(\s*\)') { $start = $i; break }
-}
-if ($start -lt 0) {
-    Write-Host '[roster] 找不到 _save_game()，存档检查跳过' -ForegroundColor Yellow
-    $skipped += '存档字段数'
-} else {
-    $end = $lines.Count
-    for ($j = $start + 1; $j -lt $lines.Count; $j++) {
-        if ($lines[$j] -match '^func\s') { $end = $j; break }
-    }
-    $keys = @()
-    for ($k = $start; $k -lt $end; $k++) {
-        if ($lines[$k] -match '^\s*"([A-Za-z_]+)"\s*:') { $keys += $Matches[1] }
-    }
-    if ($keys.Count -eq 9) {
-        Write-Host ("[roster] 存档字段 {0} 个（{1}）" -f $keys.Count, ($keys -join ',')) -ForegroundColor Green
-    } else {
-        Write-Host ("[roster] 存档字段 {0} 个（{1}），期望 9" -f $keys.Count, ($keys -join ',')) -ForegroundColor Red
-        $fail++
-    }
+# ---- 2) 主存档版本、字段和写入 ----
+try {
+    & (Join-Path $PSScriptRoot 'check_main_save.ps1')
+} catch {
+    Write-Host "[save] $_" -ForegroundColor Red
+    $fail++
 }
 
 # ---- 3) 六个回归 ----

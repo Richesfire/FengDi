@@ -3,7 +3,7 @@
 
 两个真源，别自己编：
   护甲 = C:\\Users\\12980\\Desktop\\甘\\作品\\护甲属性表_秦.xlsx（30 件，5 槽 × T1–T6）
-  武器 = Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2（六类 × T1–T3）
+  武器 = Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2（六类 × T1–T3）及 IAS 双手剑、双手长杆与双手长枪试用款
 
 字段映射（xlsx 表头 → JSON 键）：
   id / 名称 / 槽位 / 护头→head / 护身→body / 护腿→leg / 负重→weight / 价格→price /
@@ -14,7 +14,7 @@
 
 用法：
     python tools/test/gen_equipment.py            # 写 equipment.json
-    python tools/test/gen_equipment.py --check    # 只校验（30×10 逐格 + 武器 18 件）
+    python tools/test/gen_equipment.py --check    # 只校验（30×10 逐格 + 武器 21 件）
 """
 import argparse
 import json
@@ -46,9 +46,14 @@ COLUMNS = [
 # 04 §2：类型 / 槽 / 负重 / 价格(T1–T3) / 三档名字
 WEAPONS = [
     # key,   名称三档,                       负重,  价格三档
+    # 原有 IAS 双手剑单独上架，首版按两把基础短剑定价。不会免费塞给任一出身。
+    ("greatsword", ["双手长剑"],                     2.5, [160]),
     ("sword",   ["青铜短剑", "铁剑", "环首刀"],       1.5, [80, 240, 720]),
     ("shield",  ["木盾", "皮盾", "铁盾"],             2.0, [60, 180, 540]),
     ("spear",   ["木矛", "铁矛", "长铍"],             2.5, [90, 270, 810]),
+    # 长杆动作试用款。独立装备 ID，数值暂定，三件一阶长杆合计 300 钱。
+    ("polearm", ["双手戟"],                           3.2, [110]),
+    ("lance",   ["双手长枪"],                         2.8, [100]),
     ("bow",     ["猎弓", "角弓", "强弓"],             0.8, [70, 210, 630]),
     ("arrow",   ["箭（30 支）", "精箭（30 支）", "铁镞箭（30 支）"], 1.0, [30, 30, 30]),
     ("javelin", ["掷矛", "铁掷矛", "重掷矛"],         1.2, [40, 40, 40]),
@@ -120,8 +125,8 @@ def build():
     weapons = build_weapons()
     if len(armor) != 30:
         sys.exit("护甲应为 30 件，读到 %d 件" % len(armor))
-    if len(weapons) != 18:
-        sys.exit("武器应为 18 件（六类 × 三档），生成 %d 件" % len(weapons))
+    if len(weapons) != 21:
+        sys.exit("武器应为 21 件（六类 × 三档 + IAS 双手剑 + 两件长杆试用装备），生成 %d 件" % len(weapons))
     counts = {}
     for it in armor:
         counts[it["slot"]] = counts.get(it["slot"], 0) + 1
@@ -134,7 +139,7 @@ def build():
         "generated_by": "tools/test/gen_equipment.py",
         "sources": {
             "armor": SRC,
-            "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2",
+            "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2 + IAS 双手剑 + 双手长杆与双手长枪试用款",
         },
         "note": "别手改本文件：护甲改 xlsx 重跑脚本；武器改 gen_equipment.py 的 WEAPONS 表",
         "slots": {"armor": ARMOR_SLOTS, "weapon": WEAPON_SLOTS},
@@ -153,7 +158,7 @@ def render(doc):
 
 
 def check(doc):
-    """30×10 逐格 + 武器 18 件，和文件里现存的一致。"""
+    """30×10 逐格 + 武器 21 件，和文件里现存的一致。"""
     if not os.path.exists(DST):
         sys.exit("缺少 %s" % DST)
     with open(DST, encoding="utf-8") as f:
@@ -193,3 +198,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

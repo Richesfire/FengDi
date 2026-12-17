@@ -3,6 +3,9 @@
 用法：
     python tools/verify.py                      # 同步副本 + 导入 + 启动检查
     python tools/verify.py --smoke              # 副本里跑动作冒烟
+    python tools/verify.py --world              # 世界时钟、军队、主场景战败苏醒
+    python tools/verify.py --gameplay           # 初装、行囊、动作、城务、随军与实体马车
+    python tools/verify.py --stream             # 地形、河网、定位和旅行
     python tools/verify.py --gate               # 副本里跑六项功能测试（推送闸门用）
     python tools/verify.py --gate --only citytest,seamtest   # 只跑相关几项（本地自测用）
 
@@ -154,7 +157,8 @@ def run(args, timeout=TEST_TIMEOUT, tag=""):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout)
-        return (p.stdout or "") + (p.stderr or "")
+        output = (p.stdout or "") + (p.stderr or "")
+        return output if not p.returncode else output + "\n[EXIT] %d" % p.returncode
     except subprocess.TimeoutExpired as e:
         got = ""
         for stream in (e.stdout, e.stderr):
@@ -197,12 +201,12 @@ def run_gate(only=None) -> int:
                   timeout=TEST_TIMEOUT, tag=name)
         secs = time.time() - t0
         ok = ((expect in out) and ("有失败项" not in out) and ("FAIL" not in out)
-              and ("[TIMEOUT]" not in out))
+              and not any(term in out for term in ("[TIMEOUT]", "[EXIT]", "SCRIPT ERROR", "ERROR:")))
         print(("  {:<10} PASS {:6.1f}s" if ok else "  {:<10} FAIL {:6.1f}s").format(name, secs))
         if not ok:
             fails.append(name)
             tail = [l.strip() for l in out.splitlines()
-                    if "回归" in l or "FAIL" in l or "TIMEOUT" in l][-6:]
+                    if any(x in l for x in ("回归", "[自测]", "FAIL", "TIMEOUT", "ERROR", "[EXIT]"))][-8:]
             for l in tail:
                 print("      ", l)
     total = time.time() - t_all
@@ -215,8 +219,66 @@ def run_gate(only=None) -> int:
     return 0
 
 
+def run_scenarios(world=False, gameplay=False) -> int:
+    """单独在副本中验证世界规则或流式地形。长骑另用带渲染的窗口。"""
+    group = "城务与动作" if gameplay else ("世界规则" if world else "流式地形")
+    mirror()
+    imported = run(["--import"], timeout=600, tag="import")
+    if any(term in imported for term in ("ERROR", "[TIMEOUT]", "[EXIT]")):
+        print(group + "验证导入失败", imported[-1500:])
+        return 1
+    common = ["--", "--start", "--fresh", "--stream=1"]
+    checks = [
+        ("starting_gear_test", ["--", "--fresh"], "[初装] PASS"),
+        ("campaign_test", ["--", "--fresh"], "[城务] PASS"),
+        ("wagon_train_test", ["--", "--fresh"], "[马车] PASS"),
+        ("outfit_test", ["--", "--fresh"], "[衣装] PASS"),
+        ("loadout_test", ["--", "--fresh"], "[剑盾] PASS"),
+        ("campaign_scene_test", common + ["--choose-origin", "--at=108.71,34.33"], "[城镇实测] PASS"),
+        ("navigation_scene_test", common + ["--choose-origin", "--at=108.71,34.33"], "[导航] PASS"),
+        ("field_column_test", common + ["--choose-origin", "--at=108.71,34.33", "--hour=11"], "[随军] PASS"),
+    ] if gameplay else [
+        ("world_time_test", ["--", "--fresh"], "[世界时钟] PASS"),
+        ("world_armies_test", ["--", "--fresh"], "[军队数据] PASS"),
+        ("recruitment_test", ["--", "--fresh"], "[招募数据] PASS"),
+        ("recruit_routes_test", ["--", "--fresh"], "[募兵路线] PASS"),
+        ("recruit_scene_test", ["--", "--start", "--fresh", "--choose-origin", "--at=108.71,34.33"], "[招募实测] PASS"),
+        ("world_life_test", ["--", "--start", "--fresh", "--at=108.71,34.33"], "[世界实测] PASS"),
+        ("world_resume_test", ["--", "--start", "--fresh"], "[读档苏醒] PASS"),
+        ("army_scene_test", ["--", "--start", "--fresh"], "[军队实测] PASS"),
+    ] if world else [
+        ("terrain_grid_test", [], "[地块回归] PASS"),
+        ("river_window_test", [], "[河网索引] PASS"),
+        ("stream_field_test", common + ["--at=108.81,34.33"], "[野外分级] PASS"),
+        ("stream_position_test", common, "[坐标] PASS"),
+        ("terrain_observer_test", common + ["--at=108.71,34.33", "--remote"], "[观察] PASS"),
+    ]
+    failed = []
+    for script, flags, expected in checks:
+        args = ["--script", "res://tests/" + script + ".gd", *flags]
+        started = time.monotonic()
+        out = run(args, timeout=180, tag=script)
+        ok = expected in out and not any(term in out for term in (
+            "SCRIPT ERROR", "ERROR:", "FAIL", "[TIMEOUT]", "[EXIT]"))
+        print(script, "PASS" if ok else "FAIL", "%.1fs" % (time.monotonic() - started))
+        for line in out.splitlines():
+            if line.startswith(("[马车]", "[随军]", "[初装]", "[城务]", "[导航]", "[衣装]", "[剑盾]", "[城镇实测]", "[招募数据]", "[募兵路线]", "[招募实测]", "[军队数据]", "[军队实测]", "[读档苏醒]", "[世界时钟]", "[世界实测]", "[BENCH]", "[河网]", "[坐标]", "[地块接缝]", "[碰撞探针]")):
+                print(" ", line)
+        if not ok:
+            failed.append(script)
+            for line in out.splitlines():
+                if "ERROR" in line or "FAIL" in line or "[TIMEOUT]" in line:
+                    print(line)
+            print(out[-1000:])
+    print("[" + group + "]", "失败 " + ", ".join(failed) if failed else f"{len(checks)} 项通过")
+    return int(bool(failed))
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--gameplay", action="store_true", help="出身、换装、剑盾、城务与随军马车回归")
+    ap.add_argument("--world", action="store_true", help="区域时间、军队、招募、人物、旅行和主角苏醒回归")
+    ap.add_argument("--stream", action="store_true", help="流式地形、河网、地图和存档回归")
     ap.add_argument("--boot", action="store_true")
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--tests", action="store_true")
@@ -227,6 +289,10 @@ def main():
 
     only = [s.strip() for s in a.only.split(",") if s.strip()]
 
+    if a.stream or a.world or a.gameplay:
+        if a.gate or a.boot or a.tests or a.smoke or only or sum((a.stream, a.world, a.gameplay)) > 1:
+            ap.error("--stream、--world、--gameplay 各自单独运行")
+        sys.exit(run_scenarios(world=a.world, gameplay=a.gameplay))
     if a.gate:
         sys.exit(run_gate(only))
     if only:
@@ -239,6 +305,8 @@ def main():
     print("导入错误:", len(errs))
     for l in errs[:5]:
         print("  ", l.strip())
+    if errs or "[EXIT]" in out or "[TIMEOUT]" in out:
+        sys.exit(1)
     if a.boot or not (a.smoke or a.tests):
         print("---- boot ----")
         out = run(["--quit-after", "1500", "--", "--start", "--fresh"], timeout=TEST_TIMEOUT, tag="boot")
@@ -246,6 +314,8 @@ def main():
         print("启动错误:", len(bad))
         for l in bad[:5]:
             print("  ", l.strip())
+        if bad or "[EXIT]" in out or "ERROR:" in out:
+            sys.exit(1)
     if a.smoke:
         print("---- smoke ----")
         out = run(["--quit-after", "9000", "res://scenes/tests/action_smoke.tscn", "--", "--smoke"],
@@ -257,6 +327,10 @@ def main():
                 print("   ", l.strip())
         for l in lines:
             print(" ", l)
+        if sum("PASS" in line for line in lines) < 8 or any(
+                term in out for term in ("SCRIPT ERROR", "ERROR:", "[TIMEOUT]", "[EXIT]", "FAIL")):
+            print(out[-1600:])
+            sys.exit(1)
 
 
 if __name__ == "__main__":

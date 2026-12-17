@@ -1,6 +1,6 @@
 ﻿# T1 验收第 2 条：party.gd 的 headless 自检 + 两项体检
 #   1) 跑 game/scripts/world/party_selftest.gd（人数 / 编制 / 平均士气 / 逃跑曲线 / 存档往返）
-#   2) main.gd 的 _save_game() 字段数必须是 9（存档格式不能被我改动）
+#   2) 核对 main.gd 的主存档版本、结构与写入
 #   3) troops.json 必须和 docs\策划\兵种表.xlsx 一致（走 gen_troops.py --check）
 # 跑法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\test\party_selftest.ps1
 # 本文件必须存 UTF-8 带 BOM（PowerShell 5.1 否则按 GBK 读，中文全乱）。
@@ -64,32 +64,12 @@ if ($p.ExitCode -ne 0) {
     $fail++
 }
 
-# ---- 2) 存档字段数（_save_game 里 "键": 值的行数，必须是 9）----
-$mainPath = Join-Path $game 'scripts\core\main.gd'
-$lines = @(Get-Content $mainPath -Encoding UTF8)
-$start = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^func\s+_save_game\s*\(\s*\)') { $start = $i; break }
-}
-if ($start -lt 0) {
-    Write-Host '[party] 找不到 _save_game()，存档检查跳过' -ForegroundColor Yellow
-    $skipped += '存档字段数'
-} else {
-    $end = $lines.Count
-    for ($j = $start + 1; $j -lt $lines.Count; $j++) {
-        if ($lines[$j] -match '^func\s') { $end = $j; break }
-    }
-    $keys = @()
-    for ($k = $start; $k -lt $end; $k++) {
-        if ($lines[$k] -match '^\s*"([A-Za-z_]+)"\s*:') { $keys += $Matches[1] }
-    }
-    $want = 9
-    if ($keys.Count -eq $want) {
-        Write-Host ("[party] 存档字段 {0} 个（{1}），与改动前一致" -f $keys.Count, ($keys -join ',')) -ForegroundColor Green
-    } else {
-        Write-Host ("[party] 存档字段 {0} 个（{1}），期望 {2} —— 存档格式被动过了" -f $keys.Count, ($keys -join ','), $want) -ForegroundColor Red
-        $fail++
-    }
+# ---- 2) 主存档版本、字段和写入 ----
+try {
+    & (Join-Path $PSScriptRoot 'check_main_save.ps1')
+} catch {
+    Write-Host "[save] $_" -ForegroundColor Red
+    $fail++
 }
 
 # ---- 3) troops.json 与兵种表一致 ----

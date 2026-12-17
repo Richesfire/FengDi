@@ -1,7 +1,7 @@
 extends SceneTree
 ## equipment.gd 的 headless 自检（T9 验收第 1 条：≥60 项）。
 ## 跑法：godot --headless --path game --script res://scripts/world/equipment_selftest.gd
-##       （或 tools/test/equipment_selftest.ps1，它顺带查 gen_equipment --check / 存档 9 字段 / party 67 项）
+##       （或 tools/test/equipment_selftest.ps1，它顺带查 gen_equipment --check / 主存档版本与字段 / party 67 项）
 ## 退出码 0 = 全过。输出末尾一行必须是「全部通过」。
 
 const Equip := preload("res://scripts/world/equipment.gd")
@@ -81,11 +81,11 @@ func _signature() -> void:
 		ok(e.has_method(fn), "有扩展函数 %s" % fn)
 
 
-# 2) 读表：30 件护甲 + 18 件武器
+# 2) 读表：30 件护甲 + 21 件武器
 func _load() -> void:
 	var e := Equip.new()
 	ok(e.load_tables(DATA), "load_tables(equipment.json) 成功")
-	ok(e.item_count() == 48, "共 48 件（护甲 30 + 武器 18，实际 %d）" % e.item_count())
+	ok(e.item_count() == 51, "共 51 件（护甲 30 + 武器 21，实际 %d）" % e.item_count())
 	ok(e.has_item("qin_body_t4"), "有 qin_body_t4（秦·札甲）")
 	ok(e.has_item("w_sword_t1"), "有 w_sword_t1")
 	ok(not e.has_item("没有这件"), "没有的 id → has_item false")
@@ -245,14 +245,18 @@ func _sell() -> void:
 	ok(e.sell_price("没有这件", 0) == 0, "没有的装备 → 0")
 
 
-# 9) 武器：18 件、4 格、弓+箭占两格
+# 9) 武器：21 件、4 格、弓+箭占两格
 func _weapons() -> void:
 	var e = fresh()
 	var n := 0
 	for id in e.to_dict()["items"].keys():
 		if str(e.get_item(id)["kind"]) == "weapon":
 			n += 1
-	ok(n == 18, "武器 18 件（六类 × 三档，实际 %d）" % n)
+	ok(n == 21, "武器 21 件（六类 × 三档 + IAS 双手剑 + 两件长杆试用装备，实际 %d）" % n)
+	ok(e.has_item("w_greatsword_t1"), "双手长剑单独计件")
+	for id in ["w_polearm_t1", "w_lance_t1"]:
+		ok(e.has_item(id) and e.get_item(id).tier == 1 and e.get_item(id).slot == "武", id + " 支持一阶武器格")
+	ok(e.get_item("w_spear_t1").price + e.get_item("w_lance_t1").price + e.get_item("w_polearm_t1").price == 300, "三件一阶长杆试用价")
 	for key in ["w_sword", "w_shield", "w_spear", "w_bow", "w_arrow", "w_javelin"]:
 		var three := true
 		for t in [1, 2, 3]:
@@ -277,7 +281,7 @@ func _save_roundtrip() -> void:
 
 	var q := Equip.new()
 	q.from_dict(JSON.parse_string(JSON.stringify(d)))
-	ok(q.item_count() == 48, "往返后 48 件（实际 %d）" % q.item_count())
+	ok(q.item_count() == 51, "往返后 51 件（实际 %d）" % q.item_count())
 	ok(q.get_item("qin_body_t6") == e.get_item("qin_body_t6"), "往返后 qin_body_t6 一字不差")
 
 	var empty := Equip.new()
@@ -317,3 +321,4 @@ func _party_integration() -> void:
 	e.unequip(s2, "武1")
 	ok(item_in(e, s2, "武1").is_empty(), "武1 脱掉了")
 	ok(not s2["equip"]["_dur"].has("w_spear_t2"), "脱下来的武器不再留耐久记录")
+

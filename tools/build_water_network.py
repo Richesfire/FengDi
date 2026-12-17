@@ -307,14 +307,14 @@ def main():
     segs = apply_overrides(segs, dem)
     print('[P0] overrides 后：%d 段' % len(segs))
 
-    # —— 写 bin ——
-    with open(OUT, 'wb') as f:
+    buf = np.asarray(segs, dtype='<f4')
+    n_pts = bake_levels(buf, dem)
+    # 完整写完后再切换文件，以免中断时损坏上一版河网。
+    with open(OUT + '.tmp', 'wb') as f:
         f.write(b'WRN1')
-        f.write(struct.pack('<IIII', 13, len(segs), n_pts, len(chains)))
-        buf = np.zeros((len(segs), 7), dtype='<f4')
-        for i, s in enumerate(segs):
-            buf[i] = s
+        f.write(struct.pack('<IIII', 14, len(segs), n_pts, len(chains)))
         f.write(buf.tobytes())
+    os.replace(OUT + '.tmp', OUT)
     size = os.path.getsize(OUT)
     print('[P0] 写入 %s：%d 段 / %d 点 / %.2f MB' % (OUT, len(segs), n_pts, size / 1048576.0))
     print('[P0] 总用时 %.1f s' % (time.time() - t0))
@@ -328,25 +328,15 @@ def _smoothstep(t):
     return t * t * (3.0 - 2.0 * t)
 
 
-def apply_junctions(segs):
-    """汇流/相接：端点相距 <150 m 的段，水位统一为 min，避免水面高低错开的断口"""
-    from collections import defaultdict
-    cell = 0.0015          # ≈150 m
-    buckets = defaultdict(list)
-    for idx, s in enumerate(segs):
-        for end in (0, 2):
-            key = (round(s[end] / cell), round(s[end + 1] / cell))
-            buckets[key].append((idx, end))
-    merged = 0
-    for _key, lst in buckets.items():
-        if len(lst) < 2:
-            continue
-        lv = min(segs[i][5 + (1 if e == 2 else 0)] for i, e in lst)
-        for i, e in lst:
-            segs[i][5 + (1 if e == 2 else 0)] = lv
-        merged += 1
-    print('[junction] 端点合并 %d 处（水位取 min）' % merged)
-    return segs
+def bake_levels(buf, dem):
+    """坐标已经按游戏的 float32 量化。共用端点统一水位，平移过的点也重新验高。"""
+    endpoints = buf[:, :4].reshape(-1, 2).copy()
+    points, inv = np.unique(endpoints, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    z = np.array([dem.at(float(x), float(y)) - 1.01 for x, y in points], dtype='<f4')
+    np.minimum.at(z, inv, buf[:, 5:7].ravel())
+    buf[:, 5:7] = z[inv].reshape(-1, 2)
+    return len(points)
 
 
 def apply_overrides(segs, dem):
@@ -360,62 +350,29 @@ def apply_overrides(segs, dem):
     sh = ov.get('wei_xianyang_shift')
     if sh:
         lo, hi = sh['lon']
+        south, north = sh['lat']
+        fade = sh['fade_lat_deg']
         d_deg = float(sh['shift_m']) / 110540.0
         trans = float(sh.get('transition_km', 20.0)) * 1000.0 / (111320.0 * 0.9)
         moved = 0
         for seg in segs:
             for c in (0, 2):
                 lon = seg[c]
-                if lo - trans <= lon <= hi + trans:
+                lat = seg[c + 1]
+                if lo - trans <= lon <= hi + trans and south-fade < lat < north+fade:
                     if lon < lo:
                         w = _smoothstep((lon - (lo - trans)) / trans)
                     elif lon > hi:
                         w = _smoothstep(((hi + trans) - lon) / trans)
                     else:
                         w = 1.0
+                    # 共享节点按相同坐标变换，泾渭自然汇流，不向任意采样点补垂线。
+                    w *= 1.0 - _smoothstep(max(south-lat, lat-north, 0) / fade)
                     if w > 1e-6:
                         seg[c + 1] -= d_deg * w
                         moved += 1
         print('[override] wei_xianyang_shift：南移 %.0f m，动点 %d'
               % (float(sh['shift_m']), moved))
-    jn = ov.get('jing_join_wei')
-    if jn:
-        x0, x1, y0, y1 = jn['bbox']
-        wei = []
-        for seg in segs:
-            if seg[4] < 100.0:
-                continue
-            mx = (seg[0] + seg[2]) * 0.5
-            my = (seg[1] + seg[3]) * 0.5
-            if x0 - 0.1 < mx < x1 + 0.1 and 34.20 < my < 34.32:
-                wei.append((mx, my, seg[5]))
-        ends = []
-        for seg in segs:
-            for (lon, lat, lvl) in ((seg[0], seg[1], seg[5]), (seg[2], seg[3], seg[6])):
-                if x0 <= lon <= x1 and y0 <= lat <= y1 and lat < 34.36:
-                    ends.append((lon, lat, lvl))
-        if wei and ends:
-            added = 0
-            for (lon, lat, lvl) in ends[:24]:
-                best = None
-                bd = 1e9
-                for (wx, wy, wl) in wei:
-                    d = abs(wx - lon)
-                    if d < bd:
-                        bd = d
-                        best = (wx, wy, wl)
-                wx, wy, wl = best
-                if abs(wy - lat) * 110540.0 < 20.0:
-                    continue
-                n = 4
-                for k in range(n):
-                    t0 = k / n
-                    t1 = (k + 1) / n
-                    segs.append([lon, lat + (wy - lat) * t0, lon, lat + (wy - lat) * t1,
-                                 100.0, lvl + (wl - lvl) * t0, lvl + (wl - lvl) * t1])
-                    added += 1
-            print('[override] jing_join_wei：补 %d 段' % added)
-
     # ---- replace：黄河西汉故道（删今道 + 加历史折线）----
     rp = ov.get('huanghe_xihan')
     if rp:

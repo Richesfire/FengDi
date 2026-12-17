@@ -1,13 +1,18 @@
-## 河道与地形的精确对接（预加载版本）
-##
-## 加载时：读 rivers.bin，按 0.05° 分桶；对每个端点用"不挖槽的地形"采样一次水位。
-## 运行时：找最近河段 → 沿线段插值水位 → 生成抛物线横断面。
-##
-## 因为水位就是这条地形本身算出来的，河道天然贴合地形，不会再悬空或成墙。
+## 离线烘焙的 WRN1 河网同时供地形、水面和舆图使用。
+## 地表采样按经纬度分桶，在局部米制平面投影到河段并插值端点水位。
 extends RefCounted
 
 const GP := preload("res://scripts/core/game_paths.gd")
 
+# 舆图与 3D 直接共用同一批线段。按 4 度块聚合，低倍图抽稀时保留链首尾和汇流点。
+class MapCell:
+	var detail := PackedVector2Array()
+	var regional := PackedVector2Array()
+	var overview := PackedVector2Array()
+
+
+static var map_cells := {}
+const CELL := 4.0
 static var RIVERS: String = GP.d("generated/water_network.bin")
 ## 水位缓存：66129 段 × 2 个端点。现算一次要 105 s（每段 6 次地形求值），
 ## 而水位只是"河网几何 + 确定性地形函数"的纯函数，跟地形中心无关 —— 算一次存盘即可。
@@ -30,10 +35,7 @@ static var _buckets := {}   # Vector2i -> Array[PackedFloat32Array: ax,ay,bx,by,
 static var _segs: Array = []   # 全部河段，按读入顺序（缓存文件的顺序基准）
 static var _loaded := false
 static var _levels_ready := false
-## 运行时夹紧用：由 terrain_gen 注册（返回该点地形高度），保证 level <= terrain-1
-static var dem_fn := Callable()
 static var load_ms := 0
-static var _shore_noise: FastNoiseLite = null
 
 
 static func _load_geometry() -> void:
@@ -55,15 +57,36 @@ static func _load_geometry() -> void:
 	var payload := f.get_buffer(count * 7 * 4)
 	var flat := payload.to_float32_array()
 	var n := flat.size() / 7
+	var start := Vector2.ZERO
+	var run := 0
 	for i in n:
 		var o := i * 7
 		var seg := PackedFloat32Array([flat[o], flat[o + 1], flat[o + 2], flat[o + 3],
-				flat[o + 4], flat[o + 5], flat[o + 6]])
+				flat[o + 4], flat[o + 5], flat[o + 6], float(i)])
 		_segs.append(seg)
 		var ax: float = seg[0]
 		var ay: float = seg[1]
 		var bx: float = seg[2]
 		var by: float = seg[3]
+		var cell_id := Vector2i(floori(ax/CELL),floori(ay/CELL))
+		if not map_cells.has(cell_id):
+			map_cells[cell_id] = MapCell.new()
+		var cell: MapCell = map_cells[cell_id]
+		var a := Vector2(ax,ay)
+		var b := Vector2(bx,by)
+		cell.detail.append(a)
+		cell.detail.append(b)
+		if run == 0:
+			start = a
+		run += 1
+		if run >= 6 or i+1 == n or flat[o+7]!=bx or flat[o+8]!=by or flat[o+11]!=seg[4]:
+			if seg[4] >= 75.0:
+				cell.regional.append(start)
+				cell.regional.append(b)
+			if seg[4] >= 210.0:
+				cell.overview.append(start)
+				cell.overview.append(b)
+			run = 0
 		var span: float = maxf(absf(bx - ax), absf(by - ay))
 		var steps: int = int(ceil(span / (BUCKET * 0.5)))
 		if steps < 1:
@@ -169,7 +192,8 @@ static func build_levels(hfunc: Callable) -> void:
 static func _nearest(lon: float, lat: float) -> Vector3:
 	var cx := int(floor(lon / BUCKET))
 	var cy := int(floor(lat / BUCKET))
-	var coslat := cos(deg_to_rad(lat))
+	var metres_x := 111320.0*cos(deg_to_rad(lat))
+	var visited := {}
 	var best := 1e12
 	var bw := 0.0
 	var bl := -999.0
@@ -183,18 +207,21 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 			if arr == null:
 				continue
 			for s in arr:
+				# 空间索引的同一段可能在邻桶重复，不能重复加权。
+				var index := int(s[7])
+				if visited.has(index):
+					continue
+				visited[index] = true
 				var ax: float = s[0]
 				var ay: float = s[1]
-				var vx: float = s[2] - ax
-				var vy: float = s[3] - ay
-				var wx: float = lon - ax
-				var wy: float = lat - ay
-				var len2: float = vx * vx + vy * vy
-				var t: float = 0.0
-				if len2 > 1e-12:
-					t = clampf((wx * vx + wy * vy) / len2, 0.0, 1.0)
-				var ddx := (wx - vx * t) * 111320.0 * coslat
-				var ddy := (wy - vy * t) * 110540.0
+				var vx: float = (s[2] - ax)*metres_x
+				var vy: float = (s[3] - ay)*110540.0
+				var wx: float = (lon - ax)*metres_x
+				var wy: float = (lat - ay)*110540.0
+				var len2 := vx*vx+vy*vy
+				var t := clampf((wx*vx+wy*vy)/maxf(len2,0.001),0.0,1.0)
+				var ddx := wx-vx*t
+				var ddy := wy-vy*t
 				var d: float = sqrt(ddx * ddx + ddy * ddy)
 				if d < best:
 					best = d
@@ -213,10 +240,7 @@ static func _nearest(lon: float, lat: float) -> Vector3:
 	bw = bwsum / wsum
 	if lwsum > 0.0:
 		bl = blsum / lwsum
-	# 标准：水位不得高于地形−1（bin 已烘过一遍，这里按查询点再夹一次）
-	if dem_fn.is_valid():
-		var h_here: float = float(dem_fn.call(lon, lat))
-		bl = minf(bl, h_here - 1.0)
+	# 使用中心线烘好的高程。沿河岸逐点重新压低水位会让河床与同一横断面的水面分离。
 	return Vector3(best, bw, bl)
 
 
@@ -227,8 +251,27 @@ static func level(lon: float, lat: float) -> float:
 	return _nearest(lon, lat).z
 
 
-## 全部河段（[ax, ay, bx, by, 半宽, 水位A, 水位B]），供建水面用：
-## 水面和挖槽必须是同一份数据，否则会出现"水面铺到河外的坑里"
+## 只读查询。序号只附在内存中的第八列，不改变七列二进制文件。
+## 保持原来的链顺序，一段跨多个桶也只取一次。
+static func nearby_segments(center: Vector2, half_span: Vector2) -> Array:
+	var lo := Vector2i(((center - half_span) / BUCKET).floor()) - Vector2i.ONE
+	var hi := Vector2i(((center + half_span) / BUCKET).floor()) + Vector2i.ONE
+	var found := {}
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var key := Vector2i(x, y)
+			if _buckets.has(key):
+				for segment in _buckets[key]:
+					found[int(segment[7])] = true
+	var ids := found.keys()
+	ids.sort()
+	var result := []
+	for id in ids:
+		result.append(_segs[id])
+	return result
+
+
+## 每段为 [ax, ay, bx, by, 半宽, 水位A, 水位B, 原序号]。
 static func segments() -> Array:
 	if not _loaded:
 		_load_geometry()
@@ -342,26 +385,23 @@ static func water_half(half: float, lv: float, spacing: float = 0.0) -> float:
 	return minf(edge + tuck, h_raw * 0.9)
 
 
-## 供 detail_fine 用：该点是否在河道影响范围内
-## 岸线半宽：在走廊剖面上解 h(d) = level。
-## 走廊：d=0 河床(level−depth)，d=0.9·half 岸顶(level+2)，smoothstep 过渡。
-## smoothstep⁻¹(y) = 0.5 − sin(asin(1−2y)/3)，y = depth/(depth+2)。
+## 渲染水面延伸至岸坡下方，最终水线由地形决定。
 static func shore_half(lon: float, lat: float) -> float:
 	var rp := profile(lon, lat)
 	if rp.y <= 0.0 or rp.z <= -900.0:
 		return 0.0
-	var half: float = rp.y
-	var depth: float = clampf(half * 2.0 / 70.0, 2.0, 8.0)
-	# 河床是平底（走廊内强制 level−depth），水面直接铺到 water_r = 0.9×half
-	var d: float = half * 0.9
-	# 岸线加低频扰动（±10%，波长约 300 m），否则宽度沿程不变、边是一条直线
-	if _shore_noise == null:
-		_shore_noise = FastNoiseLite.new()
-		_shore_noise.seed = 77123
-		_shore_noise.frequency = 0.0033
-	var nz: float = _shore_noise.get_noise_2d(lon, lat)
-	d *= 1.0 + 0.10 * nz
-	return clampf(d - 0.4, half * 0.2, half * 0.9)
+	return render_half(rp.y)
+
+
+static func render_half(half:float) -> float:
+	return maxf(half,48.0) + clampf(half*0.32,34.0,85.0)
+
+
+static func bank_radius(lon:float,lat:float,half:float) -> float:
+	# 两侧各按地理坐标取样，避免整条河等宽、两岸镜像平行。
+	var n := sin(deg_to_rad(lon)*6371.0*4.17+sin(lat*127.0)*1.4)
+	var f := sin(lat*541.0 + lon*273.0 + n*2.3)
+	return maxf(half,48.0)*(0.89+0.064*n+0.045*f)
 
 
 static func profile(lon: float, lat: float) -> Vector3:

@@ -1,7 +1,7 @@
 extends SceneTree
 ## T16 自检：inventory 的两本账原子操作（equip_to / unequip_from）+ 五模块快照（save_snapshot）。
 ## 跑法：godot --headless --path game --script res://scripts/world/save_snapshot_selftest.gd
-##       （或 tools/test/save_snapshot_selftest.ps1，它顺带跑五个回归 + 存档 9 字段）
+##       （或 tools/test/save_snapshot_selftest.ps1，它顺带跑五个回归 + 主存档版本与字段）
 ## 退出码 0 = 全过。输出末尾一行必须是「全部通过」。
 
 const Inv := preload("res://scripts/world/inventory.gd")

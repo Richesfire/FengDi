@@ -1,114 +1,90 @@
 extends Control
-## 游戏内暂停菜单：ESC 打开，屏幕正中；含 继续 / 设置 / 返回主菜单 / 退出
-## process_mode = ALWAYS：get_tree().paused = true 时仍能响应。
-
+## 游戏内暂停。保持原来的世界暂停和鼠标收放顺序。
 signal resume_requested
 signal settings_requested
 signal menu_requested
 signal quit_requested
-
-var _panel: PanelContainer
+const Ink := preload("res://scripts/core/palace_ui.gd")
+const Choices := preload("res://scripts/core/ink_choices.gd")
+var _panel: Control
+var nav: Choices
+var _heading: Label
+var _hint: Label
+var _k := 1.0
 
 
 func _ready() -> void:
-	_build()
-
-
-func _build() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	Ink.fill(self)
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	visible = false
-
-	# 全屏遮罩
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.015, 0.01, 0.62)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(dim)
-
-	# 居中容器 → 面板永远在屏幕正中
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(center)
-
-	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(360, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.10, 0.085, 0.065, 0.985)
-	sb.border_color = Color(0.50, 0.40, 0.24)
-	sb.set_border_width_all(2)
-	_panel.add_theme_stylebox_override("panel", sb)
-	center.add_child(_panel)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	_panel.add_child(v)
-
-	var t := Label.new()
-	t.text = "暂　停"
-	t.add_theme_font_size_override("font_size", 30)
-	t.add_theme_color_override("font_color", Color(0.95, 0.87, 0.66))
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-
-	var line := ColorRect.new()
-	line.color = Color(0.50, 0.40, 0.24, 0.85)
-	line.custom_minimum_size = Vector2(0, 2)
-	v.add_child(line)
-
-	for item in [["继 续 游 戏", resume_requested], ["设　　置", settings_requested],
-			["返回主菜单", menu_requested], ["退 出 游 戏", quit_requested]]:
-		var b := Button.new()
-		b.text = item[0]
-		b.custom_minimum_size = Vector2(0, 48)
-		b.add_theme_font_size_override("font_size", 20)
-		_style(b)
-		var sig: Signal = item[1]
-		b.pressed.connect(func() -> void: sig.emit())
-		v.add_child(b)
-
-	var hint := Label.new()
-	hint.text = "ESC 返回游戏"
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.58, 0.53, 0.44))
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(hint)
+	mouse_filter = MOUSE_FILTER_STOP
+	hide()
+	_panel=Control.new()
+	add_child(_panel)
+	_panel.draw.connect(_adorn)
+	_heading=Ink.label(_panel, "暂　停", 51, Ink.PAPER, "script", HORIZONTAL_ALIGNMENT_CENTER)
+	nav=Choices.new()
+	_panel.add_child(nav)
+	nav.populate(["继续游戏", "设　　置", "返回主菜单", "退出游戏"],[resume_requested.emit,settings_requested.emit,menu_requested.emit,quit_requested.emit])
+	_hint=Ink.label(_panel, "Esc　返回游戏", 16, Ink.MUTED, "body", HORIZONTAL_ALIGNMENT_CENTER)
+	resized.connect(_arrange)
+	visibility_changed.connect(_wake)
+	_arrange()
 
 
-func _style(b: Button) -> void:
-	var n := StyleBoxFlat.new()
-	n.bg_color = Color(0.20, 0.16, 0.11, 0.96)
-	n.border_color = Color(0.46, 0.37, 0.22)
-	n.set_border_width_all(1)
-	n.set_corner_radius_all(2)
-	b.add_theme_stylebox_override("normal", n)
-	var h := n.duplicate() as StyleBoxFlat
-	h.bg_color = Color(0.42, 0.24, 0.15, 0.98)
-	h.border_color = Color(0.72, 0.58, 0.32)
-	b.add_theme_stylebox_override("hover", h)
-	b.add_theme_stylebox_override("pressed", h)
-	b.add_theme_color_override("font_color", Color(0.92, 0.86, 0.70))
+func _arrange() -> void:
+	Ink.cancel(_panel)
+	_k = clampf(minf(size.x/780.0, size.y/830.0), .55, 2.1)
+	var w := minf(452*_k, size.x*.94)
+	var h := 490*_k
+	Ink.at(_panel,(size.x-w)*.5,(size.y-h)*.5,w,h)
+	_heading.add_theme_font_size_override("font_size",roundi(51*_k))
+	_hint.add_theme_font_size_override("font_size",maxi(13,roundi(16*_k)))
+	Ink.at(_heading,0,12*_k,w,77*_k)
+	Ink.at(nav,0,130*_k,w,261*_k)
+	nav.layout(63*_k,roundi(29*_k))
+	Ink.at(_hint,0,432*_k,w,39*_k)
+	_panel.queue_redraw()
+	queue_redraw()
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color("101514ac"))
+	Ink.wash(self,Rect2(size.x*.12,0,size.x*.76,size.y),Color("080d0dde"),.5)
+
+
+func _adorn() -> void:
+	var w:=_panel.size.x
+	for y in [103.,407.]:
+		var pos:=Vector2(w*.5,y*_k)
+		var reach:=Vector2(w*.405,0)
+		for sg in [-1,1]:
+			Ink.rule(_panel,pos+Vector2(sg*18*_k,0),pos+reach*sg,.78)
+		Ink.diamond(_panel,pos,7*_k,Ink.GOLD,true)
+		Ink.diamond(_panel,pos,2.8*_k,Ink.GOLD)
+
+
+func _wake() -> void:
+	if visible:
+		nav.restore_focus.call_deferred()
+		Ink.show_in(_panel,Vector2(0,15*_k),.2)
+	else:
+		Ink.cancel(_panel)
 
 
 func open() -> void:
-	visible = true
+	nav.choose(0)
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	show()
 
 
 func close() -> void:
-	visible = false
+	hide()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _input(event: InputEvent) -> void:
-	if not visible:
-		return
-	if event is InputEventKey and (event as InputEventKey).pressed \
-			and not (event as InputEventKey).echo \
-			and (event as InputEventKey).keycode == KEY_ESCAPE:
-		resume_requested.emit()
+	if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
+		resume_requested.emit()

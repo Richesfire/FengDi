@@ -1,7 +1,8 @@
 extends Node3D
 
+const Palace := preload("res://scripts/core/palace_ui.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
-## 主控：主菜单 → 游戏；小地图 + TAB 十字 + 大地图 + 世界时间
+## 主控：主菜单 → 游戏；小地图、F 轮盘、Tab 城务、大地图与世界时间
 
 const TG := preload("res://scripts/world/terrain_gen.gd")
 const CityScript := preload("res://scripts/world/city.gd")
@@ -22,8 +23,21 @@ const MAP_BOOT_H := 512
 const MAP_HI_W := 4096
 const MAP_HI_H := 2048
 
-## 时间：1 现实秒 = 1 游戏分钟（一天 24 现实分钟）
-const TIME_SCALE := 1.0
+const WorldTime := preload("res://scripts/world/world_time.gd")
+const WorldArmies := preload("res://scripts/world/world_armies.gd")
+const Campaign := preload("res://scripts/world/world_campaign.gd")
+const CampaignController := preload("res://scripts/core/campaign_controller.gd")
+const Recruitment := preload("res://scripts/world/recruitment.gd")
+const RecruitStreet := preload("res://scripts/world/recruit_street.gd")
+const CommandMenu := preload("res://scripts/core/command_menu.gd")
+var commands: CommandMenu
+const FieldColumn := preload("res://scripts/world/field_column.gd")
+const RecruitDialog := preload("res://scripts/core/recruit_dialog.gd")
+const InformationSheet := preload("res://scripts/core/information_sheet.gd")
+const DirectionWheel := preload("res://scripts/core/direction_wheel.gd")
+const ArmySheet := preload("res://scripts/core/army_sheet.gd")
+const WorldRegions := preload("res://scripts/world/world_regions.gd")
+const DefeatScreen := preload("res://scripts/core/defeat_screen.gd")
 ## 行军速度表（公里/天）：依据 文工作区\机制\00_时间与世界时钟_V0.2.md §3
 ## 快速旅行按它折算耗时；带不带部队/辎重是真实选择，不只是数字
 const MARCH_KM_SOLO := 70.0        # 单人快马轻装
@@ -33,10 +47,10 @@ const MARCH_KM_PARTY := 30.0       # 带部队步行
 const MARCH_KM_CART := 22.0        # 带辎重车
 ## 玩家离网格中心超过这个距离就重建（碰撞跟着玩家走）
 const RECENTER_R := 4000.0
-## TAB 轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
+## 长按 F 的轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
 const TAB_MOVE_MIN := 8.0
 const TAB_DIR_BIAS := 1.45
-const CLOCK_START := 8.0 * 60.0      # 前 209 年十月初一 辰时
+const CLOCK_START := WorldTime.START      # 公元前 209 年正月初一辰时
 
 enum St { MENU, GAME }
 
@@ -62,27 +76,32 @@ var _t_hud := 0
 var compass: Control
 var _compass_yaw := 1e9
 var _compass_tex: GradientTexture2D
-var tab_cross: Control
-var city_side: Panel
-var city_menu: VBoxContainer
-var city_sub: VBoxContainer
-var city_side_open := false
-var city_market_open := false
-var city_side_name := ""
+var tab_cross: DirectionWheel
 var map_root: Control
 var clock_label: Label
 var info_label: Label
 var toast_label: Label
 var city_hint: Label
-## 走近提示用的定居点索引（都/城/县治）
-var _hint_setts: Array = []
-var _hint_cells: Dictionary = {}
-var _hint_ready := false
-var _hint_last_pos := Vector2(1e9, 1e9)
+var world_regions := WorldRegions.new()
+var _region_last_pos := Vector2(INF, INF)
 var _hint_now := ""
 var toast_timer: Timer
 
-var clock_min := CLOCK_START            # 游戏内分钟（连续）
+var world_time := WorldTime.new()
+var armies := WorldArmies.new(world_time)
+var recruitment := Recruitment.new(world_time, armies)
+var recruit_street: RecruitStreet
+var field_column: FieldColumn
+var recruit_dialog: RecruitDialog
+var _talking := {}
+var _recruit_hud: Array[CanvasLayer] = []
+var _army_status: Label
+var campaign := Campaign.new(world_time, armies, recruitment, world_regions)
+var journey: CampaignController
+var _wait_paused := false
+var clock_min: float:
+	get: return world_time.minute
+var defeat_screen: DefeatScreen
 var _clock_acc := 0.0
 var _sun: DirectionalLight3D
 var _sky_mat: ProceduralSkyMaterial = null
@@ -90,11 +109,13 @@ var _star_dome: MeshInstance3D = null
 var _star_mat: ShaderMaterial = null
 var _env: Environment = null
 var _was_underwater := false
+const WorldLocation := preload("res://scripts/world/world_location.gd")
 var _stream_tiles: Node = null
-var _stream_on := false
+var _stream_on := true
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
+var _save_read_only := false
 var _debug_soul := false
 var _debug_shot := ""
 var _debug_shot_delay := 3.0
@@ -138,13 +159,7 @@ var _map_hi: Array = []
 var map_surface: ColorRect
 var map_view: Control
 var _vil_key := Vector2i(99999, 99999)
-var _hydro_r: Array = []
-var _hydro_l: Array = []
-var _hydro_loaded := false
 var map_hydro: Control
-var _riv_list: Array = []
-var _lake_list: Array = []
-var _hydro_grid: Dictionary = {}
 var _settle: Array = []
 var _settle_thin: Array = []
 var _settle_idx: Dictionary = {}
@@ -166,14 +181,18 @@ var _dead := false
 var tab_held := false
 var f_hold := 0.0
 var tab_sel := -1
-var tab_labels: Array = []                # 0上 1右 2下 3左；-1 = 未选
-# TAB 轮盘打开的整页界面（角色 / 部队 / 背包）
-var sheet_panel: Control
-var sheet_title: Label
-var sheet_body: Label
+var _wheel_hidden: Array[CanvasLayer] = []
+# 信息类页面。物品与技能使用对应的行囊、修习界面。
+var sheet_panel: InformationSheet
 var sheet_open := false
+var army_sheet: ArmySheet
+var _army_revision := -1
+var _army_campaign_revision := -1
+var _army_day := -1
+var _sheet_input_was_enabled := false
+var _sheet_hidden: Array[CanvasLayer] = []
+var _short_interact := false
 var _tab_acc := Vector2.ZERO
-var _tab_locked := false
 var map_open := false
 var map_center := Vector2(113.72, 36.00)   # 地图中心经纬度
 var map_zoom := 1.0
@@ -317,15 +336,18 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await _start_game()
-		if _stream_tiles != null and terrain != null and player != null:
-			_stream_tiles.setup(terrain, player)
 		print("[启动] 世界就绪 %d ms" % Time.get_ticks_msec())
 		if _flags.has("--collprobe") or _argv.has("--collprobe"):
-			await get_tree().create_timer(6.0).timeout
-			if _stream_tiles != null:
-				_stream_tiles.probe_collision()
-			await get_tree().create_timer(0.5).timeout
-			get_tree().quit()
+			var until := Time.get_ticks_msec() + 90000
+			while _stream_tiles != null and _stream_tiles._near_done < 0 and Time.get_ticks_msec() < until:
+				await get_tree().physics_frame
+			var passed := false
+			if _stream_tiles != null and _stream_tiles._near_done >= 0:
+				var check: Dictionary = _stream_tiles.probe_collision()
+				passed = check.n == 100 and check.over == 0 and check.seams.pairs > 0 and check.seams.peak <= 0.001
+			print("[流式验收] ", "PASS" if passed else "FAIL")
+			get_tree().quit(0 if passed else 1)
+			return
 		if uargs.has("--bugtest"):
 			_th()._bug_test()
 		elif _debug_shot != "":
@@ -342,19 +364,21 @@ func _ready() -> void:
 	_bug_unused()
 
 
-## 当前行军速度（公里/天）。
-## 部队/辎重系统还没做（docs\交接\交接_地图系统.md §7），先用调试开关驱动：
-##   --party 带部队 30、--cart 带辎重车 22、都不给 = 单人快马 70。
-## 等招兵/粮草做出来，把这里换成读队伍状态即可，别改速度表本身。
 ## 灵魂观察（世界侧功能，不属于 IAS 玩家）
 func _enter_soul() -> void:
 	if _soul or player == null:
 		return
+	_short_interact = false
 	_soul = true
+	if field_column != null:
+		field_column.clear_prompt()
+	player.release_world_controls()
 	if _cam != null:
 		_soul_cam_xform = _cam.transform            # 先存"挂回身体后"要恢复的局部变换
 		_cam.top_level = true
 		_cam.current = true
+		if _stream_tiles != null:
+			_stream_tiles.observer = _cam.global_position
 		_soul_pos = _cam.global_position
 		_soul_pitch = 0.0
 		_soul_yaw = _cam.global_rotation.y
@@ -368,6 +392,8 @@ func _exit_soul() -> void:
 	if not _soul:
 		return
 	_soul = false
+	if _stream_tiles != null:
+		_stream_tiles.observer = null
 	if _cam != null:
 		_cam.top_level = false
 		_cam.transform = _soul_cam_xform        # 视角归位（位置 + 朝向都恢复）
@@ -408,6 +434,8 @@ func _soul_fly(delta: float) -> void:
 	var yaw_s: float = _soul_yaw
 	var b := Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ)
 	_soul_pos += b * dir.normalized() * sp * delta
+	if _stream_tiles != null:
+		_stream_tiles.observer = _soul_pos
 	_cam.global_transform = Transform3D(
 		Basis.from_euler(Vector3(_soul_pitch, yaw_s, 0.0), EULER_ORDER_YXZ), _soul_pos)
 
@@ -459,6 +487,15 @@ func _spawn_horse_beside() -> void:
 	var pos := player.global_position + fwd * 1.2 + right * 2.0
 	# 跟玩家同一层地面（城里就是城台高度），否则马会掉到城台下面
 	pos.y = player.global_position.y + 0.1
+	if _stream_tiles != null:
+		# 远离原点数十公里时，默认 1 mm 的容差已小于单精度坐标间隔。
+		# 保留马的原碰撞形状与跳跃，避免沿坡滑动时反复撞同一个面。
+		if h is CharacterBody3D:
+			h.safe_margin = 0.05
+			h.floor_snap_length = 0.4
+		var ground: float = _stream_tiles.walk_y(pos.x, pos.z)
+		if not is_nan(ground):
+			pos.y = ground + 0.3
 	h.global_position = pos
 	# 马的 MountArea 节点带 0.36 缩放（shape 4.01×2.5×5 实际只有 1.44×0.9×1.8）
 	for a in h.find_children("*", "Area3D", true, false):
@@ -485,12 +522,15 @@ func _spawn_position() -> Vector3:
 	return Vector3(mx, float(plat["h"]) + 0.25, mz)
 
 
+## 已有随行人员按带队速度计算，保留原来的调试覆盖。
 func _march_km_per_day() -> float:
 	if _flags.has("--cart"):
 		return MARCH_KM_CART
 	if _flags.has("--party"):
 		return MARCH_KM_PARTY
-	return MARCH_KM_SOLO
+	if journey != null:
+		return campaign.speed(player != null and player.get("riding"))
+	return MARCH_KM_PARTY if armies.has_companions() else MARCH_KM_SOLO
 
 
 ## 调试参数：--at lon,lat   --fresh   --shot 路径.png
@@ -572,86 +612,13 @@ func _build_ui() -> void:
 	ui_layer.layer = 10
 	add_child(ui_layer)
 
-	# 主菜单
-	menu_box = Control.new()
-	menu_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# 主菜单与设置页共用关中暮景，退场后停止视差。
+	var title_screen := preload("res://scripts/core/title_screen.gd").new()
+	menu_box = title_screen
 	ui_layer.add_child(menu_box)
-
-	# 背景：上深下浅的绢色渐变 + 四角压暗
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	grad.colors = PackedColorArray([Color(0.07, 0.06, 0.05), Color(0.12, 0.10, 0.075), Color(0.20, 0.17, 0.12)])
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.fill_from = Vector2(0.0, 0.0)
-	gt.fill_to = Vector2(0.0, 1.0)
-	gt.width = 8
-	gt.height = 256
-	var bg := TextureRect.new()
-	bg.texture = gt
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	menu_box.add_child(bg)
-
-	var band := ColorRect.new()
-	band.color = Color(0.42, 0.24, 0.15, 0.55)
-	band.position = Vector2(118, 168)
-	band.size = Vector2(3, 168)
-	menu_box.add_child(band)
-
-	var title := Label.new()
-	title.text = "锋镝"
-	title.add_theme_font_size_override("font_size", 58)
-	title.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
-	title.add_theme_constant_override("shadow_offset_x", 3)
-	title.add_theme_constant_override("shadow_offset_y", 3)
-	title.position = Vector2(140, 160)
-	menu_box.add_child(title)
-
-	var sub := Label.new()
-	sub.text = "天下之兵　｜　渭水之北，关中咸阳"
-	sub.add_theme_font_size_override("font_size", 20)
-	sub.add_theme_color_override("font_color", Color(0.66, 0.58, 0.42))
-	sub.position = Vector2(146, 246)
-	menu_box.add_child(sub)
-
-	var btn := Button.new()
-	btn.text = "开 始 游 戏"
-	btn.add_theme_font_size_override("font_size", 26)
-	btn.add_theme_color_override("font_color", Color(0.92, 0.86, 0.70))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.80))
-	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.80))
-	btn.position = Vector2(146, 320)
-	btn.size = Vector2(240, 56)
-	_style_button(btn)
-	btn.pressed.connect(_start_game)
-	menu_box.add_child(btn)
-
-	var setbtn := Button.new()
-	setbtn.text = "设　　置"
-	setbtn.add_theme_font_size_override("font_size", 22)
-	setbtn.add_theme_color_override("font_color", Color(0.92, 0.86, 0.70))
-	setbtn.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.80))
-	setbtn.position = Vector2(146, 386)
-	setbtn.size = Vector2(240, 46)
-	_style_button(setbtn)
-	setbtn.pressed.connect(_open_settings)
-	menu_box.add_child(setbtn)
-
-	var hint := Label.new()
-	hint.text = "WASD 行走　·　左键挥砍　·　右键格挡　·　长按F 轮盘　·　TAB 城池快捷栏"
-	hint.add_theme_font_size_override("font_size", 15)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
-	hint.position = Vector2(146, 448)
-	menu_box.add_child(hint)
-
-	var ver := Label.new()
-	ver.text = "该游戏由牛闪闪·甘|文|崔|兵，联合制作　｜　Godot 4.7"
-	ver.add_theme_font_size_override("font_size", 13)
-	ver.add_theme_color_override("font_color", Color(0.42, 0.38, 0.42))
-	ver.position = Vector2(24, 24)
-	menu_box.add_child(ver)
+	title_screen.start_requested.connect(_start_game)
+	title_screen.settings_requested.connect(_open_settings)
+	title_screen.quit_requested.connect(func() -> void: get_tree().quit())
 
 	# 小地图（右上）
 	# 方位条（上古卷轴式罗盘）
@@ -759,51 +726,18 @@ func _build_ui() -> void:
 	city_panel.get_node("Opt1").pressed.connect(func() -> void: _city_go("yamen"))
 	city_panel.visible = false
 
-	# —— 整页界面（TAB 轮盘：角色 / 部队 / 背包）——
-	sheet_panel = Control.new()
-	sheet_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	sheet_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	sheet_panel.visible = false
-	ui_layer.add_child(sheet_panel)
-	var sd := ColorRect.new()
-	sd.color = Color(0.05, 0.04, 0.03, 0.72)
-	sd.set_anchors_preset(Control.PRESET_FULL_RECT)
-	sheet_panel.add_child(sd)
-	var sp := Panel.new()
-	sp.set_anchors_preset(Control.PRESET_CENTER)
-	sp.offset_left = -380.0
-	sp.offset_top = -240.0
-	sp.offset_right = 380.0
-	sp.offset_bottom = 240.0
-	var sp_st := StyleBoxFlat.new()
-	sp_st.bg_color = Color(0.11, 0.09, 0.06, 0.98)
-	sp_st.border_color = Color(0.62, 0.50, 0.28)
-	sp_st.set_border_width_all(2)
-	sp_st.set_corner_radius_all(3)
-	sp.add_theme_stylebox_override("panel", sp_st)
-	sheet_panel.add_child(sp)
-	sheet_title = Label.new()
-	sheet_title.position = Vector2(0, 18)
-	sheet_title.size = Vector2(760, 40)
-	sheet_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sheet_title.add_theme_font_size_override("font_size", 28)
-	sheet_title.add_theme_color_override("font_color", Color(0.94, 0.84, 0.58))
-	sp.add_child(sheet_title)
-	sheet_body = Label.new()
-	sheet_body.position = Vector2(48, 86)
-	sheet_body.size = Vector2(664, 300)
-	sheet_body.add_theme_font_size_override("font_size", 19)
-	sheet_body.add_theme_color_override("font_color", Color(0.86, 0.80, 0.66))
-	sheet_body.add_theme_constant_override("line_spacing", 10)
-	sp.add_child(sheet_body)
-	var sh := Label.new()
-	sh.text = "ESC 或再按 TAB 关闭"
-	sh.position = Vector2(0, 424)
-	sh.size = Vector2(760, 22)
-	sh.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sh.add_theme_font_size_override("font_size", 14)
-	sh.add_theme_color_override("font_color", Color(0.66, 0.60, 0.46))
-	sp.add_child(sh)
+	# 右划信息页，菜单和快捷键共用真实名册。
+	var sheet_layer := CanvasLayer.new()
+	sheet_layer.layer = 30
+	add_child(sheet_layer)
+	sheet_panel = InformationSheet.new()
+	sheet_layer.add_child(sheet_panel)
+	army_sheet = sheet_panel.army
+	_army_status = sheet_panel.status
+	sheet_panel.dismissed.connect(_close_sheet)
+	sheet_panel.changed.connect(func(page: String):
+		if page == "troops":
+			_refresh_army_sheet(true))
 
 	hud_minimap = Control.new()
 	hud_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -842,7 +776,7 @@ func _build_ui() -> void:
 
 	# 走近定居点提示（名字 · 势力 · 上级），默认隐藏
 	city_hint = Label.new()
-	city_hint.add_theme_font_size_override("font_size", 22)
+	city_hint.add_theme_font_size_override("font_size", 19)
 	city_hint.add_theme_color_override("font_color", Color(0.93, 0.86, 0.66))
 	city_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	city_hint.add_theme_constant_override("shadow_offset_x", 2)
@@ -850,7 +784,7 @@ func _build_ui() -> void:
 	city_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	city_hint.offset_left = 26
 	city_hint.offset_top = -132
-	city_hint.offset_right = 700
+	city_hint.offset_right = 1160
 	city_hint.offset_bottom = -100
 	city_hint.visible = false
 	ui_layer.add_child(city_hint)
@@ -896,70 +830,12 @@ func _build_ui() -> void:
 	toast_timer.timeout.connect(func() -> void: toast_label.visible = false)
 	add_child(toast_timer)
 
-	# TAB 十字
-	tab_cross = Control.new()
-	tab_cross.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tab_cross.visible = false
-	ui_layer.add_child(tab_cross)
-	tab_cross.draw.connect(_draw_cross)
-
-	var names := ["角色", "部队", "地图", "背包"]
-	for nm in names:
-		var lb := Label.new()
-		lb.text = nm
-		lb.add_theme_font_size_override("font_size", 26)
-		lb.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52))
-		tab_cross.add_child(lb)
-		tab_labels.append(lb)
-
-	# 城内左侧栏（进入城墙内才显示）
-	city_side = Panel.new()
-	city_side.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	city_side.offset_left = 12
-	city_side.offset_top = 72
-	city_side.offset_right = 232
-	city_side.offset_bottom = 412
-	city_side.visible = false
-	var csb := StyleBoxFlat.new()
-	csb.bg_color = Color(0.10, 0.085, 0.06, 0.92)
-	csb.border_color = Color(0.55, 0.45, 0.26)
-	csb.set_border_width_all(2)
-	csb.set_corner_radius_all(4)
-	city_side.add_theme_stylebox_override("panel", csb)
-	ui_layer.add_child(city_side)
-	city_menu = VBoxContainer.new()
-	city_menu.position = Vector2(10, 10)
-	city_menu.size = Vector2(200, 320)
-	city_menu.add_theme_constant_override("separation", 6)
-	city_side.add_child(city_menu)
-	var ctitle := Label.new()
-	ctitle.name = "Title"
-	ctitle.text = "城内"
-	ctitle.add_theme_font_size_override("font_size", 18)
-	ctitle.add_theme_color_override("font_color", Color(0.94, 0.84, 0.58))
-	city_menu.add_child(ctitle)
-	var opt_names := ["市场", "酒馆", "铁匠铺"]
-	for i2 in opt_names.size():
-		var ob := Button.new()
-		ob.name = "Opt%d" % i2
-		ob.text = opt_names[i2]
-		ob.add_theme_font_size_override("font_size", 16)
-		ob.add_theme_color_override("font_color", Color(0.90, 0.82, 0.60))
-		city_menu.add_child(ob)
-	city_sub = VBoxContainer.new()
-	city_sub.visible = false
-	city_sub.add_theme_constant_override("separation", 4)
-	city_menu.add_child(city_sub)
-	for nm3 in ["菜市", "马市", "工坊"]:
-		var sb3 := Button.new()
-		sb3.text = nm3
-		sb3.add_theme_font_size_override("font_size", 14)
-		sb3.add_theme_color_override("font_color", Color(0.82, 0.76, 0.58))
-		city_sub.add_child(sb3)
-	# 市场按钮 -> 展开子菜单
-	(city_menu.get_node("Opt0") as Button).pressed.connect(func() -> void:
-		city_market_open = not city_market_open
-		city_sub.visible = city_market_open)
+	# 长按 F 打开四向轮盘。单独一层，打开时隐去世界 HUD。
+	var wheel_layer := CanvasLayer.new()
+	wheel_layer.layer = 48
+	add_child(wheel_layer)
+	tab_cross = DirectionWheel.new()
+	wheel_layer.add_child(tab_cross)
 
 	# 加载遮罩
 	loading_box = Control.new()
@@ -1053,7 +929,8 @@ func _build_menus() -> void:
 	settings_menu.setup(null)
 	settings_menu.closed.connect(func() -> void:
 		if state == St.MENU:
-			menu_box.visible = true      # 菜单里只是压暗，返回时确保可见
+			menu_box.visible = true
+			menu_box.restore_focus()
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif get_tree().paused:
 			pause_menu.visible = true          # 从暂停里进设置 → 回来还是暂停菜单
@@ -1068,15 +945,23 @@ func _build_menus() -> void:
 	wait_menu.name = "WaitMenu"
 	ui_layer.add_child(wait_menu)
 	wait_menu.wait_requested.connect(_do_wait)
-	wait_menu.closed.connect(func() -> void:
-		if player != null:
-			player.set_process_input(true)
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	wait_menu.closed.connect(_close_wait)
 
 	pause_menu.resume_requested.connect(_resume_game)
 	pause_menu.settings_requested.connect(_open_settings)
 	pause_menu.menu_requested.connect(_back_to_menu)
 	pause_menu.quit_requested.connect(func() -> void: get_tree().quit())
+	defeat_screen = DefeatScreen.new()
+	add_child(defeat_screen)
+	defeat_screen.wake_requested.connect(_wake_player)
+	recruit_dialog = RecruitDialog.new()
+	add_child(recruit_dialog)
+	recruit_dialog.origin_selected.connect(_select_origin)
+	recruit_dialog.hire_requested.connect(_hire_recruit)
+	recruit_dialog.cancelled.connect(func() -> void:
+		_close_recruit()
+		if journey != null:
+			journey.after_origin(false))
 
 
 ## 附近有没有活着的敌兵（等不到天亮那种）
@@ -1091,30 +976,102 @@ func _enemies_near() -> bool:
 	return false
 
 
+func _show_defeat() -> void:
+	if not is_instance_valid(player) or not player.is_defeated():
+		return
+	if recruit_dialog.visible:
+		_close_recruit()
+	_cancel_wheel()
+	if journey != null:
+		journey.close_town()
+		journey.close()
+	if _wait_paused:
+		_close_wait()
+	if map_open:
+		_close_map()
+	if sheet_open:
+		_close_sheet()
+	_exit_soul()
+	wait_menu.visible = false
+	_short_interact = false
+	look_locked = false
+	player.set_process_input(false)
+	ui_layer.visible = false
+	defeat_screen.open(_clock_text())
+
+
+func _wake_player() -> void:
+	if not defeat_screen.visible or not player.recover_from_defeat():
+		return
+	ui_layer.visible = true
+	player.set_process_input(true)
+	defeat_screen.close()
+	_update_hud()
+
+
 func _open_wait() -> void:
-	if player == null or _soul or map_open or sheet_open:
+	if player == null or _soul or map_open or sheet_open or wait_menu.visible or boot_layer != null or _traveling or player.is_defeated():
 		return
-	if wait_menu.visible:
-		return
-	if _enemies_near():
+	if _enemies_near() or campaign.active_battle:
 		toast("附近有敌人，无法等待")
 		return
+	if not player.kit_ready() or player.get("lmb_held") or player.get("is_holding_cam"):
+		toast("当前动作结束后才能等待")
+		return
+	_short_interact = false
 	player.set_process_input(false)
-	wait_menu.open(clock_min, "当前：%s" % _clock_text())
+	player.set("world_ui_blocked", true)
+	wait_menu.set_options(armies.has_companions(), not campaign.food.is_empty(), player.get("health") < player.get("max_health"))
+	wait_menu.open(clock_min, "当前　%s" % _clock_text())
+	_wait_paused = not get_tree().paused
+	get_tree().paused = true
+
+
+func _close_wait() -> void:
+	wait_menu.visible = false
+	if _wait_paused:
+		_wait_paused = false
+		get_tree().paused = false
+	if player != null:
+		player.set("world_ui_blocked", false)
+		if not player.is_defeated():
+			player.set_process_input(true)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _do_wait(hours: int) -> void:
-	if player != null:
-		player.set_process_input(true)
-	clock_min += float(hours) * 60.0
+	if player == null or player.is_defeated() or hours < 1 or hours > 191 or campaign.active_battle:
+		if _wait_paused:
+			_close_wait()
+		return
+	var activity: String = wait_menu.activity() if _wait_paused else "休整"
+	_close_wait()
+	var before := float(player.get("health"))
+	var spent := recruitment.economy.gold
+	var morale_before := campaign.morale
+	# 按开始时的资源判断可进行的活动，之后只推进一次世界时钟。
+	if journey != null:
+		campaign.study(activity, hours)
+		player.apply_equipment(campaign.gear.incoming(), campaign.gear.outgoing(), campaign.gear.movement())
+	world_time.advance(float(hours) * 60.0)
+	if recruit_street != null:
+		recruit_street.move_runners(float(hours) * 60.0 / WorldTime.RATE)
+		recruit_street.sync()
 	_update_sun()
 	_update_hud()
 	if hud_minimap != null:
 		hud_minimap.queue_redraw()
-	toast("等待 %d 小时" % hours)
-	print("[等待] +%d 小时 → %s" % [hours, _clock_text()])
-	# 等完回到操作状态：重新捕获鼠标（菜单期间是可见模式）
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var notes := PackedStringArray(["%s %d 小时" % [activity, hours]])
+	var gain := float(player.get("health")) - before
+	if gain > 0.0:
+		notes.append("生命 +%.1f" % gain)
+	if spent != recruitment.economy.gold:
+		notes.append("开销 %d 钱" % (spent - recruitment.economy.gold))
+	if morale_before != campaign.morale:
+		notes.append("士气 %+d" % (campaign.morale - morale_before))
+	toast("　".join(notes))
+	print("[等待] +%d 小时 → %s　%s" % [hours, _clock_text(), "　".join(notes)])
+	_save_game()
 
 
 func _open_settings() -> void:
@@ -1124,7 +1081,7 @@ func _open_settings() -> void:
 	if pause_menu != null and pause_menu.visible:
 		pause_menu.visible = false
 	settings_menu.setup(player if state == St.GAME else null)
-	settings_menu.visible = true
+	settings_menu.open()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -1564,31 +1521,27 @@ func _debug_menutest() -> void:
 	var set_ok: bool = settings_menu.visible and settings_menu.size.distance_to(vp) < 2.0
 	print("[菜单] 设置页铺满视口: ", "PASS" if set_ok else "FAIL",
 			"  尺寸=", settings_menu.size, " 视口=", vp)
-	var sc := settings_menu.get_child(1) as CenterContainer
-	var span := sc.get_child(0) as Control
-	var sctr := span.get_global_rect().get_center()
-	if vp.x < 960.0 or vp.y < 660.0:
-		print("[菜单] 设置面板居中: SKIP（headless 视口只有 ", vp, "，面板 ", span.custom_minimum_size, " 放不下）")
-	else:
-		print("[菜单] 设置面板居中: ", "PASS" if sctr.distance_to(vp * 0.5) < 4.0 else "FAIL",
-				"  中心=", sctr, " 期望=", vp * 0.5)
-	settings_menu.visible = false
-
-	var pc := pause_menu.get_child(1) as CenterContainer
-	var ppan := pc.get_child(0) as Control
-	var pctr := ppan.get_global_rect().get_center()
-	if vp.x < 500.0:
-		print("[菜单] 暂停面板居中: SKIP（视口过小）")
-	else:
-		print("[菜单] 暂停面板居中: ", "PASS" if pctr.distance_to(vp * 0.5) < 4.0 else "FAIL",
-				"  中心=", pctr, " 期望=", vp * 0.5)
+	var surface: Rect2 = settings_menu._page.get_global_rect()
+	var matches := surface.position.length() < 2.0 and surface.size.distance_to(vp) < 2.0
+	print("[菜单] 设置内容铺满四边: ", "PASS" if matches else "FAIL", "  内容=", surface)
+	settings_menu._choose_tab(2, true)
+	await get_tree().process_frame
+	var audio_ok: bool = settings_menu._rows.size() == 2 and settings_menu._tab == 2
+	print("[菜单] 切换选项: ", "PASS" if audio_ok else "FAIL")
+	settings_menu.close()
+	await get_tree().create_timer(0.25).timeout
+	var pctr: Vector2 = pause_menu._panel.get_global_rect().get_center()
+	print("[菜单] 暂停面板居中: ", "PASS" if pctr.distance_to(vp * 0.5) < 4.0 else "FAIL",
+			"  中心=", pctr, " 期望=", vp * 0.5)
 
 	# 暂停 → 设置 → 返回：应回到暂停菜单
 	pause_menu.visible = true
 	_open_settings()
 	await get_tree().process_frame
-	settings_menu.visible = false
-	settings_menu.closed.emit()
+	var dismiss := InputEventKey.new()
+	dismiss.keycode = KEY_ESCAPE
+	dismiss.pressed = true
+	Input.parse_input_event(dismiss)
 	await get_tree().process_frame
 	print("[菜单] 设置→返回(暂停中): ", "PASS" if pause_menu.visible and get_tree().paused else "FAIL",
 			"  pause=", pause_menu.visible, " paused=", get_tree().paused)
@@ -1645,6 +1598,9 @@ func _debug_menutest() -> void:
 func _open_pause() -> void:
 	if state != St.GAME:
 		return
+	if player != null:
+		player.release_world_controls()
+	_short_interact = false
 	pause_menu.open()
 
 
@@ -1697,26 +1653,29 @@ func _start_game() -> void:
 	TG.preload_river_levels()   # 预加载河道水位（必须在地形构建前）
 	add_child(terrain)
 
-	# —— 流式地形（阶段 1，--stream=1 才走新路；旧整块网格保留默认）——
-	# --stream=1 是带值开关，_flags 里存的是整串，用前缀判断
-	for _a in _argv:
-		if String(_a).begins_with("--stream"):
-			_stream_on = true
-			break
+	# 编辑器、普通启动和新游戏共用默认值。仅调试回退时使用 --stream=0。
+	_stream_on = not _argv.has("--stream=0")
 	if _stream_on:
 		var TS = load("res://scripts/world/tile_stream.gd")
 		var ts = TS.new()
 		add_child(ts)
 		_stream_tiles = ts
-		print("[瓦片] --stream=1：新流式地形已启用（旧整块网格隐藏）")
+		print("[瓦片] 已启用流式地形")
 
-	var sv := {} if _debug_fresh else _load_game()
+	var sv := _load_game()
+	var resume := WorldLocation.resume(sv, _stream_on, _debug_center)
 	var need_rebuild := false
-	if sv.has("lon"):
+	if WorldLocation.valid_origin(sv):
 		terrain.center_lon = float(sv["lon"])
 		terrain.center_lat = float(sv["lat"])
-		clock_min = float(sv.get("t", CLOCK_START))
+		var saved_clock: Variant = sv.get("world_time", {})
+		var saved_minute: Variant = sv.get("t", CLOCK_START)
+		world_time.restore(float(saved_minute) if WorldLocation.valid_number(saved_minute) else CLOCK_START,
+				saved_clock if saved_clock is Dictionary else {})
 		need_rebuild = true
+		if not resume.is_empty():
+			terrain.center_lon = resume.origin.x
+			terrain.center_lat = resume.origin.y
 		print("[存档] 已恢复 %.2f, %.2f" % [terrain.center_lon, terrain.center_lat])
 	else:
 		print("[存档] 新游戏")
@@ -1730,7 +1689,7 @@ func _start_game() -> void:
 	#   反而更难受 —— 玩家看到的应该是一个完整的世界，宁可等加载条。）
 	var _t_b := Time.get_ticks_msec()
 	if _stream_on:
-		print("[启动] 旧整块地形网格跳过（--stream=1）")
+		terrain.prepare_stream_region()
 	else:
 		await terrain.build(_on_build_progress)
 	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
@@ -1755,7 +1714,7 @@ func _start_game() -> void:
 	await get_tree().process_frame
 	var _t_v := Time.get_ticks_msec()
 	if _stream_on:
-		print("[启动] 植被跳过（--stream=1，瓦片植被留阶段 2）")
+		print("[启动] 植被随细地块加载")
 	else:
 		await terrain._build_vegetation(_on_build_progress)
 	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
@@ -1768,6 +1727,10 @@ func _start_game() -> void:
 	if player == null:
 		player = load("res://action/scenes/player.tscn").instantiate()
 		add_child(player)
+	player.set("enable_world_defeat", true)
+	player.set("world_handles_interact", true)
+	if not player.is_connected("defeated", _show_defeat):
+		player.connect("defeated", _show_defeat, CONNECT_DEFERRED)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
 	# 视距：地面网格本身一直铺到 90 km（R_MAX），以前相机 far=4000 把 4 km 外全裁掉了，
 	# 站在秦岭北麓看不到关中平原。near 保持 0.4（原 0.05，深度精度太浪费）。
@@ -1818,8 +1781,11 @@ func _start_game() -> void:
 					% [ev_min, ev_max, ev_scale, ev_mult])
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
-	var sp := _spawn_position()
-	player.global_position = Vector3(sp.x, sp.y, sp.z)
+	var sp := _spawn_position() if resume.is_empty() else Vector3(resume.offset.x, 0.0, resume.offset.y)
+	if _stream_tiles != null:
+		_stream_tiles.setup(terrain, player, sp)
+		sp.y = float(_stream_tiles.walk_y(sp.x, sp.z)) + 0.2
+	player.global_position = sp
 	
 	if sv.has("yaw"):
 		player.rotation.y = float(sv["yaw"])
@@ -1832,8 +1798,42 @@ func _start_game() -> void:
 			if cam_pivot != null:
 				cam_pivot.rotation.x = -deg_to_rad(_debug_pitch)
 			_soul_pitch = -deg_to_rad(_debug_pitch)
-	if _debug_hour >= 0.0:
-		clock_min = _debug_hour * 60.0
+	if _debug_hour >= 0.0 and _debug_fresh:
+		world_time.restore(_debug_hour * 60.0, {})
+	# 人物年龄和生死以刚恢复的时钟为准。资料不全时不允许空队伍覆盖原档。
+	if not _restore_armies(sv):
+		_save_read_only = true
+		push_warning("兵种表或军队记录无法恢复，本次不覆盖存档。")
+		toast("军队记录无法载入，本次游戏暂停保存。")
+	if not _save_read_only and _restore_recruitment(sv):
+		recruit_street = RecruitStreet.new()
+		recruit_street.name = "RecruitStreet"
+		add_child(recruit_street)
+		recruit_street.setup(recruitment, player, _street_ground)
+	elif not _save_read_only:
+		_save_read_only = true
+		push_warning("招募资料或钱款记录无法恢复，本次不覆盖存档。")
+		toast("招募记录无法载入，本次游戏暂停保存。")
+	var saved_world: Variant = sv.get("world_time")
+	world_regions.load_world(world_time, not (saved_world is Dictionary and saved_world.get("edges") is Array))
+	if not _save_read_only:
+		if _restore_campaign(sv):
+			journey = CampaignController.new()
+			journey.name = "Campaign"
+			add_child(journey)
+			journey.setup(self, campaign, player, recruit_street)
+			field_column = FieldColumn.new()
+			field_column.name = "FieldColumn"
+			add_child(field_column)
+			field_column.setup(campaign, player, recruit_street, _column_ground)
+			commands = CommandMenu.new()
+			ui_layer.add_child(commands)
+			commands.setup(self)
+		else:
+			_save_read_only = true
+			push_warning("行囊或行军记录无法恢复，本次不覆盖存档。")
+			toast("行囊记录无法载入，本次游戏暂停保存。")
+	_refresh_region(true, _debug_center.is_finite())
 	if _debug_mapzoom > 0.0:
 		map_zoom = _debug_mapzoom
 	if _debug_sheet != "":
@@ -1935,9 +1935,11 @@ func _start_game() -> void:
 					_cam.global_position = _soul_pos
 					print("[调试] 灵魂机位 -> ", _soul_pos)
 			if str(a).begins_with("--soulyaw="):
-				_soul_yaw = deg_to_rad(float(str(a).substr(11)))
+				_soul_yaw = deg_to_rad(float(str(a).trim_prefix("--soulyaw=")))
 				print("[调试] 灵魂朝向 -> %.0f°" % rad_to_deg(_soul_yaw))
 		_soul_pitch = -deg_to_rad(_debug_pitch if _debug_pitch > 0.0 else 55.0)
+		if _stream_tiles != null:
+			_stream_tiles.observer = _soul_pos
 
 	# 每 30 秒自动存
 	var tmr := Timer.new()
@@ -1953,11 +1955,198 @@ func _start_game() -> void:
 	_hide_boot()
 	# 开局直接接管鼠标，不用再点一下
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_restore_hero(sv)
+	if sheet_open:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if journey != null and recruit_street != null and recruitment.origin.is_empty() and (not _debug_fresh or _argv.has("--choose-origin")) \
+			and not sheet_open and not map_open and not _soul and not player.is_defeated() and not get_tree().paused:
+		# 第一帧玩家尚未走物理回调，暂停前先把镜头从世界原点移到出生地。
+		player.call("_update_camera_follow")
+		_begin_recruit({})
 	print("[游戏] 开始，用时 %d ms" % (Time.get_ticks_msec() - t0))
+
+
+func _restore_armies(sv: Dictionary) -> bool:
+	if not armies.load_catalog():
+		return false
+	if not WorldLocation.valid_origin(sv):
+		return true
+	if int(sv.get("v", 0)) < 3:
+		return armies.restore(WorldArmies.empty_snapshot())
+	return armies.restore(sv.get("armies"))
+
+
+func _restore_recruitment(sv: Dictionary) -> bool:
+	if not recruitment.setup():
+		return false
+	if not WorldLocation.valid_origin(sv) or int(sv.get("v", 0)) < 4:
+		return true
+	return recruitment.restore(sv.get("recruitment"))
+
+
+func _restore_campaign(sv: Dictionary) -> bool:
+	if not campaign.setup():
+		return false
+	if not WorldLocation.valid_origin(sv):
+		return true
+	return campaign.restore(Campaign.empty_snapshot() if int(sv.get("v", 0)) < 5 else sv.get("campaign"))
+
+
+func _street_ground(x: float, z: float) -> float:
+	if _stream_tiles != null:
+		var y: float = _stream_tiles.walk_y(x, z)
+		if is_finite(y):
+			return y
+	return terrain.height_xyz(x, z)
+
+
+func _column_ground(x: float, z: float) -> float:
+	if _stream_tiles != null:
+		var y: float = _stream_tiles.surface_y(x,z)
+		if is_finite(y):
+			return y
+	return _street_ground(x,z)
+
+
+func _begin_recruit(ticket: Dictionary) -> void:
+	_short_interact = false
+	_talking = ticket
+	recruit_street.show_labels(false)
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for layer in [ui_layer, player.get_node_or_null("PlayerHUD"), get_node_or_null("UI")]:
+		if layer is CanvasLayer and layer.visible:
+			_recruit_hud.append(layer)
+			layer.visible = false
+	if recruitment.origin.is_empty():
+		recruit_dialog.open_origin(campaign.origin_options())
+	else:
+		_offer_recruit()
+
+
+func _select_origin(id: String) -> void:
+	if journey == null or not campaign.choose_origin(id, recruit_dialog.root_id):
+		_close_recruit()
+		if journey != null:
+			journey.after_origin(false)
+		toast("无法领取初始行装，请检查出身与装备配置")
+		return
+	journey.apply_origin()
+	_save_game()
+	if _talking.is_empty():
+		_close_recruit()
+		toast("%s出身　%s　%d 钱" % [recruitment.origin_name(), campaign.growth.roots().name, recruitment.economy.gold])
+		if journey != null:
+			journey.after_origin(true)
+	else:
+		_offer_recruit()
+
+
+func _offer_recruit() -> void:
+	var offer := recruitment.quote(_talking)
+	if offer.is_empty() or recruit_street.place.get("id") != _talking.get("town"):
+		_close_recruit()
+		return
+	offer["town"] = recruit_street.place.name
+	recruit_dialog.open_offer(offer)
+
+
+func _hire_recruit() -> void:
+	if not recruit_dialog.visible or _talking.is_empty():
+		return
+	if not recruit_street.confirm(_talking):
+		if recruit_street.candidate() == _talking:
+			_offer_recruit()
+		else:
+			_close_recruit()
+		return
+	var title: String = _talking.name
+	campaign.practice("统御", 0.5)
+	_close_recruit()
+	_save_game()
+	toast("%s已入队，余 %d 钱　　P 查看部队" % [title, recruitment.economy.gold])
+
+
+func _close_recruit() -> void:
+	recruit_dialog.close()
+	recruit_street.show_labels(true)
+	_talking = {}
+	for layer in _recruit_hud:
+		if is_instance_valid(layer):
+			layer.visible = true
+	_recruit_hud.clear()
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _restore_hero(sv: Dictionary) -> void:
+	if sv.get("defeated") is bool and sv.defeated:
+		player.call("enter_defeat")
+	elif WorldLocation.valid_number(sv.get("hero_health")):
+		player.set("health", clampf(float(sv.hero_health), 1.0, float(player.get("max_health"))))
+		player.call("_update_health_bar")
 
 
 # ---------------- 输入 ----------------
 func _input(e: InputEvent) -> void:
+	if settings_menu != null and settings_menu.visible:
+		return
+	if sheet_open and sheet_panel.editing_name() and e is InputEventKey:
+		if e.keycode == KEY_ESCAPE and e.pressed:
+			sheet_panel._division_name.release_focus()
+			get_viewport().set_input_as_handled()
+		return
+	if tab_held:
+		_wheel_input(e)
+		get_viewport().set_input_as_handled()
+		return
+	if journey != null and journey.town_menu.expanded:
+		return
+	if state == St.GAME and e is InputEventKey and e.pressed and not e.echo:
+		if not map_open and not _soul and not tab_held and boot_layer == null and not _traveling \
+				and not wait_menu.visible and not pause_menu.visible and not settings_menu.visible and not player.is_defeated():
+			if commands != null and not sheet_open and not journey.book.visible and not recruit_dialog.visible and commands.handle(e.keycode):
+				get_viewport().set_input_as_handled()
+				return
+			if e.keycode == KEY_TAB and journey != null and not sheet_open:
+				journey.open_town()
+				get_viewport().set_input_as_handled()
+				return
+			if e.keycode in [KEY_I, KEY_J, KEY_C, KEY_B] and journey != null:
+				journey.show_page({KEY_I:"bag", KEY_J:"post", KEY_C:"study", KEY_B:"army"}[e.keycode])
+				get_viewport().set_input_as_handled()
+				return
+			if e.keycode == KEY_M and not sheet_open:
+				_open_map()
+				get_viewport().set_input_as_handled()
+				return
+		if map_open and e.keycode == KEY_M:
+			_close_map()
+			get_viewport().set_input_as_handled()
+			return
+		if sheet_open and sheet_panel.cargo.visible:
+			if e.keycode in [KEY_ESCAPE, KEY_P, KEY_F]:
+				_close_sheet()
+			get_viewport().set_input_as_handled()
+			return
+		if sheet_open and (e.keycode in [KEY_ESCAPE, KEY_F] or (e.keycode == KEY_P and army_sheet.visible)):
+			_close_sheet()
+			get_viewport().set_input_as_handled()
+			return
+		if e.keycode == KEY_P and not sheet_open and not map_open and not _soul and not tab_held \
+				and boot_layer == null and not wait_menu.visible and not pause_menu.visible and not settings_menu.visible:
+			_open_sheet("troops")
+			get_viewport().set_input_as_handled()
+			return
+	if sheet_open:
+		if e is InputEventKey and e.pressed and not e.echo:
+			if e.keycode in [KEY_LEFT, KEY_RIGHT]:
+				sheet_panel.cycle(-1 if e.keycode == KEY_LEFT else 1)
+				get_viewport().set_input_as_handled()
+			elif e.keycode == KEY_P:
+				sheet_panel.select("troops")
+				get_viewport().set_input_as_handled()
+		return
 	# T：原地等待（上古卷轴式）
 	if state == St.GAME and e is InputEventKey:
 		var tk := e as InputEventKey
@@ -1999,61 +2188,33 @@ func _input(e: InputEvent) -> void:
 
 	if e is InputEventKey:
 		var k := e as InputEventKey
-		if k.keycode == KEY_TAB and k.pressed and not k.echo:
-			if city_side != null and city_side.visible:
-				city_side_open = not city_side_open
-				city_menu.visible = city_side_open
-				if not city_side_open:
-					city_market_open = false
-					city_sub.visible = false
-				get_viewport().set_input_as_handled()
-				return
 		if k.keycode == KEY_F:
 			if k.echo:
 				return
 			if k.pressed:
-				# 界面/地图开着时，F 只负责关掉
-				if sheet_open:
-					_close_sheet()
-					tab_cross.visible = false
-					tab_held = false
-					tab_sel = -1
-					_tab_acc = Vector2.ZERO
-					if player != null:
-						look_locked = false
-					tab_cross.queue_redraw()
+				_short_interact = false
+				if wait_menu.visible or _soul or boot_layer != null:
 					return
 				if map_open:
 					_close_map()
-					tab_cross.visible = false
-					tab_held = false
-					tab_sel = -1
-					_tab_acc = Vector2.ZERO
-					if player != null:
-						look_locked = false
-					tab_cross.queue_redraw()
 					return
-				# 短按 = 交互（由动作系统处理）；这里只开始计时
+				# 按住时不触发骑乘，松开后再区分交互和轮盘。
+				_short_interact = k.is_action("interact")
 				f_hold = 0.0
 				return
-			# 松开：如果轮盘已经打开，按方向结算
-			if tab_cross.visible:
-				var sel := tab_sel
-				tab_cross.visible = false
-				tab_held = false
-				tab_sel = -1
-				_tab_acc = Vector2.ZERO
-				if player != null:
-					look_locked = false
-				if sel == 2:
-					_open_map()
-				elif sel == 0:
-					_open_sheet("char")
-				elif sel == 1:
-					_open_sheet("troops")
-				elif sel == 3:
-					_open_sheet("bag")
-				tab_cross.queue_redraw()
+			var tap := _short_interact
+			_short_interact = false
+			if tap and player != null and player.is_processing_input() and not _soul and not wait_menu.visible:
+				var ticket := recruit_street.candidate() if journey != null and recruit_street != null else {}
+				if not ticket.is_empty():
+					if not player.lmb_held and not player.is_holding_cam and player.kit_ready() and not _traveling:
+						_begin_recruit(ticket)
+				else:
+					var number := field_column.target() if field_column != null and not _traveling else 0
+					if number > 0:
+						_open_sheet("cargo",number)
+					else:
+						player.call("interact_mount")
 			f_hold = 0.0
 			return
 		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
@@ -2065,23 +2226,8 @@ func _input(e: InputEvent) -> void:
 		elif k.keycode == KEY_ESCAPE and k.pressed:
 			# 鼠标捕获的开关由 IAS 的 player.gd 负责（它自己处理 ESC）；
 			# 这里只关界面/地图，避免两边各切一次导致"鼠标像坏了一样"
-			if sheet_open:
-				_close_sheet()
-			elif map_open:
+			if map_open:
 				_close_map()
-
-	if tab_held and e is InputEventMouseMotion:
-		var mm := e as InputEventMouseMotion
-		# 直接按“这一小段鼠标移动”判方向：往上移就选上、往右移就选右。
-		# 不再用“从按下点开始的累积位移”，所以斜着划（上→左上）能立刻换方向。
-		# 0.55 的短窗平滑只是压掉抖动；主方向要明显大于另一个轴才换（防 45° 处来回跳）。
-		_tab_acc = _tab_acc * 0.55 + mm.relative
-		var want := _tab_dir_of_motion(_tab_acc)
-		if want != -1 and want != tab_sel:
-			tab_sel = want
-			_tab_locked = true
-			_layout_tab()
-			tab_cross.queue_redraw()
 
 	if map_open:
 		_map_input(e)
@@ -2101,54 +2247,110 @@ func _tab_dir_of_motion(d: Vector2) -> int:
 	return -1
 
 
-## TAB 轮盘打开的整页界面：char=角色 / troops=部队 / bag=背包
-func _open_sheet(kind: String) -> void:
+## 信息页与旧调试入口。
+func _open_sheet(kind: String, vehicle := 0) -> void:
+	if kind == "bag" and journey != null:
+		journey.show_page("bag")
+		return
 	if sheet_panel == null:
 		return
+	if kind == "cargo" and not sheet_panel.display_cart(self,vehicle):
+		return
+	_short_interact = false
+	if field_column != null:
+		field_column.clear_prompt()
+	if not sheet_open and player != null:
+		_sheet_input_was_enabled = player.is_processing_input()
+		player.set_process_input(false)
+		player.set("world_ui_blocked", true)
+		# 三个界面层分别来自主场景、动作系统和原场景里的交互提示。
+		for layer in [ui_layer, player.get_node_or_null("PlayerHUD"), get_node_or_null("UI")]:
+			if layer is CanvasLayer and layer.visible:
+				_sheet_hidden.append(layer)
+				layer.visible = false
 	sheet_open = true
-	sheet_panel.visible = true
+	if kind != "cargo":
+		sheet_panel.display(self, kind)
 	if player != null:
 		look_locked = true
+	if recruit_street != null:
+		recruit_street.show_labels(false)
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	match kind:
-		"char":
-			sheet_title.text = "角 色"
-			sheet_body.text = _sheet_char_text()
-		"troops":
-			sheet_title.text = "部 队"
-			sheet_body.text = "还没有招募部队。\n\n招兵、粮草、士气这些还没做。"
-		_:
-			sheet_title.text = "背 包"
-			sheet_body.text = "还没有物品。\n\n物品、货币、交易这些还没做。"
+
+
+func _refresh_army_sheet(force := false) -> void:
+	var today := floori(clock_min / WorldTime.DAY)
+	if not force and _army_revision == armies.revision and _army_day == today and _army_campaign_revision == campaign.revision:
+		return
+	var rows := armies.roster()
+	rows["march"] = _march_km_per_day()
+	rows["carts"] = campaign.carts
+	army_sheet.refresh(rows)
+	var pressure := "编制内" if recruitment.over() == 0 else "超编 %d 人　每日多耗 %d 钱" % [
+			recruitment.over(), recruitment.over() * Recruitment.COST_PER_DAY]
+	_army_status.text = "统御 %d　　常规编制 %d 人　　%s　　士气 %d" % [recruitment.command, recruitment.limit(), pressure, campaign.morale]
+	_army_day = today
+	_army_revision = armies.revision
+	_army_campaign_revision = campaign.revision
 
 
 func _close_sheet() -> void:
-	if sheet_panel == null:
+	if sheet_panel == null or not sheet_open:
 		return
 	sheet_open = false
+	_short_interact = false
+	army_sheet.visible = false
+	if player != null:
+		player.set("world_ui_blocked", false)
+	if player != null and _sheet_input_was_enabled and not _soul and not wait_menu.visible and not player.is_defeated():
+		player.set_process_input(true)
+	_sheet_input_was_enabled = false
+	for layer in _sheet_hidden:
+		if is_instance_valid(layer):
+			layer.visible = true
+	_sheet_hidden.clear()
 	sheet_panel.visible = false
+	sheet_panel.cargo.hide()
+	if recruit_street != null:
+		recruit_street.show_labels(true)
 	if player != null:
 		look_locked = false
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _player_lonlat() -> Vector2:
+	if player == null:
+		return Vector2(terrain.center_lon, terrain.center_lat)
+	var p: Vector3 = player.global_position - terrain.global_position
+	return terrain.lonlat_of(p.x, p.z)
+
+
 func _sheet_char_text() -> String:
 	if terrain == null:
 		return "无名旅人"
-	var lon: float = terrain.center_lon
-	var lat: float = terrain.center_lat
+	var here := _player_lonlat()
+	var lon := here.x
+	var lat := here.y
 	var h: float = TG.macro_height(lon, lat)
 	var b: int = TG.biome_at(lon, lat, h)
 	var lf: int = TG.landform_kind(lon, lat, h)
-	var mode := "灵魂观察" if (player != null and _soul) else "步行"
-	return "姓名　无名旅人\n时间　%s\n位置　东经 %.2f°　北纬 %.2f°\n海拔　%d 米\n地貌　%s · %s\n状态　%s" % [
-			_clock_text(), lon, lat, int(round(h)), TG.biome_name(b),
-			TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)], mode]
+	var mode := "灵魂观察" if _soul else "步行"
+	if player != null:
+		if not _soul and bool(player.get("riding")):
+			mode = "骑乘"
+		mode += "　生命 %.0f / %.0f" % [float(player.get("health")), float(player.get("max_health"))]
+	var area := world_time.country if not world_time.country.is_empty() else "未确认"
+	return "姓名　无名旅人　　 出身　%s　　 盘缠　%d 钱\n时间　%s\n位置　东经 %.2f°　北纬 %.2f°\n海拔　%d 米\n地貌　%s · %s\n最近确认的政权　%s\n状态　%s" % [
+			recruitment.origin_name(), recruitment.economy.gold, _clock_text(), lon, lat, int(round(h)), TG.biome_name(b),
+			TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)], area, mode]
 
 
 func _open_map() -> void:
+	_short_interact = false
+	if player != null:
+		player.set("world_ui_blocked", true)
 	map_open = true
 	if compass != null:
 		compass.visible = false
@@ -2159,17 +2361,25 @@ func _open_map() -> void:
 		map_backdrop.visible = true
 	pin_drag = false
 	if terrain != null:
-		map_center = Vector2(terrain.center_lon, terrain.center_lat)
+		map_center = _player_lonlat()
 	_clamp_map_center()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	map_open = true
 	# 地图是整屏覆盖的，底下的 3D 世界看不见却还在渲染（显卡空转、风扇狂转）。
 	# 开图时把地形整棵子树藏掉，关图再放出来。
 	if terrain != null:
 		terrain.visible = false
+	if _stream_tiles != null:
+		_stream_tiles.visible = false
+	if field_column != null:
+		field_column.clear_prompt()
+		field_column.visible = false
 	# 每次开图都清一次图标缓存：换了同名 PNG 也能立刻生效
 	_icon_cache.clear()
 	_panel_default()          # 默认就显示咸阳的详情页
+	# 地图依照屏幕坐标选点，进场只改变明暗，任何时刻都能拖拽和选城。
+	for layer in [map_root, map_hydro, map_surface, city_panel]:
+		if layer != null:
+			Palace.show_in(layer, Vector2.ZERO, .19)
 	map_root.queue_redraw()
 
 
@@ -2189,9 +2399,13 @@ func _close_map() -> void:
 	pin_drag = false
 	dragging = false
 	if player != null:
-		map_open = false
+		player.set("world_ui_blocked", false)
 	if terrain != null:
 		terrain.visible = true
+	if _stream_tiles != null:
+		_stream_tiles.visible = true
+	if field_column != null:
+		field_column.visible = true
 	# 回到游戏就把鼠标锁回去，否则关图后摄像机不跟鼠标
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -2284,7 +2498,13 @@ func _snap_to_land(ll: Vector2) -> Vector2:
 
 
 func _travel_ll(ll: Vector2, from_place := false) -> void:
-	if _traveling:
+	if _traveling or campaign.active_battle or player == null or player.is_defeated():
+		return
+	var speed := _march_km_per_day()
+	if speed <= 0.0 or not is_finite(speed):
+		if map_open:
+			_close_map()
+		toast("负重超过上限两成，请先减轻行装或购置车马")
 		return
 	var dest := _snap_to_land(ll) if from_place else ll
 	if not _land_ok(dest):
@@ -2292,8 +2512,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 		return
 	_traveling = true
 	_close_map()
-	var dist_km := TG.distance_m(terrain.center_lon, terrain.center_lat, dest.x, dest.y) / 1000.0
-	var days := maxf(dist_km / _march_km_per_day(), 0.5)
+	player.set("world_ui_blocked", true)
+	var dist_km := WorldLocation.distance_km(_player_lonlat(), dest)
+	var days := maxf(dist_km / speed, 0.5)
 	_show_boot("正在前往……行程 %d 公里（%d 公里/日），约 %s 日"
 			% [int(round(dist_km)), int(_march_km_per_day()), _cn(int(round(days)))])
 	_boot_set(0.02)
@@ -2301,12 +2522,12 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	await get_tree().process_frame
 
 	# 快速旅行消耗的是游戏时间，不是无代价传送
-	clock_min += days * 1440.0
+	world_time.advance(days * WorldTime.DAY)
 	terrain.center_lon = dest.x
 	terrain.center_lat = dest.y
 	var _t_b := Time.get_ticks_msec()
 	if _stream_on:
-		print("[启动] 旧整块地形网格跳过（--stream=1）")
+		terrain.prepare_stream_region()
 	else:
 		await terrain.build(_on_build_progress)
 	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
@@ -2314,10 +2535,17 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	# 先落地（骑乘时连马一起搬），再做植被 —— 否则植被一旦出错，玩家会被留在旧世界
 	_exit_soul()
 	var tsp := _spawn_position()
+	if _stream_tiles != null:
+		_stream_tiles.reset_region(tsp)
+		tsp.y = float(_stream_tiles.walk_y(tsp.x, tsp.z)) + 0.2
 	var mount: Node3D = player.get("mount_horse")
 	if bool(player.get("riding")) and mount != null:
-		mount.global_position = Vector3(tsp.x + 1.5, tsp.y + 0.1, tsp.z + 1.5)
+		var horse_sp := tsp + Vector3(1.5, 0.1, 1.5)
+		if _stream_tiles != null:
+			horse_sp.y = float(_stream_tiles.walk_y(horse_sp.x, horse_sp.z)) + 0.3
+		mount.global_position = horse_sp
 	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
+	_refresh_region(true, true)
 	# 重建那几十秒里世界是停的，但马和玩家还在跑物理：地面已经换了，`is_on_floor()` 变 false
 	# 就会一直吃重力，落点把这份竖直速度带进新世界 → 落地后一次"人马错位"的顿挫。
 	# T6 实测：旅行 1 次后「人物相对马」y 摆幅 1.05 m（其余各次只有 0.1 m），就是这条。
@@ -2331,7 +2559,7 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	await get_tree().process_frame
 	var _t_v := Time.get_ticks_msec()
 	if _stream_on:
-		print("[启动] 植被跳过（--stream=1，瓦片植被留阶段 2）")
+		print("[启动] 植被随细地块加载")
 	else:
 		await terrain._build_vegetation(_on_build_progress)
 	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
@@ -2346,7 +2574,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_mini_pos = Vector2(1e9, 1e9)
 
 	_hide_boot()
+	player.set("world_ui_blocked", false)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_save_game()
 	await get_tree().process_frame
 
 
@@ -2425,6 +2655,26 @@ func _draw_compass() -> void:
 		var mx := cx + d2 * ppd
 		compass.draw_colored_polygon(PackedVector2Array([
 			Vector2(mx, 5), Vector2(mx + 4, 10), Vector2(mx, 15), Vector2(mx - 4, 10)]), m[1])
+
+
+	if field_column != null and not _soul:
+		var at := field_column.waiting_offset()
+		if at.length()>6.0:
+			var relative := wrapf(rad_to_deg(atan2(at.x,-at.y))-heading,-180,180)
+			var x := cx+clampf(relative,-81.0,81.0)*ppd
+			var label := ("马车" if campaign.carts>0 else "部队")+"  %d 米" % roundi(at.length())
+			if absf(relative)>81.0:
+				label = "‹  "+label if relative<0.0 else label+"  ›"
+			var tint := Color("f2d49a")
+			var span := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
+			var text_at := Vector2(x-span*0.5,h+26.0)
+			compass.draw_string_outline(font,text_at,label,HORIZONTAL_ALIGNMENT_LEFT,-1,15,4,Color("161817"))
+			compass.draw_string(font,text_at,label,HORIZONTAL_ALIGNMENT_LEFT,-1,15,tint)
+			if absf(relative)<=81.0:
+				var marker := Vector2(x,h+4.0)
+				compass.draw_circle(marker,4.5,Color("20180e"))
+				compass.draw_circle(marker,3.5,tint,false,1.4,true)
+				compass.draw_circle(marker,1.2,tint)
 
 
 ## 左右轴杆：接到布帛两侧
@@ -2875,7 +3125,7 @@ func _settlements_in(lon0: float, lat0: float, lon1: float, lat1: float, max_lvl
 func _draw_hydro_layer() -> void:
 	if _flags.has("--nohydro"):
 		return
-	_ensure_hydro()
+	TG.RiverSurface.ensure_loaded()
 	var fade := clampf((map_zoom - 1.0) / 1.6, 0.0, 1.0)
 	if fade <= 0.01:
 		return
@@ -2893,335 +3143,22 @@ func _draw_hydro_layer() -> void:
 	var lon1: float = cx + (vs.x * 0.5 + 40.0) / ppd
 	var lat0: float = cy - (vs.y * 0.5 + 40.0) / ppy
 	var lat1: float = cy + (vs.y * 0.5 + 40.0) / ppy
-	for r in _riv_list:
-		var bb: Rect2 = r["bb"]
-		if bb.end.x < lon0 or bb.position.x > lon1 or bb.end.y < lat0 or bb.position.y > lat1:
-			continue
-		var major: bool = int(r["r"]) <= 3
-		# 低倍只画主河道，支流太密会糊成一片（也省 CPU）
-		# 笔触化：宽而淡的墨晕 + 细而实的笔心，线宽随缩放略微加粗
-		var pts: PackedVector2Array = r["p"]
-		# 宽度按等级分级：等级数字越小河越大（黄河/长江 r=1~3，支流到 7）
-		# 按真实宽度画：等级 -> 米 -> 度；缩小后自然变细，不再放大成一堆粗线
-		var lvl := int(r["r"])
-		# 与 3D 世界完全相同的河宽公式
-		var real_m: float = clampf(110.0 * pow(1.7, 6.0 - float(lvl)), 60.0, 1200.0)
-		# 真实宽度换算成像素：宽度(度) × 每度像素数；再保证至少 1 像素可见
-		var core_w: float = maxf((real_m / 111000.0) * ppd, 1.0)
-		core_w = minf(core_w, 14.0)
-		var col := Color(0.24, 0.31, 0.37, (0.55 if major else 0.38) * fade)
-		var halo := Color(0.24, 0.31, 0.37, (0.16 if major else 0.11) * fade)
-		var col2 := col
-		var halo2 := halo
-		# Chaikin 平滑一次再画：原始折线点距大，直接画会有硬折角
-		# 低倍（每度像素少）时抽稀：细节点在屏幕上重合，画了也看不见
-		var decim := 1
-		if ppd < 8.0:
-			decim = 4
-		elif ppd < 20.0:
-			decim = 2
-		if decim > 1 and pts.size() > 24:
-			var thin := PackedVector2Array()
-			for qd in range(0, pts.size(), decim):
-				thin.append(pts[qd])
-			thin.append(pts[pts.size() - 1])
-			pts = thin
-
-		var smooth := PackedVector2Array()
-		for i2 in range(pts.size() - 1):
-			var a2 := pts[i2]
-			var b2 := pts[i2 + 1]
-			if i2 == 0:
-				smooth.append(a2)
-			smooth.append(a2.lerp(b2, 0.25))
-			smooth.append(a2.lerp(b2, 0.75))
-		smooth.append(pts[pts.size() - 1])
-		var solid := smooth
-		var tail := PackedVector2Array()
-		var ncut := 0    # 不做末端渐隐（用户要求去掉）
-		if ncut >= 2:
-			solid = smooth.slice(0, smooth.size() - ncut)
-			tail = smooth.slice(smooth.size() - ncut - 1)
-		map_hydro.draw_polyline(solid, halo2, core_w * 2.3 / ppd)
-		map_hydro.draw_polyline(solid, col2, core_w / ppd)
-		# 河口往海里渐隐，避免一根硬线插进水面
-		if tail.size() >= 2:
-			for q3 in range(tail.size() - 1):
-				var fade3: float = 1.0 - float(q3 + 1) / float(tail.size() - 1)
-				var c3 := Color(col2.r, col2.g, col2.b, col2.a * fade3)
-				map_hydro.draw_polyline(PackedVector2Array([tail[q3], tail[q3 + 1]]), c3, core_w / ppd)
-
-	# 湖泊/沼泽：填水色（不描边），史记里的云梦泽这类靠这份数据表现
-	var lake_col := Color(0.44, 0.52, 0.54, 0.85 * fade)   # 与海水浅色统一
-	for l in _lake_list:
-		continue    # 水面统一由 DEM 表示，hydro 湖不再叠加绘制（否则会与地形错位）
-		var bb2: Rect2 = l["bb"]
-		if bb2.end.x < lon0 or bb2.position.x > lon1 or bb2.end.y < lat0 or bb2.position.y > lat1:
-			continue
-		var poly: PackedVector2Array = l["p"]
-		if poly.size() >= 3:
-			map_hydro.draw_colored_polygon(poly, lake_col)
+	var span := TG.RiverSurface.CELL
+	var lo := Vector2i(floori(lon0/span)-1,floori(lat0/span)-1)
+	var hi := Vector2i(floori(lon1/span)+1,floori(lat1/span)+1)
+	var color := Color(0.16,0.33,0.41,fade*0.68)
+	for y in range(lo.y,hi.y+1):
+		for x in range(lo.x,hi.x+1):
+			var cell: TG.RiverSurface.MapCell = TG.RiverSurface.map_cells.get(Vector2i(x,y))
+			if cell == null:
+				continue
+			var lines := cell.detail if ppd>=82.0 else cell.regional if ppd>=22.0 else cell.overview
+			if lines.is_empty():
+				continue
+			# 发丝线保持一像素宽，放大后按比例增宽。只画可见块内同源的真实河段。
+			var width := -1.0 if ppd < 330.0 else minf(8.0, maxf(1.8,ppd*0.003))/ppd
+			map_hydro.draw_multiline(lines,color,width)
 	map_hydro.draw_set_transform_matrix(Transform2D.IDENTITY)
-
-
-## 读离线河流数据 rivers.bin（RVBN 格式，见 tools/map/prepare_rivers.py）
-func _load_rivers_bin() -> bool:
-	var path := GP.d("generated/rivers.bin")
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return false
-	if f.get_buffer(4).get_string_from_ascii() != "RVBN":
-		f.close()
-		return false
-	var _ver := f.get_32()
-	var count := f.get_32()
-	_riv_list.clear()
-	for _i in count:
-		var n := f.get_32()
-		var mn := Vector2(f.get_float(), f.get_float())
-		var mx := Vector2(f.get_float(), f.get_float())
-		var lvl_file := int(f.get_float())
-		var pts := PackedVector2Array()
-		pts.resize(n)
-		for k in n:
-			pts[k] = Vector2(f.get_float(), f.get_float())
-		# 等级来自 rivers.bin（与 3D 世界同一套）
-		var lvl: int = lvl_file if lvl_file >= 1 and lvl_file <= 7 else 5
-		_riv_list.append({"bb": Rect2(mn, mx - mn), "p": pts, "r": lvl})
-	f.close()
-	print("[水系] rivers.bin %d 条" % _riv_list.size())
-	return _riv_list.size() > 0
-
-
-
-## 加载水系并建 0.5° 空间网格（供村庄近水判定）
-func _ensure_hydro() -> void:
-	if _hydro_loaded:
-		return
-	_hydro_loaded = true
-	# 优先读离线预处理结果（合并/延伸/加密/绕行都已在 tools/map/prepare_rivers.py 里做完），
-	# 地图和 3D 共用同一份，启动也不用再跑几百毫秒的处理。
-	if _load_rivers_bin():
-		return
-	var f := FileAccess.open(GP.d("raw/hydro.json"), FileAccess.READ)
-	if f == null:
-		return
-	var d: Variant = JSON.parse_string(f.get_as_text())
-	if d == null:
-		return
-	for r in d.get("rivers", []):
-		var pts: Array = r["p"]
-		var pa := PackedVector2Array()
-		var mn := Vector2(999, 999)
-		var mx := Vector2(-999, -999)
-		for p in pts:
-			var v := Vector2(float(p[0]), float(p[1]))
-			pa.append(v)
-			mn.x = minf(mn.x, v.x)
-			mn.y = minf(mn.y, v.y)
-			mx.x = maxf(mx.x, v.x)
-			mx.y = maxf(mx.y, v.y)
-		# 入海口：数据末端常停在内陆，朝多个方向扇出找海（长江口约 121.9E/31.4N）
-		for _end in 2:
-			if pa.size() < 2:
-				break
-			var idx := pa.size() - 1 if _end == 0 else 0
-			var tip := pa[idx]
-			if TG.dem_at(tip.x, tip.y) < -5.0:
-				continue
-			var ref := pa[idx - 1] if _end == 0 else pa[1]
-			var base := (tip - ref).normalized()
-			if base.length() < 0.5:
-				base = Vector2(1.0, 0.0)
-			var best := Vector2.INF
-			var best_d := 1e9
-			for _k in 7:
-				var ang := deg_to_rad(-30.0 + 10.0 * float(_k))
-				var dirw := base.rotated(ang)
-				var t := tip
-				var blocked := false
-				for _step in 260:
-					t += dirw * 0.004
-					if TG.dem_at(t.x, t.y) > 25.0:
-						blocked = true      # 穿山，这条路不算
-						break
-					if TG.dem_at(t.x, t.y) < -5.0:
-						var dd := tip.distance_to(t)
-						if dd < best_d:
-							best_d = dd
-							best = t
-						break
-				if blocked:
-					continue
-			if best != Vector2.INF:
-				if _end == 0:
-					pa.append(best)
-				else:
-					pa.insert(0, best)
-		if pa.size() >= 2:
-			# 穿山：不切断，改为就近绕行——把过高的点挪到附近最低的位置
-			# 点距太大（>0.12°）的老是直线：用 Catmull-Rom 插值加密，并加一点横向扰动
-			var dense := PackedVector2Array()
-			for i5 in range(pa.size() - 1):
-				var a5 := pa[i5]
-				var b5 := pa[i5 + 1]
-				dense.append(a5)
-				var gap := a5.distance_to(b5)
-				if gap > 0.12:
-					var steps := int(minf(gap / 0.05, 20.0))
-					var perp := Vector2(-(b5 - a5).y, (b5 - a5).x).normalized()
-					for k5 in range(1, steps):
-						var t5 := float(k5) / float(steps)
-						var mid := a5.lerp(b5, t5)
-						var wob := sin(t5 * PI) * 0.012 * sin(float(i5) * 2.7 + t5 * 5.1)
-						dense.append(mid + perp * wob)
-			if pa.size() >= 1:
-				dense.append(pa[pa.size() - 1])
-			pa = dense
-
-			var fixed := PackedVector2Array()
-			for q in pa:
-				if TG.dem_at(q.x, q.y) > 700.0:
-					var bestq := q
-					var besth := TG.dem_at(q.x, q.y)
-					for kq in 8:
-						var aq := TAU * float(kq) / 8.0
-						for rr2 in [0.03, 0.06, 0.09, 0.12]:
-							var cand: Vector2 = q + Vector2(cos(aq), sin(aq)) * float(rr2)
-							var hq: float = TG.dem_at(cand.x, cand.y)
-							if hq < besth:
-								besth = hq
-								bestq = cand
-						if besth < 400.0:
-							break
-					fixed.append(bestq)
-				else:
-					fixed.append(q)
-			var mn4 := Vector2(999, 999)
-			var mx4 := Vector2(-999, -999)
-			for v4 in fixed:
-				mn4.x = minf(mn4.x, v4.x)
-				mn4.y = minf(mn4.y, v4.y)
-				mx4.x = maxf(mx4.x, v4.x)
-				mx4.y = maxf(mx4.y, v4.y)
-			_riv_list.append({"bb": Rect2(mn4, mx4 - mn4), "p": fixed, "r": int(r["r"])})
-	# 绕行/加密之后可能又拉开小缺口：再做两轮端点缝合（<0.12°）
-	for _pass2 in 2:
-		var joined_any := false
-		for i6 in range(_riv_list.size()):
-			if i6 >= _riv_list.size():
-				break
-			var a6: PackedVector2Array = _riv_list[i6]["p"]
-			if a6.size() < 2:
-				continue
-			for j6 in range(_riv_list.size()):
-				if i6 == j6:
-					continue
-				var b6: PackedVector2Array = _riv_list[j6]["p"]
-				if b6.size() < 2:
-					continue
-				var tail6 := a6[a6.size() - 1]
-				if tail6.distance_to(b6[0]) < 0.12:
-					for q6 in range(1, b6.size()):
-						a6.append(b6[q6])
-				elif tail6.distance_to(b6[b6.size() - 1]) < 0.12:
-					for q6 in range(b6.size() - 2, -1, -1):
-						a6.append(b6[q6])
-				else:
-					continue
-				_riv_list[i6]["p"] = a6
-				_riv_list.remove_at(j6)
-				joined_any = true
-				break
-		if not joined_any:
-			break
-
-	for l in d.get("lakes", []):
-		var lp := PackedVector2Array()
-		var mn2 := Vector2(999, 999)
-		var mx2 := Vector2(-999, -999)
-		for p in l["p"]:
-			var v2 := Vector2(float(p[0]), float(p[1]))
-			lp.append(v2)
-			mn2.x = minf(mn2.x, v2.x)
-			mn2.y = minf(mn2.y, v2.y)
-			mx2.x = maxf(mx2.x, v2.x)
-			mx2.y = maxf(mx2.y, v2.y)
-		if lp.size() >= 3:
-			lp.append(lp[0])
-			# 湖岸线平滑：直边折线磨成曲线（Chaikin 两轮）
-			for _ci in 2:
-				var sm := PackedVector2Array()
-				for _k2 in range(lp.size() - 1):
-					sm.append(lp[_k2].lerp(lp[_k2 + 1], 0.25))
-					sm.append(lp[_k2].lerp(lp[_k2 + 1], 0.75))
-				sm.append(sm[0])
-				lp = sm
-			_lake_list.append({"bb": Rect2(mn2, mx2 - mn2), "p": lp})
-	# 接断口：同一条河被数据切成多段，端点相距 < 0.06° 就合并
-	for _pass in 3:
-		var merged := false
-		for i in range(_riv_list.size()):
-			if i >= _riv_list.size():
-				break
-			var a: PackedVector2Array = _riv_list[i]["p"]
-			if a.is_empty():
-				continue
-			var a_end := a[a.size() - 1]
-			for j in range(_riv_list.size()):
-				if i == j:
-					continue
-				var b: PackedVector2Array = _riv_list[j]["p"]
-				if b.is_empty():
-					continue
-				var b_end := b[b.size() - 1]
-				var joined := false
-				# 四种接法都试：首尾、尾首、尾尾、首首
-				if a_end.distance_to(b[0]) < 0.06:
-					for q in range(1, b.size()):
-						a.append(b[q])
-					joined = true
-				elif a_end.distance_to(b_end) < 0.06:
-					for q in range(b.size() - 2, -1, -1):
-						a.append(b[q])
-					joined = true
-				if joined:
-					_riv_list[i]["p"] = a
-					_riv_list.remove_at(j)
-					merged = true
-					break
-			if merged:
-				break
-		if not merged:
-			break
-	# 重算包围盒（合并后变了）
-	for r in _riv_list:
-		var pa2: PackedVector2Array = r["p"]
-		var mn3 := Vector2(999, 999)
-		var mx3 := Vector2(-999, -999)
-		for v3 in pa2:
-			mn3.x = minf(mn3.x, v3.x)
-			mn3.y = minf(mn3.y, v3.y)
-			mx3.x = maxf(mx3.x, v3.x)
-			mx3.y = maxf(mx3.y, v3.y)
-		r["bb"] = Rect2(mn3, mx3 - mn3)
-
-	# 河点网格（抽样每 3 个点一个）
-	for r in _riv_list:
-		var pa2: PackedVector2Array = r["p"]
-		var i := 0
-		while i < pa2.size():
-			var p2: Vector2 = pa2[i]
-			var key := Vector2i(int(floor(p2.x / 0.5)), int(floor(p2.y / 0.5)))
-			if not _hydro_grid.has(key):
-				_hydro_grid[key] = PackedVector2Array()
-			var arr: PackedVector2Array = _hydro_grid[key]
-			arr.append(p2)
-			_hydro_grid[key] = arr
-			i += 3
-	print("[地图] 水系 %d 条，湖泊 %d" % [_riv_list.size(), _lake_list.size()])
-
-
 
 
 ## 城门位置：城墙四边中点（经纬度）
@@ -3411,53 +3348,6 @@ func _draw_minimap() -> void:
 	hud_minimap.draw_colored_polygon(PackedVector2Array([tip, bl, br]), Color(0.98, 0.88, 0.50))
 	hud_minimap.draw_polyline(PackedVector2Array([tip, bl, br, tip]), Color(0.32, 0.20, 0.09), 1.6)
 
-
-
-func _draw_cross() -> void:
-	var vs := get_viewport().get_visible_rect().size
-	var c := vs * 0.5
-
-	# 背景压暗
-	tab_cross.draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.0, 0.35))
-
-	var names := ["角色", "部队", "地图", "背包"]
-	var sz := Vector2(150, 96)
-	var gap := 12.0
-	var centers := [
-		c + Vector2(0, -(sz.y * 0.5 + gap)),      # 上
-		c + Vector2(sz.x * 0.5 + gap, 0),         # 右
-		c + Vector2(0, sz.y * 0.5 + gap),         # 下
-		c + Vector2(-(sz.x * 0.5 + gap), 0),      # 左
-	]
-
-	for i in 4:
-		var r := Rect2(centers[i] - sz * 0.5, sz)
-		var on: bool = (i == tab_sel and tab_sel >= 0)
-		var base := Color(0.16, 0.14, 0.11, 0.92)
-		var edge := Color(0.45, 0.36, 0.22, 0.9)
-		var txt := Color(0.72, 0.66, 0.52)
-		if on:
-			base = Color(0.42, 0.22, 0.12, 0.96)
-			edge = Color(0.95, 0.80, 0.42)
-			txt = Color(1.0, 0.93, 0.72)
-			r = r.grow(6.0)
-		tab_cross.draw_rect(r, base)
-		tab_cross.draw_rect(r, edge, false, 2.0 if not on else 3.0)
-
-	# 中心圆
-	tab_cross.draw_circle(c, 34, Color(0.12, 0.11, 0.09, 0.95))
-	tab_cross.draw_arc(c, 34, 0, TAU, 32, Color(0.55, 0.44, 0.26), 2.0)
-
-	# 文字（用 draw_string 需要字体，这里用 ColorRect 无字体 → 改用 hint_text）
-	# 没有字体资源时，用简单的方块示意：在选中块内画两条竖线代表文字
-	for i in 4:
-		var on2: bool = (i == tab_sel and tab_sel >= 0)
-		var col := Color(1.0, 0.93, 0.72, 0.9) if on2 else Color(0.7, 0.64, 0.5, 0.7)
-		var cc: Vector2 = centers[i]
-		for k in 3:
-			var w := 46.0 - float(k) * 10.0
-			tab_cross.draw_rect(Rect2(cc + Vector2(-w * 0.5, -12.0 + float(k) * 12.0),
-					Vector2(w, 3.0)), col)
 
 
 ## 缩放下限：地图至少要占屏幕一半高
@@ -3826,6 +3716,8 @@ func _panel_restore_last() -> void:
 
 func _save_last_panel(nm: String) -> void:
 	_last_panel = nm
+	if _debug_fresh:
+		return
 	var f := FileAccess.open(LAST_PANEL_CFG, FileAccess.WRITE)
 	if f != null:
 		f.store_line(nm)
@@ -3833,7 +3725,7 @@ func _save_last_panel(nm: String) -> void:
 
 
 func _load_last_panel() -> String:
-	if _last_panel != "":
+	if _debug_fresh or _last_panel != "":
 		return _last_panel
 	var f := FileAccess.open(LAST_PANEL_CFG, FileAccess.READ)
 	if f == null:
@@ -4117,7 +4009,7 @@ func _draw_map() -> void:
 
 	# 玩家位置
 	if terrain != null:
-		var pp := _lonlat_to_screen_off(Vector2(terrain.center_lon, terrain.center_lat), 0.0)
+		var pp := _lonlat_to_screen_off(_player_lonlat(), 0.0)
 		if pp.x > -12 and pp.x < vs.x + 12:
 			map_root.draw_circle(pp, 5.0, Color(0.85, 0.25, 0.15))
 			map_root.draw_arc(pp, 8.0, 0.0, TAU, 20, Color(0.55, 0.12, 0.08), 1.5)
@@ -4418,47 +4310,63 @@ func _poll_map_thread() -> void:
 
 ## ---------------- 存档 ----------------
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 1   # 存档格式版本；字段有增减就 +1，并在 _migrate_save 里补迁移
+const SAVE_VERSION := 5   # 存档格式版本；字段有增减就 +1，并在 _migrate_save 里补迁移
+
+
+func _save_snapshot() -> Dictionary:
+	var local := player.global_position - terrain.global_position
+	return {
+		"v": SAVE_VERSION,
+		"lon": terrain.center_lon,
+		"lat": terrain.center_lat,
+		"t": clock_min,
+		"world_time": world_time.snapshot(),
+		"armies": armies.snapshot(),
+		"recruitment": recruitment.snapshot(),
+		"campaign": campaign.snapshot(),
+		"hero_health": float(player.get("health")),
+		"defeated": bool(player.call("is_defeated")),
+		"x": local.x,
+		"y": local.y,
+		"z": local.z,
+		"yaw": player.rotation.y,
+		"soul": _soul,
+	}
 
 
 func _save_game() -> void:
-	if _debug_fresh:
+	if _debug_fresh or _save_read_only or _traveling or boot_layer != null:
 		return
 	if not is_inside_tree() or terrain == null or player == null:
 		return
 	if not player.is_inside_tree():
 		return
-	var d := {
-		"v": SAVE_VERSION,
-		"lon": terrain.center_lon,
-		"lat": terrain.center_lat,
-		"t": clock_min,
-		"x": player.global_position.x,
-		"y": player.global_position.y,
-		"z": player.global_position.z,
-		"yaw": player.rotation.y,
-		"soul": _soul,
-	}
+	var d := _save_snapshot()
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify(d))
+		f.store_string(JSON.stringify(d, "", true, true))
 		f.close()
 
 
 func _load_game() -> Dictionary:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if _debug_fresh or not FileAccess.file_exists(SAVE_PATH):
 		return {}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if f == null:
+		_save_read_only = true
 		return {}
 	var txt := f.get_as_text()
 	f.close()
 	var js: Variant = JSON.parse_string(txt)
-	if typeof(js) != TYPE_DICTIONARY:
+	if not js is Dictionary or not WorldLocation.valid_origin(js) or not WorldLocation.valid_number(js.get("v", 0)) \
+			or js.get("v", 0) < 0 or floorf(js.get("v", 0)) != js.get("v", 0):
+		_save_read_only = true
+		push_warning("主存档无法读取，本次不覆盖原档。")
 		return {}
 	var d: Dictionary = js
 	var v: int = int(d.get("v", 0))
 	if v > SAVE_VERSION:
+		_save_read_only = true
 		print("[存档] 版本 %d 比本程序(%d)新，忽略该存档" % [v, SAVE_VERSION])
 		return {}
 	if v < SAVE_VERSION:
@@ -4470,42 +4378,33 @@ func _load_game() -> Dictionary:
 ## 旧存档迁移：加字段/改语义都在这里补
 func _migrate_save(d: Dictionary, from_v: int) -> Dictionary:
 	var out := d.duplicate(true)
-	# v0 → v1：只是加版本号，字段没变
+	# 旧存档从读入那一刻开始计地区时间，不补算过去的国事。
+	if from_v < 2:
+		out["world_time"] = {}
+		out["defeated"] = false
+	if from_v < 3:
+		# 旧主世界未保存逐兵名册。空编制不改变已经过的时间与熟人记录。
+		out["armies"] = WorldArmies.empty_snapshot()
+	if from_v < 4:
+		out["recruitment"] = Recruitment.empty_snapshot()
+	if from_v < 5:
+		out["campaign"] = Campaign.empty_snapshot()
 	out["v"] = SAVE_VERSION
 	return out
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree():
+		_cancel_wheel()
+		if is_instance_valid(player) and player.has_method("release_world_controls"):
+			player.release_world_controls()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
 		_save_game()
-
-func _layout_tab() -> void:
-	var vs := get_viewport().get_visible_rect().size
-	var c := vs * 0.5
-	var sz := Vector2(150, 96)
-	var gap := 12.0
-	var offs := [
-		Vector2(0, -(sz.y * 0.5 + gap)),
-		Vector2(sz.x * 0.5 + gap, 0),
-		Vector2(0, sz.y * 0.5 + gap),
-		Vector2(-(sz.x * 0.5 + gap), 0),
-	]
-	for i in tab_labels.size():
-		var lb: Label = tab_labels[i]
-		var p: Vector2 = c + offs[i]
-		lb.size = Vector2(120, 40)
-		lb.position = p - Vector2(60, 20)
-		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var on := (i == tab_sel and tab_sel >= 0)
-		lb.add_theme_color_override("font_color",
-				Color(1.0, 0.93, 0.72) if on else Color(0.70, 0.64, 0.50))
-		lb.add_theme_font_size_override("font_size", 30 if on else 24)
 
 ## 玩家走远后把网格重新居中到玩家脚下：网格永远在原点，玩家归零，
 ## 于是最密的一圈、碰撞、植被始终围着玩家（对应“跟随重建”）。
 func _maybe_recenter() -> void:
-	if _recentering or terrain == null or player == null or _soul or map_open:
+	if _stream_on or _recentering or terrain == null or player == null or _soul or map_open:
 		return
 	var px: float = player.global_position.x
 	var pz: float = player.global_position.z
@@ -4534,13 +4433,14 @@ func _do_recenter(px: float, pz: float) -> void:
 	await get_tree().process_frame
 	var _t_v := Time.get_ticks_msec()
 	if _stream_on:
-		print("[启动] 植被跳过（--stream=1，瓦片植被留阶段 2）")
+		print("[启动] 植被随细地块加载")
 	else:
 		await terrain._build_vegetation(_on_build_progress)
 	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
 	# 世界坐标整体平移：其它实体要跟玩家一起挪，否则会悬在半空/埋进地下
 	var rsp := _spawn_position()
 	player.global_position = Vector3(rsp.x, rsp.y, rsp.z)
+	_refresh_region(true, true)
 	player.velocity = Vector3.ZERO
 	_mini_pos = Vector2(1e9, 1e9)
 	_update_hud()
@@ -4555,6 +4455,20 @@ func _rescue() -> void:
 	if player == null or terrain == null:
 		return
 	var off := Vector2(player.global_position.x, player.global_position.z).length()
+	if _stream_tiles != null:
+		var p := player.global_position
+		var surface: float = _stream_tiles.walk_y(p.x, p.z)
+		if is_nan(surface) or p.y >= surface - 40.0:
+			return
+		p.y = surface + 0.6
+		player.global_position = p
+		player.velocity = Vector3.ZERO
+		var riding_horse: Node3D = player.get("mount_horse")
+		if riding_horse != null:
+			riding_horse.global_position = p
+			riding_horse.velocity = Vector3.ZERO
+		print("[救回] 流式瓦片地面（偏移 %.0f m）" % off)
+		return
 	var gh: float = terrain.height_xyz(player.global_position.x, player.global_position.z)
 	if player.global_position.y < gh - 40.0 or off > terrain.R_MAX * 0.92:
 		if off <= terrain.R_MAX * 0.92:
@@ -4604,9 +4518,10 @@ func _clock_text() -> String:
 	var hour := fmod(total, 1440.0) / 60.0
 	var day := day_i % 30 + 1
 	var month := (day_i / 30) % 12 + 1
-	var year := 209 - int(day_i / 360)
+	var year := WorldTime.year_text(total)
 	var shi := int(floor((hour + 1.0) / 2.0)) % 12
-	return "公元前 %d 年 %s %s · %s时" % [year, MONTH_NAMES[month - 1], _cn(day), SHICHEN[shi]]
+	var date := ("初" if day <= 10 else "") + _cn(day)
+	return "%s %s%s · %s时" % [year, MONTH_NAMES[month - 1], date, SHICHEN[shi]]
 
 
 func _process(delta: float) -> void:
@@ -4631,7 +4546,6 @@ func _process(delta: float) -> void:
 				print("[perf] 结束（10 行）")
 				get_tree().quit()
 	_f_hold_tick()
-	_city_side_tick()
 	if _flags.has("--proftime") and delta > 0.025:
 		print("[proftime] 帧 %.1f ms | HUD %.1f ms | fps %.0f"
 				% [delta * 1000.0, _t_hud / 1000.0, 1.0 / maxf(delta, 0.001)])
@@ -4664,7 +4578,8 @@ func _process(delta: float) -> void:
 		if gm != null and absf(gm.radius - want_r) > 1.0:
 			gm.radius = want_r
 			gm.height = want_r * 2.0
-	_update_city_hint()
+	if state == St.GAME and boot_layer == null and not _traveling:
+		_refresh_region()
 	if _bb_d != null:
 		_bb_d.poll()
 		if _bb_d.done() or Time.get_ticks_msec() - _bb_t0 > 120000:
@@ -4713,11 +4628,38 @@ func _process(delta: float) -> void:
 		if absf(cy - _compass_yaw) > 0.0004:
 			_compass_yaw = cy
 			compass.queue_redraw()
-	clock_min += delta * TIME_SCALE
+	if not _traveling and boot_layer == null:
+		world_time.advance(delta * WorldTime.RATE)
+		if recruit_street != null:
+			var allow := not sheet_open and not map_open and not wait_menu.visible and not tab_held \
+					and (journey == null or not journey.town_menu.expanded)
+			recruit_street.tick(delta, allow)
+			if field_column != null:
+				field_column.tick(delta,allow and recruit_street._nearest < 0, sheet_open and sheet_panel.cargo.visible)
+			if city_hint != null:
+				var guide := recruit_street.guide if recruit_street.inside() else ""
+				var caption := _hint_now
+				if journey != null and recruit_street.inside():
+					caption = ""
+					if campaign.job.get("to") == recruit_street.place.get("id"):
+						caption += "　J 交信"
+				if guide != "":
+					caption = guide if caption.is_empty() else caption + "　·　" + guide
+				if journey != null and journey.town_menu.expanded:
+					caption = ""
+				if city_hint.text != caption:
+					city_hint.text = caption
+					city_hint.visible = caption != ""
+	if sheet_open and army_sheet.visible:
+		_refresh_army_sheet()
 	_clock_acc += delta
 	if _clock_acc < 0.25:
 		return
 	_clock_acc = 0.0
+	if compass != null and field_column != null:
+		compass.queue_redraw()
+	if sheet_open:
+		sheet_panel.refresh()
 	var _t0 := Time.get_ticks_usec()
 	_update_hud()
 	_t_hud = Time.get_ticks_usec() - _t0
@@ -4734,126 +4676,115 @@ func _process(delta: float) -> void:
 	_rescue()
 
 
-## 建"走近提示"索引：0.1° 网格 → 定居点下标
-func _ensure_hint_index() -> void:
-	if _hint_ready:
+## 每移动 20 米更新一次。快速旅行和读档在落地时立即判定。
+func _refresh_region(force := false, relocated := false) -> void:
+	if player == null or terrain == null:
 		return
-	_hint_ready = true
-	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
-	if f == null:
+	var pos := Vector2(player.global_position.x, player.global_position.z)
+	if not force and pos.distance_squared_to(_region_last_pos) < 400.0:
 		return
-	var js: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	var rows: Array = []
-	if typeof(js) == TYPE_DICTIONARY and js.has("settlements"):
-		rows = js["settlements"]
-	elif typeof(js) == TYPE_ARRAY:
-		rows = js
-	for r in rows:
-		if typeof(r) != TYPE_DICTIONARY:
-			continue
-		var kind := str(r.get("kind", ""))
-		var half := 0.0
-		if kind == "都":
-			half = 760.0
-		elif kind == "城":
-			half = 420.0
-		elif kind == "县治":
-			half = 190.0
-		else:
-			continue
-		var idx := _hint_setts.size()
-		_hint_setts.append({
-			"name": str(r.get("name", "")),
-			"faction": str(r.get("faction", "")),
-			"parent": str(r.get("parent", "")),
-			"kind": kind,
-			"lon": float(r.get("lon", 0.0)),
-			"lat": float(r.get("lat", 0.0)),
-			"r": half * 2.2,
-		})
-		var key := Vector2i(int(floor(float(r.get("lat", 0.0)) / 0.1)),
-				int(floor(float(r.get("lon", 0.0)) / 0.1)))
-		if not _hint_cells.has(key):
-			_hint_cells[key] = PackedInt32Array()
-		var arr: PackedInt32Array = _hint_cells[key]
-		arr.append(idx)
-		_hint_cells[key] = arr
-
-
-## 玩家走动 20 m 才重算一次，避免每帧遍历
-func _update_city_hint() -> void:
-	_ensure_hint_index()
-	if player == null or terrain == null or city_hint == null:
+	_region_last_pos = pos
+	var here := _player_lonlat()
+	if _stream_on:
+		terrain.update_city_window(pos, here)
+	var town := world_regions.visit(world_time, here, relocated)
+	if recruit_street != null:
+		recruit_street.locate(town, terrain, relocated)
+	if field_column != null and relocated:
+		field_column.reset()
+	if city_hint == null:
 		return
-	var pl := Vector2(player.global_position.x, player.global_position.z)
-	if pl.distance_to(_hint_last_pos) < 20.0:
-		return
-	_hint_last_pos = pl
-	var ll := TG.lonlat_of(pl.x, pl.y, terrain.center_lon, terrain.center_lat)
-	var key := Vector2i(int(floor(ll.y / 0.1)), int(floor(ll.x / 0.1)))
-	var best := ""
-	var best_d := 1e12
-	for di in [-1, 0, 1]:
-		for dj in [-1, 0, 1]:
-			var k := key + Vector2i(di, dj)
-			if not _hint_cells.has(k):
-				continue
-			for idx in (_hint_cells[k] as PackedInt32Array):
-				var s: Dictionary = _hint_setts[idx]
-				var d := TG.distance_m(float(s["lon"]), float(s["lat"]), ll.x, ll.y)
-				if d < float(s["r"]) and d < best_d:
-					best_d = d
-					var faction := str(s["faction"])
-					var parent := str(s["parent"])
-					var tail := ""
-					if faction != "":
-						tail = " · " + faction
-					if parent != "" and parent != faction:
-						tail += " · " + parent
-					best = "%s%s" % [str(s["name"]), tail]
-	if best != _hint_now:
-		_hint_now = best
-		city_hint.text = best
-		city_hint.visible = best != ""
-
-
-func _city_side_tick() -> void:
-	if city_side == null or terrain == null:
-		return
-	var plat: Dictionary = CityScript.platform_at(terrain.center_lon, terrain.center_lat)
-	var inside := not plat.is_empty()
-	if inside != city_side.visible:
-		city_side.visible = inside
-		if not inside:
-			city_side_open = false
-			city_market_open = false
-			city_sub.visible = false
-			city_menu.visible = false
-		else:
-			city_side_open = false
-			city_menu.visible = false
+	var label := ""
+	if not town.is_empty():
+		label = town.name
+		if town.country != "":
+			label += " · " + town.country
+		if town.parent != "" and town.parent != town.country:
+			label += " · " + town.parent
+	if label != _hint_now:
+		_hint_now = label
+		city_hint.text = label
+		city_hint.visible = label != ""
 
 
 func _f_hold_tick() -> void:
-	if state != St.GAME or sheet_open or map_open or _soul or pause_menu.visible:
+	if state != St.GAME or sheet_open or map_open or _soul or pause_menu.visible or wait_menu.visible \
+			or _traveling or boot_layer != null or not _short_interact or player == null or player.is_defeated():
 		f_hold = 0.0
 		return
-	if not Input.is_key_pressed(KEY_F):
-		if not tab_cross.visible:
-			f_hold = 0.0
+	if tab_held or not Input.is_key_pressed(KEY_F):
 		return
 	f_hold += get_process_delta_time()
-	if f_hold >= 0.25 and not tab_cross.visible:
-		tab_cross.visible = true
-		tab_held = true
-		tab_sel = -1
-		_tab_acc = Vector2.ZERO
-		_tab_locked = false
-		if player != null:
-			look_locked = true
-		_layout_tab()
-		tab_cross.queue_redraw()
+	if f_hold < 0.25:
+		return
+	tab_held = true
+	tab_sel = -1
+	_tab_acc = Vector2.ZERO
+	look_locked = true
+	player.set("world_ui_blocked", true)
+	for layer in [ui_layer, player.get_node_or_null("PlayerHUD"), get_node_or_null("UI")]:
+		if layer is CanvasLayer and layer.visible:
+			_wheel_hidden.append(layer)
+			layer.visible = false
+	if recruit_street != null:
+		recruit_street.show_labels(false)
+	if field_column != null:
+		field_column.clear_prompt()
+	var where := (_hint_now + "　　　") if _hint_now != "" else ""
+	tab_cross.open(where + _clock_text())
+
+
+func _cancel_wheel() -> void:
+	_short_interact = false
+	f_hold = 0.0
+	if not tab_held:
+		return
+	tab_held = false
+	tab_sel = -1
+	_tab_acc = Vector2.ZERO
+	look_locked = false
+	tab_cross.hide()
+	for layer in _wheel_hidden:
+		if is_instance_valid(layer):
+			layer.visible = true
+	_wheel_hidden.clear()
+	if is_instance_valid(player):
+		player.set("world_ui_blocked", false)
+	if recruit_street != null:
+		recruit_street.show_labels(true)
+
+
+func _wheel_input(event: InputEvent) -> void:
+	var want := -1
+	if event is InputEventMouseMotion:
+		# 短窗平滑，快速斜划可直接改选相邻方向。
+		_tab_acc = _tab_acc * 0.55 + event.relative
+		want = _tab_dir_of_motion(_tab_acc)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_cancel_wheel()
+		return
+	elif event is InputEventKey and not event.echo:
+		if event.keycode == KEY_F and not event.pressed:
+			var choice := tab_sel
+			_cancel_wheel()
+			match choice:
+				0:
+					if journey != null:
+						journey.show_page("study")
+				1: _open_sheet("char")
+				2: _open_map()
+				3: _open_sheet("bag")
+			return
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			_cancel_wheel()
+			return
+		if event.pressed:
+			want = [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT].find(event.keycode)
+			if want != -1:
+				_tab_acc = Vector2.ZERO
+	if want != -1 and want != tab_sel:
+		tab_sel = want
+		tab_cross.point_to(want)
 
 
 func _update_hud() -> void:
@@ -6109,3 +6040,4 @@ func _map_point_pub(lon: float, lat: float) -> Vector2:
 	# 和地图底图同一个变换（_vec_org/_vec_ppd 是画布投影）。
 	# 别再换成 _lonlat_to_screen_off：那是屏幕坐标，两者不在一个空间。
 	return _vec_org + Vector2((lon + 180.0) * _vec_ppd, (LAT_LIMIT - lat) * _vec_ppy)
+

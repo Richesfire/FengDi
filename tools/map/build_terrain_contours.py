@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / "game" / "data" / "landform_id.bin"
+DATA = ROOT / "game" / "data" / "generated" / "landform_id.bin"
 DB = ROOT / "game" / "scripts" / "landform_db.gd"
 
 W, H = 8192, 4096

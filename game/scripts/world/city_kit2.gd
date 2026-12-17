@@ -41,7 +41,7 @@ var _clat := 0.0
 var _mdeg := 111320.0
 
 
-func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
+func build(city: Dictionary, x: float, z: float, half: float, h: float, near_detail := false) -> void:
 	var t0 := Time.get_ticks_msec()
 	_x = x
 	_z = z
@@ -57,7 +57,7 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float) -> void:
 	var is_du := String(city.get("kind", "城")) == "都"
 	var road_w := 20.0 if is_du else 14.0
 	var ring_r: float = half * RING_SCALE
-	_far = Vector2(x, z).length() > 1500.0
+	_far = not near_detail and Vector2(x, z).length() > 1500.0
 
 	# ---------------- 都城：宫城 / 御道 / 东西市 / 闾里 ----------------
 	if half >= 1200.0:

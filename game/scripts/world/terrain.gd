@@ -26,6 +26,11 @@ var _city_root: Node3D
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
 
 var _water: MeshInstance3D
+var _river_job := -1
+var _river_focus := Vector2.ZERO
+var _river_target := Vector2.ZERO
+var _river_build := -1
+var _river_output := []
 var _mat_cache: ShaderMaterial
 var _palace_tex: ImageTexture
 var _market_tex: ImageTexture
@@ -441,30 +446,22 @@ func _water_quad(st: SurfaceTool, pos: Array, depth: Array) -> void:
 
 ## 把一条链（stations: [[Vector2 lonlat, level], ...]，widths: 半宽）做成连续条带：
 ## Catmull-Rom 细分 → 每站左右两顶点 → 相邻站两个三角形 → 顶点共享（无接缝）
-func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
+static func _emit_river_strip(stations: Array, widths: Array, acc: Array, origin: Vector2, focus: Vector2, streaming: bool) -> int:
 	var n := stations.size()
 	if n < 2:
 		return 0
-	# 链两端各沿末端切线延长 150 m（宽度/水位取端点值），与相邻链重叠、盖住汇流缺口
-	var ext := func(a: Array, b: Array) -> Array:
-		var pa: Vector2 = a[0]
-		var pb: Vector2 = b[0]
-		var d := (pa - pb)
-		if d.length() < 0.01:
-			return [pa, a[1]]
-		return [pa + d.normalized() * 150.0, a[1]]
-	var st2: Array = [stations[0]]
-	st2.append(ext.call(stations[0], stations[1]))
-	for s_ in stations:
-		st2.append(s_)
-	st2.append(ext.call(stations[n - 1], stations[n - 2]))
-	stations = st2
-	widths = [widths[0], widths[0]] + widths + [widths[widths.size() - 1]]
+	# 仅给真实链端加短封口。旧版本把首站先倒走再折返，造成回折和重叠。
+	var head: Vector2 = stations[0][0]
+	var end: Vector2 = stations[-1][0]
+	var back := head.direction_to(stations[1][0])
+	var front := end.direction_to(stations[-2][0])
+	stations = [[head-back*minf(widths[0]*0.55,55.0),stations[0][1]]] + stations + [[end-front*minf(widths[-1]*0.55,55.0),stations[-1][1]]]
+	widths = [widths[0]]+widths+[widths[-1]]
 	n = stations.size()
 	var verts: PackedVector3Array = acc[0]
 	var cols: PackedColorArray = acc[1]
 	var idxs: PackedInt32Array = acc[2]
-	var base: int = verts.size()
+	var index_start := idxs.size()
 	# 每段按距离细分（近 30 m / 远 120 m）
 	var first_row := -1
 	var prev_row := -1
@@ -499,18 +496,23 @@ func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
 			var tl := sqrt(tx * tx + ty * ty)
 			if tl < 1e-6:
 				continue
+			# 曲线贴合用于挖槽的折线，短段旁的长切线不能把水甩出河谷。
+			var spine := p1.lerp(p2,u)
+			var curve := (Vector2(px,py)-spine).limit_length(15.0)
+			px = spine.x+curve.x
+			py = spine.y+curve.y
 			var hw: float = lerpf(w1, w2, u)
 			var lv: float = lerpf(l1, l2, u)
 			# —— 按相机距离两档：2.5 km 内真实水位；外贴地 +0.5 m；2.0–2.5 km 线性混合 ——
 			var xzr: Vector2 = Vector2(px, py)
-			var camd: float = xzr.length()
+			var camd: float = xzr.distance_to(focus)
 			var tf: float = clampf((camd - 2000.0) / 500.0, 0.0, 1.0)
-			if tf > 0.0:
-				var llp: Vector2 = lonlat_of(px, py)
+			if not streaming and tf > 0.0:
+				var llp: Vector2 = TG.lonlat_of(px, py, origin.x, origin.y)
 				var hb2: float = TG.height_ll_base(llp.x, llp.y, 6.0)
 				var yfar: float = maxf(lv, hb2 + 0.5)
 				lv = lerpf(lv, yfar, tf)
-				var sp2: float = spacing_at(maxf(camd, 1.0))
+				var sp2: float = maxf(camd * TAU / float(N_THETA), camd * (Q - 1.0))
 				var wfar: float = maxf(hw, sp2)          # 远处至少 1 倍网格间距（半宽）
 				hw = lerpf(hw, wfar, tf)
 			var nx: float = -ty / tl * hw
@@ -543,20 +545,14 @@ func _emit_river_strip(stations: Array, widths: Array, acc: Array) -> int:
 					idxs.append(b1)
 					idxs.append(b0)
 			prev_row = row
-	var tri := idxs.size() / 3
+	var tri := (idxs.size() - index_start) / 3
 	acc[0] = verts
 	acc[1] = cols
 	acc[2] = idxs
 	return tri
 
 
-func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
-	var t0 := Time.get_ticks_msec()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# 顶点色格式必须在**第一次 add_vertex 之前**定下来：海面那段不设色，
-	# 之后河面 _water_quad 再 set_color 会报 "ARRAY_FORMAT_COLOR"（几千行刷屏）
-	st.set_color(Color(0.0, 0.0, 0.0, 1.0))
+func _emit_sea(st: SurfaceTool, verts: PackedVector3Array, idx: PackedInt32Array, offset: Vector2) -> int:
 	var tri := 0
 	# —— 海面：三角面按 y=0 精确裁剪（只留水下部分），海岸线才不会被裁成锯齿 ——
 	for i in range(0, idx.size(), 3):
@@ -570,7 +566,7 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			continue
 		# 用三角形重心判海陆：裁剪后的第一个点常常正好落在岸线上，掩膜会判成陆地
 		# 只对原始地形就低于海平面的地方铺海面（河槽是挖出来的，不能当海）
-		var cen := lonlat_of((a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0)
+		var cen := lonlat_of(offset.x + (a.x + b.x + c.x) / 3.0, offset.y + (a.z + b.z + c.z) / 3.0)
 		if TG.dem_at(cen.x, cen.y) >= -0.5:
 			continue
 		for k in range(1, poly.size() - 1):
@@ -581,26 +577,47 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(poly[k + 1].x, 0.0, poly[k + 1].y))
 			tri += 1
-	# —— 河：按链整条建（一套顶点 + 索引缓冲，相邻站共享顶点）——
-	_load_hydro()
+	return tri
+
+
+func stream_sea(tile: MeshInstance3D, verts: PackedVector3Array, idx: PackedInt32Array) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(Color(0, 0, 0, 1))
+	if _emit_sea(st, verts, idx, Vector2(tile.position.x, tile.position.z)) == 0:
+		return
+	var sea := MeshInstance3D.new()
+	sea.mesh = st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/water.gdshader")
+	sea.material_override = mat
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tile.add_child(sea)
+
+
+static func _river_data(origin: Vector2, focus: Vector2, streaming: bool) -> Array:
 	var edge := 15000.0
 	var acc: Array = [PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
 	var riv := 0
 	var stations: Array = []
 	var widths: Array = []
 	var _st := {"far": 0, "nochange": 0, "lvl": 0, "breaks": 0, "maxgap": 0.0, "strips": 0}
-	for s in RiverSurface.segments():
+	var lon_m := 111320.0 * cos(deg_to_rad(origin.y))
+	var center := TG.lonlat_of(focus.x, focus.y, origin.x, origin.y)
+	var area := Vector2(edge / maxf(lon_m, 1.0), edge / 110540.0)
+	var nearby := RiverSurface.nearby_segments(center, area)
+	_st["far"] = RiverSurface._segs.size() - nearby.size()
+	for s in nearby:
 		if float(s[5]) < -900.0 or float(s[6]) < -900.0:
 			_st["lvl"] += 1
 			continue
 		var pa := Vector2(float(s[0]), float(s[1]))
 		var pb := Vector2(float(s[2]), float(s[3]))
-		if _xz_of(pa.x, pa.y).length() > edge and _xz_of(pb.x, pb.y).length() > edge:
+		var pa_w := Vector2((pa.x - origin.x) * lon_m, (origin.y - pa.y) * 110540.0)
+		var pb_w := Vector2((pb.x - origin.x) * lon_m, (origin.y - pb.y) * 110540.0)
+		if Geometry2D.get_closest_point_to_segment(focus,pa_w,pb_w).distance_squared_to(focus) > edge*edge:
 			_st["far"] += 1
 			continue
-		# 站点存**世界坐标（米）**，不是经纬度
-		var pa_w := _xz_of(pa.x, pa.y)
-		var pb_w := _xz_of(pb.x, pb.y)
 		var _last_w: float = 0.0 if widths.is_empty() else float(widths[widths.size() - 1])
 		if stations.is_empty():
 			stations.append([pa_w, float(s[5])])
@@ -608,17 +625,12 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 			widths.append(_w0 if _w0 > 1.0 else 40.0)
 		else:
 			var last: Array = stations[stations.size() - 1]
-			# 同一条河的相邻段可能相隔几百米（链边界），阈值放到 1.5 km：
-			# 这样整条河只生成一张网格，而不是被切成很多条
-			var _gap: float = (last[0] as Vector2).distance_to(pa_w)
-			if _gap >= 1500.0:
-				_st["breaks"] += 1
-				if _gap > float(_st["maxgap"]):
-					_st["maxgap"] = _gap
-			if _gap < 1500.0:
-				pass
-			else:
-				riv += _emit_river_strip(stations, widths, acc)
+			# 只拼接实际共享端点的段。不能把附近另一条河强接在上一段尾部。
+			var gap: float = (last[0] as Vector2).distance_to(pa_w)
+			if gap > 1.0 or absf(float(last[1])-s[5]) > 0.25:
+				_st.breaks += 1
+				_st.maxgap = maxf(_st.maxgap,gap)
+				riv += _emit_river_strip(stations, widths, acc, origin, focus, streaming)
 				stations = [[pa_w, float(s[5])]]
 				widths = [RiverSurface.shore_half(pa.x, pa.y)]
 		stations.append([pb_w, float(s[6])])
@@ -626,10 +638,26 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 		var _w1: float = RiverSurface.shore_half(pb.x, pb.y)
 		widths.append(_w1 if _w1 > 1.0 else _last_w)
 	if stations.size() >= 2:
-		riv += _emit_river_strip(stations, widths, acc)
+		riv += _emit_river_strip(stations, widths, acc, origin, focus, streaming)
 	if OS.get_cmdline_user_args().has("--dbgwater"):
 		print("[水诊断] 段 远裁 %d 无水位 %d；断链 %d 次，最大缺口 %.0f m；条带 %d 条"
 				% [_st["far"], _st["lvl"], _st["breaks"], _st["maxgap"], _st["breaks"] + 1])
+	return acc
+
+
+func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
+	var t0 := Time.get_ticks_msec()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 顶点色格式必须在**第一次 add_vertex 之前**定下来：海面那段不设色，
+	# 之后河面 _water_quad 再 set_color 会报 "ARRAY_FORMAT_COLOR"（几千行刷屏）
+	st.set_color(Color(0.0, 0.0, 0.0, 1.0))
+	var tri := _emit_sea(st, verts, idx, Vector2.ZERO)
+	# —— 河：按链整条建（一套顶点 + 索引缓冲，相邻站共享顶点）——
+	_load_hydro()
+	var edge := 15000.0
+	var acc := _river_data(Vector2(center_lon, center_lat), Vector2.ZERO, false)
+	var riv := (acc[2] as PackedInt32Array).size() / 3
 	var lak := 0
 	for l in []:   # 湖泊改由高程水面表现，不再单独铺多边形
 		var poly: Array = l["p"]
@@ -661,6 +689,15 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	# 河面：整链条带作为独立 surface 并入同一 mesh（顶点共享、无接缝）
 	var mesh0 := st.commit()
 	var mesh: ArrayMesh = mesh0 if mesh0 != null else ArrayMesh.new()
+	_install_water(mesh, acc)
+	print("[水面] 三角面 %d（海 %d / 河 %d / 湖 %d），用时 %d ms"
+			% [tri + riv + lak, tri, riv, lak, Time.get_ticks_msec() - t0])
+
+
+func _install_water(mesh: ArrayMesh, acc: Array) -> void:
+	if _water != null:
+		_water.queue_free()
+		_water = null
 	var rverts: PackedVector3Array = acc[0]
 	var ridx: PackedInt32Array = acc[2]
 	if rverts.size() > 0 and ridx.size() > 0:
@@ -690,8 +727,7 @@ func _build_water(verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	_water.mesh = mesh
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_water)
-	print("[水面] 三角面 %d（海 %d / 河 %d / 湖 %d），用时 %d ms"
-			% [tri + riv + lak, tri, riv, lak, Time.get_ticks_msec() - t0])
+
 
 
 ## 程序生成 4x4 地表纹理图集（草/枯草/裸土/砾石/岩石/雪/泥…）
@@ -816,9 +852,7 @@ func _make_atlas() -> ImageTexture:
 	return _atlas_tex
 
 
-## 地貌 → 4 张地表贴图（图集 4x4 索引 t0..t3）。原来这张表写在地形着色器的
-## 29 段 if 链里，改到 GDScript 后着色器只查表，双套贴图混合同一张表也就够了。
-## 地貌 → 4 张地表贴图：表在 landform_db.gd
+## 31 类地貌的基础贴图。共享资源配置的针叶林和苔原保留各自独立的地表配色。
 const LF_TILES := LandformDb.TILES
 
 
@@ -830,6 +864,10 @@ func _kind_table() -> ImageTexture:
 		var lf := p % 32
 		var mat := (p - lf) / 32
 		var tl: Array = LF_TILES.get(lf, [0, 2, 1, 3])
+		if lf < TG.LF_TAIGA:
+			var listed: Array = TG.BiomeLib.profile_for(lf).tex_tiles
+			if listed.size()==4 and listed.all(func(id): return id>=0 and id<16):
+				tl = listed
 		var t0: int = tl[0]
 		var t1: int = tl[1]
 		var t2: int = tl[2]
@@ -876,28 +914,34 @@ func _aridity_tex() -> ImageTexture:
 
 
 
-## 把最近 8 座「都/城」的道路参数写进地形材质（着色器用世界坐标画路）
+var _city_focus := Vector2.ZERO
+var _road_focus := Vector2.ZERO
+
+
+func update_city_window(pos: Vector2, here: Vector2) -> void:
+	if _city_root == null or pos.distance_squared_to(_city_focus) < 350.0 * 350.0:
+		return
+	_city_focus = pos
+	_city_root.update_window(here, Vector2(center_lon, center_lat))
+	if _mat_cache != null and pos.distance_squared_to(_road_focus) >= 4500.0 * 4500.0:
+		_road_focus = pos
+		_update_road_uniforms(_mat_cache)
+
+
+## 使用布城时已读的同一份聚落表。选最近 8 城，着色仍按场景的固定原点。
 func _update_road_uniforms(mat: ShaderMaterial) -> void:
-	var f := FileAccess.open(GP.d("generated/settlements.json"), FileAccess.READ)
-	if f == null:
-		mat.set_shader_parameter("road_count", 0)
-		return
-	var js: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(js) != TYPE_DICTIONARY:
-		mat.set_shader_parameter("road_count", 0)
-		return
+	var focus := lonlat_of(_road_focus.x, _road_focus.y)
 	var near: Array = []
 	var dbg_total := 0
 	var dbg_min := 1e12
-	for s2 in js.get("settlements", []):
+	for s2 in preload("res://scripts/world/city.gd")._load_settlements():
 		var kind := String(s2.get("kind", ""))
 		if kind != "都" and kind != "城":
 			continue
 		var lon := float(s2.get("lon", 0.0))
 		var lat := float(s2.get("lat", 0.0))
 		dbg_total += 1
-		var d := TG.distance_m(lon, lat, center_lon, center_lat)
+		var d := TG.distance_m(lon, lat, focus.x, focus.y)
 		dbg_min = minf(dbg_min, d)
 		if d > 12000.0:
 			continue
@@ -1116,6 +1160,77 @@ func _process(_dt: float) -> void:
 		_sync_road_uniforms()
 
 
+# 15 km 河面范围覆盖 8 km 地面。移动 5 km 后异步补新区域，
+# 旧水面留到新网格就绪，传送时用 build_seq 拒绝旧结果。
+func update_stream_water(focus: Vector2) -> void:
+	if _river_job >= 0:
+		if not WorkerThreadPool.is_task_completed(_river_job):
+			return
+		WorkerThreadPool.wait_for_task_completion(_river_job)
+		_river_job = -1
+		if _river_build == build_seq and focus.distance_to(_river_target) < 5000.0:
+			_river_focus = _river_target
+			_install_water(ArrayMesh.new(), _river_output)
+			print("[水面] 中心 ", _river_focus, " 三角形 ", (_river_output[2] as PackedInt32Array).size() / 3)
+		_river_output = []
+	if focus.distance_to(_river_focus) >= 5000.0:
+		_river_target = focus
+		_river_build = build_seq
+		_river_job = WorkerThreadPool.add_task(_compute_rivers.bind(Vector2(center_lon, center_lat), focus))
+
+
+func _compute_rivers(origin: Vector2, focus: Vector2) -> void:
+	_river_output = _river_data(origin, focus, true)
+
+
+func _exit_tree() -> void:
+	if _river_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_river_job)
+		_river_job = -1
+
+
+func prepare_stream_region() -> void:
+	_city_focus = Vector2.ZERO
+	_road_focus = Vector2.ZERO
+	build_seq += 1
+	_cg.clear()
+	_cg_base.clear()
+	_cg_col.clear()
+	_reset_road_state()
+	_mat_cache = null
+	_far_color_tex = null
+	RiverSurface.ensure_loaded()
+	_river_focus = Vector2.ZERO
+	var rivers := _river_data(Vector2(center_lon, center_lat), _river_focus, true)
+	_install_water(ArrayMesh.new(), rivers)
+	print("[水面] 流式河面三角形 ", (rivers[2] as PackedInt32Array).size() / 3)
+	if _city_root == null:
+		_city_root = load("res://scripts/world/city.gd").new()
+		add_child(_city_root)
+	_city_root.rebuild(center_lon, center_lat)
+
+
+static var _layers: Texture2DArray
+static var _normal_layers: Texture2DArray
+
+
+# 每格独立环绕和生成 mip，远看不会串入图集邻格，近看也不用收缩 UV 留硬边。
+static func _split_atlas(atlas: ImageTexture, cols: int, normal: bool) -> Texture2DArray:
+	var img := atlas.get_image()
+	var size := img.get_width() / cols
+	var layers: Array[Image] = []
+	for y in cols:
+		for x in cols:
+			var cell := img.get_region(Rect2i(x*size,y*size,size,size))
+			cell.generate_mipmaps(normal)
+			layers.append(cell)
+	var array := Texture2DArray.new()
+	var err := array.create_from_images(layers)
+	if err != OK:
+		push_error("无法建立独立地表纹理层 %d" % err)
+	return array
+
+
 func _mat() -> ShaderMaterial:
 	if _mat_cache != null:
 		_update_road_uniforms(_mat_cache)
@@ -1123,14 +1238,19 @@ func _mat() -> ShaderMaterial:
 		return _mat_cache
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
-	m.set_shader_parameter("ground_atlas", _make_atlas())
+	if _layers == null:
+		_layers = _split_atlas(_make_atlas(),6,false)
+	m.set_shader_parameter("ground_atlas",_layers)
 	m.set_shader_parameter("kind_tex", _kind_table())
 	if _nrm_cache == null:
 		var nrm: Image = Image.load_from_file(_abs_path(GP.d("textures/ground_normal.png")))
 		if nrm != null and not nrm.is_empty():
+			nrm.generate_mipmaps(true)
 			_nrm_cache = ImageTexture.create_from_image(nrm)
 	if _nrm_cache != null:
-		m.set_shader_parameter("ground_normal", _nrm_cache)
+		if _normal_layers == null:
+			_normal_layers = _split_atlas(_nrm_cache,4,true)
+		m.set_shader_parameter("ground_normal", _normal_layers)
 	if _palace_tex == null:
 		_palace_tex = _make_palace_tex()
 		_market_tex = _make_market_tex()
@@ -1172,8 +1292,11 @@ func _mat() -> ShaderMaterial:
 		m.set_shader_parameter("world_color", _far_color_tex)
 	m.set_shader_parameter("world_lon", center_lon)
 	m.set_shader_parameter("world_lat", center_lat)
-	m.set_shader_parameter("world_rect", Vector4(TG._lon0, TG._lat0, TG._lon1, TG._lat1))
-	m.set_shader_parameter("atlas_n", 6.0)
+	var nw := lonlat_of(-FAR_KM * 1000.0, -FAR_KM * 1000.0)
+	var se := lonlat_of(FAR_KM * 1000.0, FAR_KM * 1000.0)
+	m.set_shader_parameter("world_rect", Vector4(nw.x, nw.y, se.x, se.y))
+	m.set_shader_parameter("geographic_offset", Vector2(fposmod(center_lon*90000.0,65536.0), fposmod(-center_lat*110540.0,65536.0)))
+	m.set_shader_parameter("east_scale", 90000.0/(111320.0*maxf(0.01,cos(deg_to_rad(center_lat)))))
 	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
 	var mw := clampf(TG.moist_at(center_lon, center_lat) * 1.35 - 0.12, 0.0, 1.0)
 	m.set_shader_parameter("veg_center", mw)
@@ -1342,7 +1465,6 @@ func _find_mesh_node(n: Node) -> MeshInstance3D:
 	return null
 
 
-## 物种前缀 → tree_mix 里的下标（0 松 1 栎 2 桦 3 榆 4 柳 5 杨 6 槐 7 核桃；8 缺，用松顶替）
 ## 资产前缀 → tree_kinds() 的下标（tree_mix 用的就是这套编号）
 ## 0 云杉 2 松 4 白桦 5 橡 6 榆 7 柳 8 杨 16 柽柳 18 胡杨（新加，旱区）
 const TREE_SPECIES := {
@@ -1414,19 +1536,20 @@ func _load_tree_assets() -> Array:
 		if base.ends_with("_lod1"):
 			lod = 1
 			base = base.substr(0, base.length() - 5)
-		# 只收树木（rock_/shrub_ 走植被目录）
-		if base.begins_with("shrub_") or base.begins_with("rock_"):
+		# 从末尾剥离变体字母，保留 cork_oak、birch_alt 等复合前缀。
+		# 枯桩、倒木和芦苇等道具不能作为零号云杉进入树库。
+		if not TREE_SPECIES.has(base.rsplit("_",true,1)[0]):
 			continue
 		var ps: PackedScene = load("res://assets/trees/" + f)
 		if ps == null:
 			continue
-		# 注意：不能 free 这个实例 —— 它释放时会连带放掉 mesh 资源，
-		# 之后 MultiMesh 用到的就是失效网格（表现为"0 棵"）。留着这 65 个空节点无所谓。
 		var inst := ps.instantiate()
 		var m := _find_mesh_node(inst)
-		if m == null or m.mesh == null:
+		# 先保留 Mesh 的强引用，成功和空资产两条路径都释放场景实例。
+		var mesh_ref: Mesh = m.mesh if m != null else null
+		inst.free()
+		if mesh_ref == null:
 			continue
-		var mesh_ref: Mesh = m.mesh
 		if not groups.has(base):
 			groups[base] = {"base": base, "lods": [null, null, null]}
 		(groups[base]["lods"] as Array)[lod] = mesh_ref
@@ -1445,7 +1568,7 @@ func _load_tree_assets() -> Array:
 		var nm: String = str(g["base"])
 		out.append({
 			"base": nm,
-			"species": int(TREE_SPECIES.get(nm.substr(0, nm.find("_")), 0)),
+			"species": int(TREE_SPECIES[nm.rsplit("_",true,1)[0]]),
 			"lods": lods,
 		})
 	out.sort_custom(func(a, b): return str(a["base"]) < str(b["base"]))
@@ -2058,8 +2181,10 @@ func _tree_mat() -> StandardMaterial3D:
 func _tree_albedo() -> Texture2D:
 	var path := GP.d("textures/bark_leaf_atlas.png")
 	if FileAccess.file_exists(path):
-		var img: Image = Image.load_from_file(path)
+		var img: Image = Image.load_from_file(_abs_path(path))
 		if img != null and not img.is_empty():
+			img.fix_alpha_edges()
+			img.generate_mipmaps()
 			return ImageTexture.create_from_image(img)
 	return _make_tree_tex()
 
@@ -2634,11 +2759,11 @@ func _bake_far_surface() -> ImageTexture:
 	var img := Image.create(FAR_N, FAR_N, false, Image.FORMAT_RGB8)
 	var t0 := Time.get_ticks_msec()
 	for py in FAR_N:
-		var dz: float = (0.5 - (float(py) + 0.5) / float(FAR_N)) * FAR_KM * 2.0 * 1000.0
+		var dz: float = ((float(py) + 0.5) / float(FAR_N) - 0.5) * FAR_KM * 2.0 * 1000.0
 		for px in FAR_N:
 			var dx: float = ((float(px) + 0.5) / float(FAR_N) - 0.5) * FAR_KM * 2.0 * 1000.0
 			var ll := lonlat_of(dx, dz)
-			var h: float = TG.dem_at(ll.x, ll.y)
+			var h: float = TG.base_height(ll.x, ll.y)
 			var c := _far_surface_color(ll.x, ll.y, h)
 			img.set_pixel(px, py, c)
 	print("[地形] 烘远景地表色 %d² 用时 %d ms" % [FAR_N, Time.get_ticks_msec() - t0])

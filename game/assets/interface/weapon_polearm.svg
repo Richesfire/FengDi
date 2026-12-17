@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+ <g transform="rotate(45 64 64)">
+  <path d="M59 16H69V139L64 143 59 139Z" fill="#3b2a1c"/>
+  <path d="M60 18H68V138H60Z" fill="#98502e"/>
+  <path stroke="#e5b365" stroke-width="2" d="M66 19V135"/>
+  <path fill="#574331" d="M59 82H69V109H59Z"/>
+  <path stroke="#d7b574" stroke-width="2.5" d="M59 81H69M59 88 69 85M59 95 69 92M59 102 69 99M59 109H69"/>
+  <path fill="#99a2a3" d="M58 131H70V139L64 143 58 139Z"/>
+  <path stroke="#e2b760" stroke-width="3" d="M58 130H70"/>
+  <path fill="#b4bcbf" d="M64 -15 73 5 68 26H60L55 5Z"/><path fill="#f3f1da" d="M64 -15 73 5 68 26H64Z"/><path fill="#969fa1" d="M50 20Q79 28 103 15L98 33Q87 44 67 38L47 31Z"/><path fill="#e3e5d7" d="M66 24Q86 24 103 15L98 33Q90 40 78 40Q91 36 91 29L67 32Z"/><path fill="#bc914c" d="M57 19H71V43H57Z"/><path fill="#76552e" d="M60 23H68V38H60Z"/><path fill="#f2d074" d="m64 25 4 5-4 5-4-5Z"/><path fill="#b64e32" d="M59 43H69V55H59Z"/><path stroke="#f0c273" stroke-width="2" d="M58 43H70M58 52H70"/>
+ </g>
+</svg>

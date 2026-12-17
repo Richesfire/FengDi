@@ -8,7 +8,7 @@ extends RefCounted
 ##
 ## 规格：Desktop\文工作区\机制\04_物品与装备_V0.1.md
 ## 数据：res://data/generated/equipment.json（tools/test/gen_equipment.py 生成，别手改）
-##      护甲 30 件来自 甘\作品\护甲属性表_秦.xlsx；武器 18 件来自 04 §2
+##      护甲 30 件来自 甘\作品\护甲属性表_秦.xlsx；武器 18 件来自 04 §2，另有 IAS 双手长剑
 ##
 ## 落在士兵身上的状态全在 soldier["equip"] 这个字典里（party.gd 原样保存它）：
 ##     equip = {
@@ -353,7 +353,7 @@ func get_item(item_id: String) -> Dictionary:
 
 func _resolve(path: String) -> String:
 	var p := path.strip_edges().replace("\\", "/")
-	if p.begins_with("res://") or p.begins_with("user://"):
+	if p.is_absolute_path() or p.begins_with("res://") or p.begins_with("user://"):
 		return p
 	if p.begins_with("data/"):
 		p = p.substr(5)

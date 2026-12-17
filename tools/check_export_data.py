@@ -64,12 +64,18 @@ def main() -> None:
 
     inc, exc = preset_filters()
     refs = sorted(scan())
-    absent = [r for r in refs if not os.path.exists(os.path.join(GAME, "data", r))]
+    # overlay 是开发时可选的局部高程对照，正式数据以 raw/dem2k.bin 为准。
+    absent = [r for r in refs if r != "raw/overlay.json" and not os.path.exists(os.path.join(GAME, "data", r))]
     pats = [x.strip() for x in exc.split(",") if x.strip()]
-    excluded_ok = any(fnmatch.fnmatch("data/x", p) or fnmatch.fnmatch("data/raw/x", p) for p in pats)
+    # 预设按扩展名排除，不能拿没有扩展名的假路径判断。检查每个实际引用的数据表与大文件。
+    external = [r for r in refs if r.endswith((".bin", ".json"))]
+    packed = [r for r in external if not any(fnmatch.fnmatch("data/" + r, p) for p in pats)]
+    excluded_ok = bool(external) and not packed
 
     print("导出预设：include=%r  exclude=%r" % (inc, exc))
-    print("data 是否已排除出包:", "是" if excluded_ok else "否（exe 会变大）")
+    print("外置表和二进制文件是否均已排除:", "是" if excluded_ok else "否")
+    if packed:
+        print("预设未排除:", ", ".join(packed))
     print("脚本引用的 data 文件: %d 个" % len(refs))
     if absent:
         print("本地缺失（导出后也读不到）:")

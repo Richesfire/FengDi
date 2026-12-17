@@ -13,7 +13,7 @@ size = Vector3(4.013794, 2.5, 5)
 [node name="Horse" type="CharacterBody3D" unique_id=1985470082 groups=["horse"]]
 script = ExtResource("1_horse")
 gallop_start_speed = 10.0
-gallop_speed = 12.0
+gallop_speed = 120.0
 accel = 4.0
 decel = 2.0
 gait_fade = 0.5

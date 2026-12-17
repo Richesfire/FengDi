@@ -326,7 +326,7 @@ func unequip_from(soldier: Dictionary, slot: String, equipment) -> bool:
 
 func _resolve(path: String) -> String:
 	var p := path.strip_edges().replace("\\", "/")
-	if p.begins_with("res://") or p.begins_with("user://"):
+	if p.is_absolute_path() or p.begins_with("res://") or p.begins_with("user://"):
 		return p
 	return "res://data".path_join(p)
 
