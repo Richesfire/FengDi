@@ -4,12 +4,14 @@ signal dismissed
 signal command(action: String, id: String, arg: String, count: int)
 signal journey(destination: String)
 signal roster_requested
+signal section_changed(section: String)
 
 const Palace := preload("res://scripts/core/palace_ui.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Growth := preload("res://scripts/world/world_growth.gd")
 const UI := preload("res://scripts/core/journey_ui.gd")
+const Celestial := preload("res://scripts/core/celestial_chart.gd")
 const InventoryView := preload("res://scripts/core/inventory_view.gd")
 const Preview := preload("res://scripts/core/attire_preview.gd")
 const Icons := preload("res://assets/carry/icons.res")
@@ -26,8 +28,6 @@ const LINE := Color("7f6746")
 const OK := Color("b7ce98")
 const WARN := Color("f3a17f")
 const PAGES := {"bag":"行囊", "market":"市集", "forge":"铁匠铺", "army":"军务", "inn":"客舍", "post":"驿站", "study":"修习"}
-const ITEM_TABS := {"bag":"行囊", "worn":"身上装备"}
-const STUDY_TABS := {"study":"技能总览", "personal":"个人技能", "party":"队伍技能", "mixed":"兼修技能"}
 const TradePanel := preload("res://scripts/core/trade_panel.gd")
 const FORGE_TABS := {"forge":"个人整修", "smith":"军队打造"}
 const LEARNING := {
@@ -47,6 +47,9 @@ var section := "items"
 var _tab_key := "bag"
 var trade: TradePanel
 var _skill := ""
+var _stars: Celestial
+var _sky: TextureRect
+var _bearing := 0
 var _nav: Control
 var city := {}
 var selected := ""
@@ -122,9 +125,14 @@ func _layout() -> void:
 		_paper.position = Vector2(0.0, (_root.size.y - UI.SIZE.y * k) * .5).round()
 		_header.size = Vector2(width, 100)
 		_body.size = _paper.size
-		_veil.set_shader_parameter("side_width", 540.0 / width)
+		_veil.set_shader_parameter("side_width", UI.STRIPS / width)
 		Palace.at(_header.get_node("Close"), width-165, 32, 122, 43)
-		if changed and visible and _game != null and page == "bag":
+		if section == "items":
+			Palace.at(_status, UI.STRIPS+23, 668, width-UI.STRIPS-46, 34)
+		if section == "skills":
+			Palace.at(_status, 36, 663, width-72, 40)
+			Palace.at(_header.get_node("Close"), width-153, 18, 118, 44)
+		if changed and visible and _game != null and ((section == "items" and page == "bag") or (section == "skills" and page == "study")):
 			_rebuild(true)
 		return
 	var k := minf(1.12, minf(_root.size.x / (SIZE.x + 36.0), _root.size.y / (SIZE.y + 36.0)))
@@ -274,20 +282,39 @@ func cancel_trade() -> void:
 func _presentation(full: bool) -> void:
 	Palace.cancel(_body)
 	_expanded = full
-	_root.material = _veil if full else null
-	_root.color = Color.WHITE if full else Color("0a0f11bc")
+	var celestial := section == "skills"
+	if celestial and _sky == null:
+		_sky = TextureRect.new()
+		_sky.name = "CelestialSky"
+		_sky.texture = Palace.art("celestial_atlas")
+		_sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(_sky)
+		_root.move_child(_sky, 0)
+		Palace.fill(_sky)
+	if _sky != null:
+		_sky.visible = celestial
+	_root.material = _veil if full and not celestial else null
+	_root.color = Color("060b11") if celestial else Color.WHITE if full else Color("0a0f11bc")
 	_paper.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if full else _board_style)
 	_paper.queue_redraw()
+	_nav.visible = not full
+	_heading.visible = section != "items"
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if full else HORIZONTAL_ALIGNMENT_LEFT
 	_stamp.visible = not full
 	_resources.visible = not full
 	var close_button := _header.get_node("Close") as Button
 	if full:
 		Palace.at(_body, 0, 0, 1280, 720)
-		Palace.at(_heading, 47, 25, 145, 60)
+		if celestial:
+			Palace.at(_heading, 42, 10, 132, 56)
+		else:
+			Palace.at(_heading, 47, 25, 145, 60)
 		_heading.add_theme_font_override("font", Palace.font("title"))
-		_heading.add_theme_font_size_override("font_size", 43)
+		_heading.add_theme_font_size_override("font_size", 36 if celestial else 43)
 		Palace.at(_nav, 199, 37, 341, 42)
-		Palace.at(_status, 47, 665, 755, 36)
+		Palace.at(_status, 47, 665, 1000 if celestial else 755, 36)
 		UI.open_button(close_button, false, 18)
 	else:
 		_paper.size = SIZE
@@ -310,11 +337,13 @@ func _notification(what: int) -> void:
 
 
 func _enter(which: String) -> void:
+	if which == "study":
+		_bearing = 0
 	section = "items" if which == "bag" else "skills" if which == "study" else "town"
 	if which == "smith":
 		which = "forge"
 	_tab_key = which
-	_presentation(section == "items")
+	_presentation(section in ["items", "skills"])
 	var tabs := _tabs()
 	_erase(_nav)
 	_buttons.clear()
@@ -328,10 +357,11 @@ func _enter(which: String) -> void:
 			UI.open_button(_buttons[id], false, 23)
 			UI.accent(_buttons[id])
 	open_page(which)
+	section_changed.emit(section)
 
 
 func _tabs() -> Dictionary:
-	return ITEM_TABS if section == "items" else STUDY_TABS if section == "skills" else FORGE_TABS if _tab_key in FORGE_TABS else {}
+	return FORGE_TABS if section == "town" and _tab_key in FORGE_TABS else {}
 
 
 func _dismiss() -> void:
@@ -340,6 +370,9 @@ func _dismiss() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if visible and section == "skills" and is_instance_valid(_stars) and _stars.route_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not visible or not event is InputEventKey or event.echo:
 		return
 	if get_viewport().gui_is_dragging():
@@ -364,14 +397,10 @@ func _input(event: InputEvent) -> void:
 		roster_requested.emit()
 		return
 	if event.keycode in [KEY_LEFT, KEY_RIGHT]:
-		var keys := _tabs().keys()
-		var current := keys.find(_tab_key)
-		var step := 1 if event.keycode == KEY_RIGHT else -1
-		for i in keys.size():
-			current = posmod(current + step,keys.size())
-			if not _buttons[keys[current]].disabled:
-				open_page(keys[current])
-				break
+		if section == "items":
+			var keys := FILTERS.keys()
+			var step := 1 if event.keycode == KEY_RIGHT else -1
+			_set_filter(keys[posmod(keys.find(_filter) + step, keys.size())])
 		return
 	var target: String = {KEY_I:"bag", KEY_C:"study", KEY_J:"post", KEY_B:"army"}.get(event.keycode,"")
 	if target != "" and page != target:
@@ -401,7 +430,7 @@ func _message(caption: String, color := MUTED) -> void:
 
 
 func open_page(which: String) -> void:
-	if which not in PAGES and which not in ITEM_TABS and which not in STUDY_TABS and which not in FORGE_TABS:
+	if which not in PAGES and which not in FORGE_TABS:
 		return
 	if city.is_empty() and which in TOWN:
 		_message("进城后才可办理。")
@@ -410,7 +439,7 @@ func open_page(which: String) -> void:
 		return
 	var switching := _tab_key != which
 	_tab_key = which
-	page = "study" if section == "skills" else "bag" if which == "worn" else "forge" if which == "smith" else which
+	page = "study" if section == "skills" else "forge" if which == "smith" else which
 	selected = ""
 	_skill = ""
 	_filter = ""
@@ -430,9 +459,8 @@ func _update_title() -> void:
 		_heading.text = "物 品"
 		_stamp.text = "囊"
 	elif section == "skills":
-		_heading.text = "技 能"
+		_heading.text = "天 赋"
 		_stamp.text = "修"
-		_resources.text = "%s出身　　 %s　　 技能上限 %d 级" % [_game.rules.origin_name(), _game.growth.roots().name, _game.growth.skill_limit()]
 	for key in _buttons:
 		var b: Button = _buttons[key]
 		b.disabled = city.is_empty() and key in TOWN
@@ -451,6 +479,7 @@ func _rebuild(keep: bool) -> void:
 	if is_instance_valid(_preview):
 		_body.remove_child(_preview)
 	_erase(_body)
+	_stars = null
 	_items.clear()
 	_slots.clear()
 	_list = null
@@ -506,7 +535,10 @@ func _set_filter(key: String) -> void:
 	selected = ""
 	_scroll = 0
 	_rebuild(false)
-	if switching:
+	if switching and section == "items":
+		Palace.show_in(_list, Vector2(-13, 0), .15)
+		Palace.show_in(_detail, Vector2(-8, 0), .14)
+	elif switching:
 		Palace.show_in(_body, Vector2(0, 8), .14)
 
 
@@ -514,12 +546,9 @@ func _equipment() -> void:
 	var source := _gear.carried()
 	var ids := []
 	for id in source:
-		if _tab_key == "worn" and not _gear.worn(id):
-			continue
 		if _filter == "" or _gear.slot(id) == _filter:
 			ids.append(id)
-	if page == "forge":
-		ids.sort_custom(func(a, b): return _gear.condition(a) < _gear.condition(b))
+	ids.sort_custom(func(a, b): return _gear.condition(a) < _gear.condition(b))
 	for i in FILTERS.size():
 		var key: String = FILTERS.keys()[i]
 		var x := 32 + 44 * i
@@ -575,7 +604,7 @@ func _equipment() -> void:
 		_select_item("")
 	else:
 		_select_item(selected if selected in ids else ids[0])
-	_message("铁匠铺可整修个人装备，或按目标兵种打造军装。" if page == "forge" else "滚轮向上换主手，向下切换盾牌。X 收起或拔出，R 切换箭袋位置。出售散件请到市集。")
+	_message("铁匠铺可整修个人装备，或按目标兵种打造军装。")
 
 
 func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
@@ -604,17 +633,21 @@ func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 
 
 func _pick_slot(key: String) -> void:
-	if selected != "" and _gear.slot(selected) in Gear.SLOTS and not _gear.worn(selected) and page != "forge":
+	if key in Gear.SLOTS and selected != "" and _gear.slot(selected) in Gear.SLOTS and not _gear.worn(selected) and page == "bag":
 		_replace = key
 		_select_item(selected, true)
 		return
 	var id: String = _gear.hero.equip.get(key, "")
 	if id == "":
-		_message("选中行囊中的武器，再点此格指定位置。")
+		if page == "bag" and key not in Gear.SLOTS:
+			_set_filter(key)
+		else:
+			_message("选中行囊中的武器，再点此格指定位置。")
 		return
 	if not _items.has(id):
 		_filter = ""
 		selected = id
+		_scroll = 0
 		_rebuild(false)
 	else:
 		_select_item(id)
@@ -684,11 +717,6 @@ func _select_item(id: String, keep_slot := false) -> void:
 	if not wearing:
 		preview[show_slot] = id
 	_show_rack(preview, id, dest)
-	var wear_label := "携带到第%s格" % dest.right(1) if weapon else "穿戴"
-	if weapon and not wearing and current != "":
-		wear_label = "替换第%s格 · %s" % [dest.right(1), item_name]
-	if full:
-		wear_label = "先点选要替换的携行格"
 	_label(_detail, row.name, 0, 0, 305, 42, 24, GOLD)
 	_label(_detail, "%s　·　%s　　负重 %.2f" % [Gear.LABELS[slot], TIER[row.tier], row.weight], 1, 44, 312, 32, 16, MUTED)
 	_rect(_detail, 0, 85, 313, 1, LINE)
@@ -709,15 +737,10 @@ func _select_item(id: String, keep_slot := false) -> void:
 	if Gear.Profile.kind(id) == "arrows":
 		status = "余箭 %d / 30　耐久 %d%%　备用 %d" % [_gear.arrow_count(id, wearing), dur, owned]
 	_label(_detail, status, 0, y + 122, 313, 30, 16, WARN if dur < 80 else MUTED)
-	if page == "forge":
-		var bill := _gear.repair_price(id)
-		_note(_detail, "铁匠铺可修至八成。已穿戴同款时，优先整修身上的一件。", 0, 261, 312, 59, 15)
-		_button(_detail, "Repair", "整修　%d 钱" % bill if bill > 0 else "无需整修", 0, 322, 313, 43, _send.bind("repair", id), true, bill <= 0 or bill > _game.money.gold)
-		_button(_detail, "GoSmith", "军队打造", 0, 375, 313, 43, open_page.bind("smith"))
-	else:
-		_label(_detail, "现有减伤 %.1f%%　　步速 %d%%" % [(1.0 - _gear.incoming()) * 100.0, roundi(_gear.movement() * 100)], 0, 263, 313, 34, 16, GOLD)
-		_button(_detail, "Wear", "卸下" if wearing else wear_label, 0, 315, 313, 46, _send.bind("take_off" if wearing else "wear", id, dest), true, full)
-		_label(_detail, "在市集可出售未穿戴的物品", 0, 372, 313, 40, 15, MUTED)
+	var bill := _gear.repair_price(id)
+	_note(_detail, "铁匠铺可修至八成。已穿戴同款时，优先整修身上的一件。", 0, 261, 312, 59, 15)
+	_button(_detail, "Repair", "整修　%d 钱" % bill if bill > 0 else "无需整修", 0, 322, 313, 43, _send.bind("repair", id), true, bill <= 0 or bill > _game.money.gold)
+	_button(_detail, "GoSmith", "军队打造", 0, 375, 313, 43, open_page.bind("smith"))
 
 
 func _wearing(y: int, worn: Dictionary) -> void:
@@ -861,55 +884,12 @@ func _post() -> void:
 	_message("J 随时查看书信。行程消耗时间，士气、军粮与超编开销照常结算。")
 
 func _study() -> void:
-	var growth := _game.growth
-	var gift := growth.roots()
-	var root_name: String = gift.name if growth.root != "" else "尚未选择根骨"
-	if _skill == "":
-		_ledger(root_name, "所长　%s\n学习速度　×%.1f\n擅长　%s\n\n智力每满十点，技能上限提升一级。等待时读书可以增长智力。" % [
-				gift.focus, gift.speed, "、".join(gift.skills)])
-		_label(_body, "选择右侧技能查看历练", 50, 355, 278, 50, 16, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	else:
-		var own := growth.level(_skill)
-		var cap := growth.skill_limit()
-		var bound := "达到当前上限" if own >= cap else "下一级还需 %.1f" % maxf(0.0,(own+1)*10.0-float(growth.xp.get(_skill,0.0)))
-		var kind := "个人" if _skill in Growth.PERSONAL else "队伍" if _skill in Growth.PARTY else "兼修"
-		var speed: float = gift.speed * (1.25 if _skill in gift.skills else 1.0)
-		_ledger(_skill, "%s技能　·　%s\n自身 %d 级　生效 %d 级\n历练 %.1f　%s\n学习速度　×%.2f\n\n%s" % [
-				kind, Growth.ASPECT.get(_skill,"智"), own, _game.effective(_skill), float(growth.xp.get(_skill,0.0)),
-				bound, speed, LEARNING.get(_skill,"尚无专门的修习途径。")])
-		_button(_body, "SkillBack", "查看根骨与所长", 52, 359, 273, 44, _inspect_skill.bind(""))
-	var aspects := ["青龙", "玄武", "白虎", "朱雀"]
-	for i in 4:
-		var key: String = Growth.BASE.keys()[i]
-		var value := int(growth.attributes[key])
-		var x := 375 + 175 * i
-		_rect(_body, x, 12, 164, 80, Color("31281e"))
-		_label(_body, "%s · %s" % [aspects[i], key], x + 13, 17, 102, 38, 16, MUTED)
-		_label(_body, str(value), x + 99, 16, 51, 39, 22, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-		var practice := float(growth.effort.get(key, 0))
-		var progress := 1.0 if value >= 100 else clampf(practice / (20.0 if value < 20 else 100.0), 0.0, 1.0)
-		_rect(_body, x + 13, 67, 138, 4, Color("59432d"))
-		_rect(_body, x + 13, 67, 138 * progress, 4, GOLD)
-	var skills := Growth.PERSONAL + Growth.PARTY + Growth.MIXED
-	if _tab_key != "study":
-		skills = {"personal":Growth.PERSONAL,"party":Growth.PARTY,"mixed":Growth.MIXED}[_tab_key]
-	for i in skills.size():
-		var key: String = skills[i]
-		var x := 375 + (i % 4) * 175
-		var y := 110 + floori(i / 4.0) * 46
-		var ink := (OK if key in Growth.PARTY else Color("aacde2")) if key not in Growth.PERSONAL else INK
-		var pick := _button(_body, "Skill_" + key, "", x, y, 164, 42, _inspect_skill.bind(key))
-		pick.add_theme_stylebox_override("normal", _box(Color("533923") if _skill == key else Color("2a241c"), GOLD if _skill == key else Color("372f25")))
-		_label(_body, key, x + 8, y, 97, 35, 16, ink)
-		var own := growth.level(key)
-		var effective := _game.effective(key)
-		_label(_body, str(own) if own == effective else "%d→%d" % [own, effective], x + 96, y, 59, 35, 16, ink, HORIZONTAL_ALIGNMENT_RIGHT)
-		_rect(_body, x + 8, y + 38, 147, 2, Color("493b2a"))
-		var part := float(growth.xp.get(key, 0)) / float((own + 1) * 10)
-		_rect(_body, x + 8, y + 38, 147 * clampf(part, 0.0, 1.0), 2, ink)
-	_message("米色为个人技能，绿色取队伍最高值，蓝色为兼修技能。箭头后为同行加成后的等级。")
+	_stars = Celestial.new()
+	_body.add_child(_stars)
+	_stars.build(self, _wide)
 
 
 func _inspect_skill(key: String) -> void:
-	_skill = key
-	_rebuild(false)
+	if section == "skills" and is_instance_valid(_stars):
+		_skill = key
+		_stars.inspect(key)

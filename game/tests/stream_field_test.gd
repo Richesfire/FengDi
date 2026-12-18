@@ -1,6 +1,6 @@
 extends SceneTree
 ## 在仓库根目录执行
-## godot --headless --path game --script res://tests/stream_field_test.gd -- --start --fresh --stream=1 --at=108.81,34.33
+## godot --headless --path game --script res://tests/stream_field_test.gd -- --start --fresh --at=108.81,34.33
 ## 记录从地块重置到首轮任务、远景与植被全部就绪的时间。计时不含菜单及前置城市加载。
 
 func _initialize() -> void:
@@ -8,8 +8,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if not (args.has("--fresh") and args.has("--stream=1") and args.has("--start")):
-		push_error("需要 --start --fresh --stream=1")
+	if not (args.has("--fresh") and args.has("--start")):
+		push_error("需要 --start --fresh")
 		quit(2)
 		return
 	var world := (load("res://scenes/main.tscn") as PackedScene).instantiate()

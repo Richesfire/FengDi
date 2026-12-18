@@ -369,8 +369,9 @@ func _readied(kind: String) -> void:
 
 
 func _shortcut(kind: String) -> void:
+	var switching := kind in ["next", "stow", "shield"]
 	if _world.map_open or _world.sheet_open or _world._soul or _world.tab_held or town_menu.expanded or _world._traveling \
-			or _world.boot_layer != null or not _hero.kit_ready() or _hero.lmb_held:
+			or _world.boot_layer != null or not _hero.kit_ready(switching) or _hero.lmb_held:
 		return
 	var gear := _game.gear
 	var result := {}

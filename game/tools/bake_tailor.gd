@@ -81,7 +81,7 @@ func _import_part(part: MeshInstance3D, rig: Skeleton3D) -> void:
 		piece.blend_shape_mode = source.blend_shape_mode
 		for j in source.get_blend_shape_count():
 			piece.add_blend_shape(source.get_blend_shape_name(j))
-		_check(piece.get_blend_shape_count() == 3 and piece.get_blend_shape_name(2) == &"UnderGuard", "人物需要左右握姿与肩下内搭")
+		_check(piece.get_blend_shape_count() == 4 and piece.get_blend_shape_name(2) == &"UnderGuard" and piece.get_blend_shape_name(3) == &"UnderVest", "人物需要左右握姿、肩下内搭与身甲压衣")
 	if is_body:
 		_check(mesh.get_surface_count() == 1, "基础网格只用一张图集")
 	for s in mesh.get_surface_count():

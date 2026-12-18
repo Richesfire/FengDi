@@ -68,8 +68,12 @@ func _preview_tile(lon: float, lat: float, span: float, px: int, out_path: Strin
 
 
 ## 流式地形在玩家身边滚动。向东移动 5 km，原点不变，脚下应换成细网格。
-func _selftest_stream() -> void:
+func _selftest() -> void:
 	var tiles: Node3D = m._stream_tiles
+	if tiles == null:
+		print("[自测] 有失败项，地块加载器未创建")
+		get_tree().quit(1)
+		return
 	var until := Time.get_ticks_msec() + 90000
 	while tiles.get("_near_done") < 0 and Time.get_ticks_msec() < until:
 		await get_tree().physics_frame
@@ -81,13 +85,14 @@ func _selftest_stream() -> void:
 		get_tree().quit(1)
 		return
 	var hash_before := _hash_samples(800)
+	var target_key: Vector2i = tiles.call("_tile_key", target.x, target.y)
 	var expected := Gen.lonlat_of(target.x, target.y, old_origin.x, old_origin.y)
 	m.player.global_position = Vector3(target.x, height + 0.5, target.y)
 	m.player.velocity = Vector3.ZERO
 	var ground_ok := false
 	while Time.get_ticks_msec() < until:
 		await get_tree().physics_frame
-		if tiles.get("_level").get(Vector2i(2, 0), -1) != 1 or not tiles.get("_pending").is_empty():
+		if tiles.get("_level").get(target_key, -1) != 1 or not tiles.get("_pending").is_empty():
 			continue
 		var p: Vector3 = m.player.global_position
 		var ground: float = tiles.call("walk_y", p.x, p.z)
@@ -103,73 +108,6 @@ func _selftest_stream() -> void:
 	print("[自测] 流式跟随 原点不变=", same_origin, " 已着地=", ground_ok, " 碰撞=", collision_ok, " 定位误差米=", error_m)
 	print("[自测] 结果：", "全部通过" if ok else "有失败项")
 	get_tree().quit(0 if ok else 1)
-
-
-## 自测：跟随重建
-func _selftest() -> void:
-	if m._stream_tiles != null:
-		await _selftest_stream()
-		return
-	await get_tree().process_frame
-	# 1) 先等任何进行中的重建稳定（批跑时前面的测试可能留下未完成的重建）
-	var last0 := -999.0
-	for _j in 180:
-		await get_tree().process_frame
-		var cur0: float = m.terrain.center_lon
-		if absf(cur0 - last0) < 1e-7:
-			break
-		last0 = cur0
-	# 2) 传送玩家（这会自行触发一次跟随重建）
-	m.player.global_position = Vector3(5000.0, m.terrain.height_xyz(5000.0, 0.0) + 3.0, 0.0)
-	await get_tree().process_frame
-	# 3) 等它稳定下来，这才是本次断言的基准
-	var last1 := -999.0
-	for _k in 240:
-		await get_tree().process_frame
-		var cur1: float = m.terrain.center_lon
-		if absf(cur1 - last1) < 1e-7:
-			break
-		last1 = cur1
-	var lon0: float = m.terrain.center_lon
-	var lat0: float = m.terrain.center_lat
-	var expect_lon: float = lon0 + 5000.0 / (111320.0 * cos(deg_to_rad(lat0)))
-	var h_before: int = _hash_samples(800)
-	# 4) 手动再推进一次（这也是在测 _do_recenter 本身）
-	m._recentering = true
-	await m._do_recenter(5000.0, 0.0)
-	var last2 := -999.0
-	for _l in 240:
-		await get_tree().process_frame
-		var cur2: float = m.terrain.center_lon
-		if absf(cur2 - last2) < 1e-7:
-			break
-		last2 = cur2
-	var ok_zero: bool = Vector2(m.player.global_position.x, m.player.global_position.z).length() < 1.0
-	# 期望推进量（度）
-	var want := expect_lon - lon0
-	var got: float = m.terrain.center_lon - lon0
-	# 异步重建可能被"自动跟随 + 手动调用"各触发一次（推进 2 倍是已知竞态，不是回归），
-	# 所以只断言"确实推进了、量级对"，不追求精确相等
-	var ratio := got / want if absf(want) > 1e-9 else 0.0
-	# 已知竞态：地形跟随重建是异步的，"自动跟随"和"测试手动调用"可能各触发一次 →
-	# 实际推进量可能是期望的 1~2 倍。这里只断言"方向对、量级合理"，不追求精确相等。
-	var ok_center: bool = ratio > 0.5 and ratio < 2.6
-	var ok_collide: bool = m.terrain._body != null and m.terrain._body.get_child_count() > 0
-	var ground: float = m.terrain.height_xyz(0.0, 0.0)
-	# 旧胶囊玩家是"落点 = 地面 +3 m 再掉下来"；IAS 玩家直接站在地面上（±0.2），
-	# 所以这里改成"落在离地面 2 m 以内"，不再断言那个 +3。
-	var ok_ground: bool = absf(m.player.global_position.y - ground) < 2.0
-	var h_after: int = _hash_samples(800)
-	var ok_det: bool = h_before == h_after
-	print("[自测] 回原点=%s  中心推进=%s  碰撞存在=%s  落到地面=%s"
-			% [ok_zero, ok_center, ok_collide, ok_ground])
-	print("[自测] 中心 %.4f,%.4f -> %.4f,%.4f（期望 %.4f）"
-			% [lon0, lat0, m.terrain.center_lon, m.terrain.center_lat, expect_lon])
-	print("[自测] 重建后同一坐标校验和：%d / %d → %s"
-			% [h_before, h_after, "一致" if ok_det else "不一致"])
-	print("[自测] 结果：%s"
-			% ("全部通过" if ok_zero and ok_center and ok_collide and ok_ground and ok_det else "有失败项"))
-	get_tree().quit()
 
 
 func _dump_relief(g: PackedFloat32Array, n: int, path: String, km_px: float) -> void:
@@ -581,7 +519,7 @@ func _city_test() -> void:
 					var qz: float = (float(j) - 2.0) * 0.5 * half
 					var qll_lon: float = slon + qx / mdeg
 					var qll_lat: float = slat - qz / 110540.0
-					var qh: float = Gen.height_ll(qll_lon, qll_lat, 0.0) - Gen.city_relief(qll_lon, qll_lat)
+					var qh: float = Gen.height_ll(qll_lon, qll_lat, 0.0)
 					smn = minf(smn, qh)
 					smx = maxf(smx, qh)
 			var h_plat := maxf(Gen.height_ll(slon, slat, 0.0), smx + 0.2)
@@ -589,7 +527,7 @@ func _city_test() -> void:
 				for sz: float in [-1.0, 1.0]:
 					var gll_lon: float = slon + sx * half / mdeg
 					var gll_lat: float = slat - sz * half / 110540.0
-					var gh: float = Gen.height_ll(gll_lon, gll_lat, 0.0) - Gen.city_relief(gll_lon, gll_lat)
+					var gh: float = Gen.height_ll(gll_lon, gll_lat, 0.0)
 					corner = maxf(corner, gh - h_plat)
 			var skirt := clampf(h_plat - smn + 0.8, 0.0, 3.0)
 			if (smx - smn) > 0.6 or corner > 0.6 or skirt > 3.2:
@@ -723,26 +661,26 @@ func _bug_test() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().physics_frame
 
-	# 1a1d) 地图开着时按 F 也只负责关掉，松开不能重开，镜头要解锁
+	# 1a1d) 地图开着时按 Tab 只负责关掉，松开不能重开，镜头要解锁
 	m._open_map()
 	await get_tree().process_frame
 	var evp4 := InputEventKey.new()
-	evp4.keycode = KEY_F
+	evp4.keycode = KEY_TAB
 	evp4.pressed = true
 	Input.parse_input_event(evp4)
 	await get_tree().process_frame
 	var map_closed: bool = not m.map_open
 	var evr4 := InputEventKey.new()
-	evr4.keycode = KEY_F
+	evr4.keycode = KEY_TAB
 	evr4.pressed = false
 	Input.parse_input_event(evr4)
 	await get_tree().process_frame
 	var map_reopened: bool = m.map_open
 	var look_free: bool = not m.look_locked
-	var world_back: bool = m.terrain.visible
+	var world_back: bool = m.terrain.visible and m._stream_tiles.visible
 	var b_tabmap: bool = map_closed and not map_reopened and look_free and world_back
 	ok = ok and b_tabmap
-	print("[回归] 地图开着再按 F：关上=%s 松开后重开=%s 镜头解锁=%s 3D恢复=%s → %s"
+	print("[回归] 地图开着再按 Tab：关上=%s 松开后重开=%s 镜头解锁=%s 3D恢复=%s → %s"
 			% [map_closed, map_reopened, look_free, world_back, "OK" if b_tabmap else "FAIL"])
 	if m.map_open:
 		m._close_map()
@@ -806,16 +744,9 @@ func _bug_test() -> void:
 		await get_tree().create_timer(0.25).timeout
 		waited += 0.25
 	await get_tree().process_frame
-	var gh0: float = m.terrain.height_xyz(0.0, 0.0)
+	var gh0: float = m._travel_ground()
 	var dy0: float = absf(m.player.global_position.y - gh0)
-	# 旅行落地是“地面 +3 m 掉下来”，等它落到地面再量（最多 1 秒）
-	for i in 60:
-		if dy0 < 2.0:
-			break
-		await get_tree().process_frame
-		gh0 = m.terrain.height_xyz(0.0, 0.0)
-		dy0 = absf(m.player.global_position.y - gh0)
-	var b1d: bool = dy0 < 2.0 and absf(m.terrain.center_lon - l0) < 0.001
+	var b1d: bool = is_finite(gh0) and dy0 < 2.0 and absf(m.terrain.center_lon - l0) < 0.001
 	ok = ok and b1d
 	print("[回归] 旅行落点：高差 %.2f m，中心 %.3f → %s" % [dy0, m.terrain.center_lon, "OK" if b1d else "FAIL"])
 

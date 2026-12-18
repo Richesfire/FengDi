@@ -30,6 +30,8 @@ func _run() -> void:
 		if tier >= 4:
 			Outfit.apply(model, {"身": "qin_body_t%d" % tier, "肩": "qin_shoulder_t%d" % tier})
 		var body := sk.get_node("Body") as MeshInstance3D
+		var vest := body.find_blend_shape_by_name("UnderVest")
+		_check(vest >= 0 and body.get_blend_shape_value(vest) == float(tier >= 2), "胸背衣褶与身甲同穿脱 %d" % tier)
 		var lining := body.find_blend_shape_by_name("UnderGuard")
 		_check(lining >= 0 and body.get_blend_shape_value(lining) == float(tier >= 4), "肩下内搭随穿脱恢复")
 		var garment := sk.get_node("ArmorHem") as Hem
@@ -105,11 +107,22 @@ func _run() -> void:
 	for step in 150:
 		hem._process(1.0 / 60.0)
 	_check(Array(hem._angles).max() < .002, "静止后回落")
+	var torso := sk.get_node("Body") as MeshInstance3D
+	var vest_idx := torso.find_blend_shape_by_name("UnderVest")
+	var pad_idx := torso.find_blend_shape_by_name("UnderGuard")
+	var left_idx := torso.find_blend_shape_by_name("GripLeft")
+	var right_idx := torso.find_blend_shape_by_name("GripRight")
+	torso.set_blend_shape_value(left_idx, 0.75)
+	torso.set_blend_shape_value(right_idx, 0.25)
 	Outfit.apply(model, {"肩":"qin_shoulder_t5"})
+	_check(torso.get_blend_shape_value(vest_idx) == 0.0 and torso.get_blend_shape_value(pad_idx) == 1.0, "单穿肩甲不挤压胸背")
 	_check(hem.visible and not hem.is_processing() and hem._panel.mesh == null and hem._pauldrons.mesh.resource_name == "qin_shoulder_t5", "单穿肩甲无需裙片")
 	Outfit.apply(model, {"身":"qin_body_t2", "肩":"qin_shoulder_t6"})
+	_check(torso.get_blend_shape_value(vest_idx) == 1.0 and torso.get_blend_shape_value(pad_idx) == 1.0, "混搭衬衣形态独立")
 	_check(hem._panel.mesh.resource_name == "qin_body_t2_skirt" and hem._pauldrons.mesh.resource_name == "qin_shoulder_t6", "跨阶混搭")
 	Outfit.apply(model, {})
+	_check(torso.get_blend_shape_value(vest_idx) == 0.0 and torso.get_blend_shape_value(pad_idx) == 0.0, "脱甲解除两层压褶")
+	_check(torso.get_blend_shape_value(left_idx) == 0.75 and torso.get_blend_shape_value(right_idx) == 0.25, "手势不被穿脱重置")
 	_check(not hem.is_processing() and not hem.visible and hem._panel.mesh == null, "脱甲停止模拟")
 	print("[甲片] ", frame_count, " 帧 / ", checks, " 项，最大单帧角 %.1f°，迈步 %.1f°，余摆 %.1f°，失败 %d" % [rad_to_deg(max_step), rad_to_deg(widest), rad_to_deg(trailing), errors])
 	print("[甲片] ", "PASS" if not errors else "FAIL")

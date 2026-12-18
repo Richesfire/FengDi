@@ -21,12 +21,15 @@ var _sk: Skeleton3D
 var _sockets := {}
 var parts := {}
 var fetched: Node3D
-var _transfer := {}
+var _seats := {}
+var _grip_targets := {}
+var _body: MeshInstance3D
 var _place := "waist"
 
 
 func setup(sk: Skeleton3D) -> void:
 	_sk = sk
+	_body = _sk.get_node_or_null("Body") as MeshInstance3D
 	for key: String in [HAND, "LeftHand", ARM, CHEST, BELT]:
 		var socket := BoneAttachment3D.new()
 		socket.name = "Carry" + key
@@ -119,25 +122,26 @@ func _shaft(id: String, n: int, count: int) -> Transform3D:
 	var family := Profile.kind(id)
 	if family == "back":
 		return _frame(CHEST, center + axis * .41, -axis)
-	var offset := Vector3.ZERO
 	var style := Profile.pole_style(id)
-	if style in ["polearm", "lance"]:
-		# 这两份模型的握柄有离轴量，按杆芯对准；戟刃朝外侧，平行于背甲。
-		offset = Vector3(0, -.002971, .032113)
 	# 按实物尾端定高度，避免不同握点让长枪高出木矛一截。戟尾略高于矛尾。
 	var drop := .225
 	if family == "pole":
 		var tail := mesh_for(id).get_aabb().position.x
 		drop = (center.y - (.54 if style == "polearm" else .27)) / axis.y + tail
 	var seat := _frame(CHEST, center - axis * drop, axis, Vector3.FORWARD)
-	return seat.translated_local(-offset)
+	return seat.translated_local(-_shaft_offset(id))
+
+
+func _shaft_offset(id: String) -> Vector3:
+	# 戟和长枪的模型原点偏离杆芯。背挂和手滑向握柄时沿同一根轴计算。
+	return Vector3(0, -.002971, .032113) if Profile.pole_style(id) in ["polearm", "lance"] else Vector3.ZERO
 
 
 func _rest(id: String, key: String, n: int, count: int) -> Array:
 	var gap := float(n) * 0.05
 	match key:
 		"side":
-			return [BELT, _frame(BELT, Vector3(0.21 + gap, 1.103, 0.16), Vector3(0.085, -0.53, -0.84))]
+			return [BELT, _frame(BELT, Vector3(0.21 + gap, 1.103, 0.16), Vector3(0.085, -0.53, -0.84), Vector3.DOWN)]
 		"back", "pole", "throw":
 			return [CHEST, _shaft(id, n, count)]
 		"shield":
@@ -148,12 +152,29 @@ func _rest(id: String, key: String, n: int, count: int) -> Array:
 				return [CHEST, _frame(CHEST, Vector3(-.252 - gap, 1.273, -.214), Vector3(0.283, 0.956, 0.068))]
 			return [BELT, _frame(BELT, Vector3(-0.224 - gap, 0.716, -0.135), Vector3(0.015, 0.91, -0.41))]
 		"bow":
-			return [CHEST, _frame(CHEST, Vector3(0.12 + gap, 1.285, -.242 - gap), Vector3(-0.60, 0.799, 0))]
+			return [CHEST, _frame(CHEST, Vector3(0.12 + gap, 1.285, -.242 - gap), Vector3(-0.60, 0.799, 0), Vector3.DOWN)]
 		_:
 			return [CHEST, Transform3D.IDENTITY]
 
 
-func _set_part(id: String, socket: String, xf: Transform3D, blend: bool) -> void:
+## 交接以本帧的骨架为准。BoneAttachment3D 到 skeleton_updated 才同步，直接读它会落后一帧。
+func seat_for(id: String) -> Transform3D:
+	var seat: Array = _seats[id]
+	return _sk.get_bone_global_pose(seat[0]) * seat[1]
+
+
+func grip_for(id: String) -> Vector3:
+	if Profile.kind(id) not in ["pole", "throw"]:
+		return Vector3.ZERO
+	var seat: Array = _seats[id]
+	var rest: Transform3D = _sk.get_bone_global_rest(seat[0]) * seat[1]
+	var center := _shaft_offset(id)
+	# 先握住齐肩处的杆芯，再沿杆滑到出招握点。不能把戟尾当作肩上的把手。
+	var along := (1.71 - (rest * center).y) / rest.basis.x.y
+	return center + Vector3.RIGHT * clampf(along, 0.0, mesh_for(id).get_aabb().end.x - .18)
+
+
+func _set_part(id: String, socket: String, xf: Transform3D) -> void:
 	var node := parts.get(id) as Node3D
 	var parent: BoneAttachment3D = _sockets[socket]
 	if node == null:
@@ -162,20 +183,16 @@ func _set_part(id: String, socket: String, xf: Transform3D, blend: bool) -> void
 		parts[id] = node
 		parent.add_child(node)
 	elif node.get_parent() != parent:
-		if blend:
-			_transfer[id] = {"from": (node.get_parent() as Node3D).transform * node.transform, "to": xf, "t": 0.0}
 		node.reparent(parent, false)
 	node.visible = true
 	node.transform = xf
-	if not blend:
-		_transfer.erase(id)
 
 
 func present(items: Array, main: String, off: String, place: String, smooth := false) -> void:
 	_place = place
 	for id: String in parts.keys():
 		if id not in items:
-			_transfer.erase(id)
+			_seats.erase(id)
 			parts[id].free()
 			parts.erase(id)
 	var shafts: Array[String] = []
@@ -192,48 +209,45 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 		if n < 0:
 			n = int(offsets.get(key, 0))
 			offsets[key] = n + 1
+		var rest := _rest(id, key, n, shafts.size())
+		_seats[id] = [_sk.find_bone(rest[0]), rest[1]]
 		if id == main:
-			if key == "bow":
-				_set_part(id, "LeftHand", Transform3D.IDENTITY, smooth)
-			else:
-				_set_part(id, HAND, Transform3D.IDENTITY, false)
+			_set_part(id, "LeftHand" if key == "bow" else HAND, Transform3D.IDENTITY)
 		elif id == off:
-			_set_part(id, ARM, Transform3D.IDENTITY, false)
+			_set_part(id, ARM, Transform3D.IDENTITY)
 		else:
-			var rest := _rest(id, key, n, shafts.size())
-			_set_part(id, rest[0], rest[1], smooth and key == "bow")
-	# 20 骨主角沿用取物帧切换握姿。演武人物由分指骨骼驱动。
-	var body := _sk.get_node_or_null("Body") as MeshInstance3D
-	if body and body.get_blend_shape_count() > 0:
-		var left := body.find_blend_shape_by_name("GripLeft")
-		var right := body.find_blend_shape_by_name("GripRight")
-		var kind := Profile.kind(main)
-		var both := kind == "back" or (kind == "pole" and not Profile.accepts_shield(main))
-		if left >= 0:
-			body.set_blend_shape_value(left, 1.0 if both or kind == "bow" or off != "" else 0.0)
-		if right >= 0:
-			body.set_blend_shape_value(right, 1.0 if main != "" and kind != "bow" else 0.0)
-	if Profile.kind(main) != "bow":
+			_set_part(id, rest[0], rest[1])
+	var kind := Profile.kind(main)
+	var both := kind == "back" or (kind == "pole" and not Profile.accepts_shield(main))
+	_set_grip("GripLeft", both or kind == "bow" or off != "", smooth)
+	_set_grip("GripRight", main != "" and kind != "bow", smooth)
+	if kind != "bow":
 		fetched.visible = false
+
+
+func _set_grip(key: StringName, closed: bool, smooth: bool) -> void:
+	if not _body or _body.get_blend_shape_count() == 0:
+		return
+	var idx := _body.find_blend_shape_by_name(key)
+	if idx < 0:
+		return
+	var target := 1.0 if closed else 0.0
 	if smooth:
-		advance(0.0)
+		_grip_targets[idx] = target
+	else:
+		_grip_targets.erase(idx)
+		_body.set_blend_shape_value(idx, target)
 
 
 func advance(delta: float) -> void:
-	if _transfer.is_empty():
+	if _grip_targets.is_empty():
 		return
-	for id: String in _transfer.keys():
-		var motion: Dictionary = _transfer[id]
-		var node: Node3D = parts[id]
-		var parent := node.get_parent() as Node3D
-		motion.t = minf(1.0, motion.t + delta / 0.21)
-		var t := smoothstep(0.0, 1.0, motion.t)
-		var frame: Transform3D = motion.from.interpolate_with(parent.transform * motion.to, t)
-		frame.origin += Vector3(0.28, 0.18, -0.1) * sin(PI * t)
-		node.transform = parent.transform.affine_inverse() * frame
-		if motion.t >= 1.0:
-			node.transform = motion.to
-			_transfer.erase(id)
+	for idx: int in _grip_targets.keys():
+		var goal: float = _grip_targets[idx]
+		var value := move_toward(_body.get_blend_shape_value(idx), goal, delta / .085)
+		_body.set_blend_shape_value(idx, value)
+		if value == goal:
+			_grip_targets.erase(idx)
 
 
 func socket_for(id: String) -> String:
@@ -247,4 +261,3 @@ func reach(id: String) -> float:
 	if id == "" or Profile.kind(id) in ["bow","back"]:
 		return 0.93
 	return mesh_for(id).get_aabb().end.x
-

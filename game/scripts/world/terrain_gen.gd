@@ -6,7 +6,7 @@ const GP := preload("res://scripts/core/game_paths.gd")
 ## 策划案 3.2 的三层结构在这里落地：
 ##   ① 宏观底图   全球 2.4 km 等距圆柱高程，关中与太行叠加约 300 m 区域栅格
 ##   ② 山体特征   data/mountain_features.json（位置/峰顶/山脚/范围/走向/种子）
-##   ③ 局部高度图 全局坐标确定性噪声（同坐标同高度，不依赖玩家位置）
+##   ③ 全球地貌   球面连续脊谷、风成地貌与双层置换。区域底图只参与第一层。
 ##
 ## 渲染、碰撞、植被、小地图、世界地图阴影全部调用本文件的函数，
 ## 不允许任何模块自己读 dem.bin 另行算高度。
@@ -34,7 +34,11 @@ const TEMP_NAMES := ["寒带", "亚寒带", "冷温带", "温带", "暖温带", 
 const MOIST_NAMES := ["荒漠", "半荒漠", "干草原", "草原", "湿润"]
 
 static var _dem: PackedByteArray = PackedByteArray()
-static var _is_merc: bool = false
+# 全球数据来自有纬度上限的源图，极地复制行必须在极点汇成同一个数值。
+const POLAR_START := 85.05
+static var _use_caps := false
+static var _north_cap := 0.0
+static var _south_cap := 0.0
 static var _gw: int = 0
 static var _gh: int = 0
 static var _lon0: float = -180.0
@@ -65,17 +69,13 @@ static var _fseed: PackedInt32Array = PackedInt32Array()
 static var _latmin: PackedFloat32Array = PackedFloat32Array()
 static var _latmax: PackedFloat32Array = PackedFloat32Array()
 static var _load_ms: int = 0
-# 近场置换贴图（可平铺 R8）：0 平原 / 1 丘陵 / 2 山地脊 / 3 沙丘
+const WorldRelief := preload("res://scripts/world/world_relief.gd")
+const DISP_PX := WorldRelief.PX
 static var _disp: Array = []
-const DISP_PX := 64
-const DISP_AMP := 6.0
-const DISP_AMP_SCALE := 320.0
-const DISP_TILE_M := 600.0
+static var _relief: WorldRelief
+const CONTROL_DENSITY := 200
 
 
-# =====================================================================
-#  装载
-# =====================================================================
 static func ensure_loaded() -> void:
 	if _loaded:
 		return
@@ -122,9 +122,9 @@ static func _load_dem() -> void:
 	if f != null:
 		_dem = f.get_buffer(f.get_length())
 		f.close()
-		_is_merc = false
 		_gw = DEM2K_W
 		_gh = DEM2K_H
+		_prepare_caps()
 		print("[地形] 2.4km 底图 %d 字节（等距圆柱 %dx%d）" % [_dem.size(), _gw, _gh])
 		return
 	f = FileAccess.open(GP.d("raw/dem.bin"), FileAccess.READ)
@@ -133,10 +133,24 @@ static func _load_dem() -> void:
 		return
 	_dem = f.get_buffer(f.get_length())
 	f.close()
-	_is_merc = false
 	_gw = DEM_W
 	_gh = DEM_H
+	_prepare_caps()
 	print("[地形] 9.8km 底图 %d 字节" % _dem.size())
+
+
+static func _prepare_caps() -> void:
+	_use_caps = _dem.size() == _gw*_gh*2
+	if not _use_caps:
+		return
+	var n := 0
+	var s := 0
+	for i in _gw:
+		n += _dem.decode_u16(i*2)
+		s += _dem.decode_u16(((_gh-1)*_gw+i)*2)
+	var scale := (DEM_MAX-DEM_MIN)/(65535.0*_gw)
+	_north_cap = DEM_MIN+n*scale
+	_south_cap = DEM_MIN+s*scale
 
 
 ## 载入区域底图（同目录同名 .json 给出 w/h/lon0/lat0/lon1/lat1）
@@ -158,13 +172,14 @@ static func load_custom(path: String) -> bool:
 		return false
 	_dem = f.get_buffer(f.get_length())
 	f.close()
+	_use_caps = false
+	_tl_caches.clear() # 自定义底图仅在单线程测试切换，不能沿用上一张图的配方。
 	_gw = int(meta.get("w", 0))
 	_gh = int(meta.get("h", 0))
 	_lon0 = float(meta.get("lon0", -180.0))
 	_lon1 = float(meta.get("lon1", 180.0))
 	_lat0 = float(meta.get("lat0", 90.0))
 	_lat1 = float(meta.get("lat1", -90.0))
-	_is_merc = false
 	_loaded = true
 	if _features.is_empty():
 		_load_features()
@@ -242,12 +257,6 @@ static func feature_names() -> Array:
 # =====================================================================
 #  ① 宏观底图
 # =====================================================================
-static func _merc_y(lat: float) -> float:
-	var la := clampf(lat, -85.05, 85.05)
-	var r := deg_to_rad(la)
-	return (1.0 - log(tan(r) + 1.0 / cos(r)) / PI) * 0.5
-
-
 static func dem_at(lon: float, lat: float) -> float:
 	if _dem.is_empty():
 		return 0.0
@@ -266,11 +275,15 @@ static func dem_at(lon: float, lat: float) -> float:
 		var py := clampi(y0 + dy, 0, gh - 1) * gw
 		var wy := ty if dy == 1 else 1.0 - ty
 		for dx in 2:
-			var i := (py + clampi(x0 + dx, 0, gw - 1)) * 2
+			var col := posmod(x0+dx,gw) if _lon1-_lon0 == 360.0 else clampi(x0+dx,0,gw-1)
+			var i := (py+col)*2
 			if i + 1 >= size:
 				continue
 			var raw := float(dem[i]) + float(dem[i + 1]) * 256.0
 			acc += (raw / 65535.0 * (DEM_MAX - DEM_MIN) + DEM_MIN) * wy * (tx if dx == 1 else 1.0 - tx)
+	if _use_caps and absf(lat)>POLAR_START:
+		var pole := _north_cap if lat>0.0 else _south_cap
+		return lerpf(acc,pole,smoothstep(POLAR_START,90.0,absf(lat)))
 	return acc
 
 
@@ -496,7 +509,6 @@ static func world_settlements() -> Array:
 	return _world
 
 
-
 # =====================================================================
 #  定居点地形平整（都/城）
 #  —— 与 city_blend 同构，但覆盖 settlements.json 里所有「都/城」，用网格索引加速
@@ -556,11 +568,9 @@ static func _ensure_grade() -> void:
 			h = float(hs[4]) + 2.0
 		var idx := _grade.size()
 		var blend_m: float = 240.0 if is_capital else GRADE_BLEND_M
-		# 墙外先留 30 m 平台（挡墙脚），再开始向自然地形过渡，否则从城外看不见墙基/城门
-		var apron: float = 0.0
+		# 粗网格也要跨过墙脚。索引外界必须包括完整的缓冲带，否则城外出现直坎。
 		_grade.append({"lon": lon, "lat": lat, "half": half, "h": h,
-				"cos": cos(deg_to_rad(lat)), "lim": half + 80.0 + blend_m if is_capital else half + blend_m,
-				"blend": blend_m, "apron": apron, "relief": false})
+				"cos": cos(deg_to_rad(lat)), "lim": half + 80.0 + blend_m, "blend": blend_m})
 		var key := _grade_key(lon, lat)
 		for dx in range(-2, 3):
 			for dy in range(-2, 3):
@@ -576,13 +586,7 @@ static func _ensure_grade() -> void:
 
 
 ## 返回 (权重 0..1, 目标高程)
-static var _sb_cache := {}
-
 static func settlement_blend(lon: float, lat: float) -> Vector2:
-	return _settlement_blend_raw(lon, lat)
-
-
-static func _settlement_blend_raw(lon: float, lat: float) -> Vector2:
 	_ensure_grade()
 	var k := _grade_key(lon, lat)
 	if not _grade_cells.has(k):
@@ -600,7 +604,6 @@ static func _settlement_blend_raw(lon: float, lat: float) -> Vector2:
 			continue
 		var r: float = float(g["half"]) + 80.0
 		var bm: float = float(g.get("blend", GRADE_BLEND_M))
-		var ap: float = float(g.get("apron", 0.0))
 		var w: float = 1.0 - smoothstep(r, r + bm, d)
 		if w > best_w:
 			best_w = w
@@ -608,14 +611,6 @@ static func _settlement_blend_raw(lon: float, lat: float) -> Vector2:
 	return Vector2(best_w, best_h)
 
 
-
-# =====================================================================
-#  护城河：方形环带下挖（跟 settlement_blend 同一套网格索引）
-# =====================================================================
-#  护城河：方形环带下挖（跟 settlement_blend 同一套网格索引）
-#  剖面带 = r0-6 .. r0+18（r0 = half*1.03），地形挖 6 m；
-#  城里再铺一层 4.5 m 深的同材质河道补丁（比地形浅 1.5 m，永远在它上面，不会穿插）。
-## 城市权重与手工高程：x = 权重（1=完全手工地面），y = 手工高程
 ## 城镇遮罩：都/城 的圆域（0.1° 网格索引），植被撒点要跳过
 static var _town_cells: Dictionary = {}
 static var _towns_ready := false
@@ -669,13 +664,7 @@ static func in_town(lon: float, lat: float) -> bool:
 	return false
 
 
-static var _cb_cache := {}
-
 static func city_blend(lon: float, lat: float) -> Vector2:
-	return _city_blend_raw(lon, lat)
-
-
-static func _city_blend_raw(lon: float, lat: float) -> Vector2:
 	var best_w := 0.0
 	var best_h := 0.0
 	for i in _cities.size():
@@ -783,7 +772,7 @@ static func base_height(lon: float, lat: float) -> float:
 			h = lerpf(h,area.sample(lon,lat),amount)
 	if _ov_ready:
 		var w := overlay_weight(lon, lat)
-		if w > 0.001:
+		if w > 0.0:
 			h = lerpf(h, overlay_at(lon, lat), w)
 	return h
 
@@ -805,7 +794,7 @@ static func macro_height(lon: float, lat: float) -> float:
 
 static func _macro(lon: float, lat: float, cb: Vector2) -> float:
 	var h := _features_only(base_height(lon, lat), lon, lat)
-	if cb.x > 0.001:
+	if cb.x > 0.0:
 		h = lerpf(h, cb.y, cb.x)
 	return h
 
@@ -882,7 +871,7 @@ static func _tile_fbm(x: float, y: float, period: int, seed: int, ridged: bool) 
 	return clampf(v, 0.0, 1.0)
 
 
-## 四张置换贴图：平原(缓)、丘陵(中)、山地(脊)、沙丘(波)
+## 可循环的置换图案。运行时按地貌配置取两张，中心值由实际图案求得。
 static func _build_disp() -> void:
 	if not _disp.is_empty():
 		return
@@ -912,7 +901,7 @@ static func _build_disp() -> void:
 					val = clampf(val * 0.5 + 0.5 * (0.5 + 0.5 * sin(u * TAU * 7.0 + val * 2.4)), 0.0, 1.0)
 				elif k == 8:
 					# 黄土：树枝状沟壑
-					var gx := _tile_vnoise(u * 14.0, v * 3.0, 14, seeds[k])
+					var gx := _tile_vnoise(u * 14.0, v * 14.0, 14, seeds[k])
 					val = clampf(1.0 - absf(gx * 2.0 - 1.0) * 1.6, 0.0, 1.0) * 0.75 + val * 0.25
 				elif k == 9:
 					# 冰裂/碎石：多组方向交错的裂隙
@@ -922,247 +911,62 @@ static func _build_disp() -> void:
 					val = clampf(1.0 - smoothstep(0.16, 0.42, cr) * 1.25 + val * 0.30, 0.0, 1.0)
 				elif k == 10:
 					# 缓波：低频大起伏（平原/盆地用）
-					val = clampf(0.35 + 0.65 * _tile_fbm(u * 2.2, v * 2.2, 4, seeds[k], false), 0.0, 1.0)
+					val = clampf(0.35 + 0.65 * _tile_fbm(u * 2.0, v * 2.0, 2, seeds[k], false), 0.0, 1.0)
 				buf[y * DISP_PX + x] = int(clampf(val, 0.0, 1.0) * 255.0)
 		_disp.append(buf)
-	print("[地形] 置换贴图 %d 张（%dpx，平铺 %.0f m）" % [_disp.size(), DISP_PX, DISP_TILE_M])
+	print("[地形] 全球地貌置换 %d 张，%d px" % [_disp.size(), DISP_PX])
 
 
-## 双线性采样置换贴图（可平铺），返回 0..1
-static func _disp_at(k: int, u: float, v: float) -> float:
-	var b: PackedByteArray = _disp[k]
-	var fx := u * float(DISP_PX)
-	var fy := v * float(DISP_PX)
-	var x0 := int(floor(fx))
-	var y0 := int(floor(fy))
-	var tx := fx - float(x0)
-	var ty := fy - float(y0)
-	var xa := ((x0 % DISP_PX) + DISP_PX) % DISP_PX
-	var ya := ((y0 % DISP_PX) + DISP_PX) % DISP_PX
-	var xb := (xa + 1) % DISP_PX
-	var yb := (ya + 1) % DISP_PX
-	var c00 := float(b[ya * DISP_PX + xa])
-	var c10 := float(b[ya * DISP_PX + xb])
-	var c01 := float(b[yb * DISP_PX + xa])
-	var c11 := float(b[yb * DISP_PX + xb])
-	return lerpf(lerpf(c00, c10, tx), lerpf(c01, c11, tx), ty) / 255.0
-
-
-## 细节起伏：细尺度 ~1km（近处）+ 粗尺度 ~6km（远景也能看出山脊沟谷）
-static func _amp(h: float) -> float:
-	if h > 2200.0:
-		return 32.0
-	if h > 900.0:
-		return 24.0
-	if h > 350.0:
-		return 16.0
-	if h > 80.0:
-		return 13.0
-	return 10.0
-
-
-static func detail_fine(lon: float, lat: float, h: float) -> float:
-	if h < -2.0:
-		return 0.0
-	_build_disp()
-	# 球面投影后在两个相交平面取样。经度回绕连续，东西向不随经度产生剪切。
-	var phi := deg_to_rad(lat)
-	var theta := deg_to_rad(lon)
-	var radius := 6371000.0
-	var rx := radius*cos(phi)*cos(theta)
-	var ry := radius*cos(phi)*sin(theta)
-	var rz := radius*sin(phi)
-	var mx := ry*0.83 - rx*0.56
-	var my := rz*0.91 + rx*0.34 + ry*0.23
-	var kind := landform_kind(lon, lat, h)
-	var prof: Dictionary = BiomeLib.profile_for(kind)
-	var ids: Array = prof["disp_tiles"]
-	var warp := _vnoise(mx/532.0,my/532.0,1643)-0.5
-	var dv := _disp_at(int(ids[0]),mx/543.0+warp*0.28,my/543.0-warp*0.37)
-	# 坡度越大越“崎岖”：用底图梯度估个坡，陡坡加脊状起伏、平地保持平缓
-	# 坡度复用 landform_kind 已算过的 4 邻域（省 2 次 dem_at）
-	var lfk := int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))
-	var slope: float = float(_tl("_lf_slope").get(lfk, 0.0))
-	if slope <= 0.0001:
-		var dd := 0.0018
-		var h_e := base_height(lon + dd, lat)
-		var h_n := base_height(lon, lat + dd)
-		var kmk := dd * 111.0
-		slope = sqrt(pow((h_e - h) / kmk, 2.0) + pow((h_n - h) / kmk, 2.0))
-	var sk := clampf(slope / 260.0, 0.0, 1.0)
-	# 坐标以米计。旧值多除一次千，数百米的起伏实际延长到数百公里。
-	var x := mx/1000.0
-	var y := my/1000.0
-	var rough := 1.0 - absf(_fbm(x*1.35+warp*0.65,y*1.35,551,3))
-	var fine := _vnoise((ry-rx*0.31)/147.0,(rz+rx*0.18)/147.0,733)
-	var d := (dv-0.5)*2.0*(1.35+sk*3.8)
-	d += (rough-0.72)*(3.2+sk*29.0)
-	d += (fine-0.5)*(0.85+sk*3.7)
-	return d
-
-
-# =====================================================================
-#  地形模块拼装（stamp）：小 heightfield 按格子摆放、旋转、叠到宏观地形上
-# =====================================================================
-const CELL_M := 2048.0          # 格子边长（米，x=经度方向、y=纬度方向）
-const SN := 129                 # 模块贴图分辨率
-const SN_F := 129.0
-const STAMP_KINDS := 6          # 0 山脊 / 1 孤峰 / 2 V谷 / 3 台地 / 4 缓丘 / 5 陡坎
-## 近景只加视觉细节，不改宏观地形 —— 模块振幅置 0（按《地貌分类系统》第 48/160 条）
-const STAMP_SCALE := 0.0
-
-static var _stamp_tex: Array = []
-
-## 模块贴图：返回 -1..1 的高度（未乘振幅），边缘已压到 0
-static func _build_stamp(kind: int) -> PackedFloat32Array:
-	var a := PackedFloat32Array()
-	a.resize(SN * SN)
-	for j in SN:
-		for i in SN:
-			var u := (float(i) + 0.5) / SN_F * 2.0 - 1.0
-			var v := (float(j) + 0.5) / SN_F * 2.0 - 1.0
-			var r := sqrt(u * u + v * v)
-			var val := 0.0
-			match kind:
-				0:
-					# 山脊：一条略微弯曲的脊线，两侧下切
-					var d := absf(v - 0.32 * sin(u * 3.4))
-					val = maxf(0.0, 1.0 - d * 3.0) * (0.62 + 0.55 * _vnoise(u * 4.0, v * 4.0, 11))
-					val *= 0.75 + 0.35 * (1.0 - absf(u))
-				1:
-					# 孤峰：锥形 + 噪声
-					val = pow(maxf(0.0, 1.0 - r), 1.2) * (0.55 + 0.65 * _vnoise(u * 5.0, v * 5.0, 12))
-				2:
-					# V 形谷（负高度）
-					var d2 := absf(v - 0.28 * sin(u * 2.6))
-					val = -maxf(0.0, 1.0 - d2 * 2.4) * (0.65 + 0.45 * _vnoise(u * 3.0, v * 3.0, 13))
-				3:
-					# 台地：平顶 + 陡边
-					val = smoothstep(0.92, 0.62, r) * (0.88 + 0.22 * _vnoise(u * 2.0, v * 2.0, 14))
-				4:
-					# 缓丘
-					val = pow(maxf(0.0, 1.0 - r * r), 1.4) * (0.82 + 0.32 * _vnoise(u * 2.5, v * 2.5, 15))
-				5:
-					# 陡坎：一侧高、一侧低，中间陡降
-					val = smoothstep(-0.30, 0.30, v) * (0.85 + 0.25 * _vnoise(u * 3.0, v * 3.0, 16))
-			var edge := 1.0 - smoothstep(0.74, 1.0, maxf(absf(u), absf(v)))
-			a[j * SN + i] = val * edge
-	return a
-
-
-static func _ensure_stamps() -> void:
-	if not _stamp_tex.is_empty():
+## 发布给地块线程前把噪声参数、地貌配置和置换图全部准备好。
+static func prepare_relief() -> void:
+	if _relief != null:
 		return
-	for k in STAMP_KINDS:
-		_stamp_tex.append(_build_stamp(k))
-	print("[地形] 地形模块 %d 种就绪" % STAMP_KINDS)
+	_build_disp()
+	var field := WorldRelief.new()
+	field.setup(_disp)
+	_relief = field
 
 
-static func _sample_stamp(k: int, u: float, v: float) -> float:
-	var a: PackedFloat32Array = _stamp_tex[k]
-	var fx := (u * 0.5 + 0.5) * SN_F - 0.5
-	var fy := (v * 0.5 + 0.5) * SN_F - 0.5
-	var x0 := int(floor(fx))
-	var y0 := int(floor(fy))
-	var tx := fx - float(x0)
-	var ty := fy - float(y0)
-	var xa := clampi(x0, 0, SN - 1)
-	var xb := clampi(x0 + 1, 0, SN - 1)
-	var ya := clampi(y0, 0, SN - 1) * SN
-	var yb := clampi(y0 + 1, 0, SN - 1) * SN
-	var c00 := a[ya + xa]
-	var c10 := a[ya + xb]
-	var c01 := a[yb + xa]
-	var c11 := a[yb + xb]
-	return lerpf(lerpf(c00, c10, tx), lerpf(c01, c11, tx), ty)
+static func _control(col: int, row: int, cache: Dictionary) -> Vector2:
+	var x := wrapi(col,-180*CONTROL_DENSITY,180*CONTROL_DENSITY)
+	var y := clampi(row,-90*CONTROL_DENSITY,90*CONTROL_DENSITY)
+	if absi(y) == 90*CONTROL_DENSITY:
+		x = 0
+	var key := Vector2i(x,y)
+	if cache.has(key):
+		return cache[key]
+	var lon := float(x)/CONTROL_DENSITY
+	var lat := float(y)/CONTROL_DENSITY
+	var h := dem_at(lon,lat)
+	var kind := landform_kind(lon,lat,h)
+	# 等米距四邻域。控制点始终取全球底图，不看本区有没有高分辨率栅格。
+	var dx := 1300.0/(111320.0*maxf(0.02,cos(deg_to_rad(lat))))
+	var dy := 1300.0/110540.0
+	# 第二圈识别宽阔山群的肩坡和分水岭，避免把高原中心仅按海拔拔成山峰。
+	var span := 3.0
+	var breadth := maxf(absf(dem_at(lon+span*dx,lat)-h),absf(dem_at(lon-span*dx,lat)-h))
+	breadth = maxf(breadth,maxf(absf(dem_at(lon,lat+span*dy)-h),absf(dem_at(lon,lat-span*dy)-h)))
+	var value := _relief.control(kind,dem_at(lon+dx,lat),dem_at(lon-dx,lat),
+			dem_at(lon,lat+dy),dem_at(lon,lat-dy),h,breadth)
+	cache[key] = value
+	return value
 
 
-## 该格子里放哪些模块（确定性：只由格子坐标决定）
-static func _cell_stamps(cx: int, cy: int) -> Array:
-	var key := Vector2i(cx, cy)
-	if _tl("_cell_cache").has(key):
-		return _tl("_cell_cache")[key]
-	_ensure_stamps()
-	var out: Array = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(key) ^ 0x9E3779B9
-
-	# 该格子的宏观海拔与纬度（决定放山还是放丘）
-	var clat := ((float(cy) + 0.5) * CELL_M) / 110540.0
-	var clon := ((float(cx) + 0.5) * CELL_M) / 111320.0
-	var hh := macro_height(clon, clat)
-
-	var n := 0
-	if hh > 1500.0:
-		n = 2
-	elif hh > 700.0:
-		n = rng.randi_range(1, 2)
-	elif hh > 250.0:
-		n = 1 if rng.randf() < 0.75 else 0
-	else:
-		n = 1 if rng.randf() < 0.35 else 0
-
-	for i in n:
-		var kind := 4
-		var amp := 12.0
-		if hh > 2600.0:
-			kind = [0, 0, 1, 1, 3, 5][rng.randi_range(0, 5)]
-			amp = rng.randf_range(140.0, 240.0)
-		elif hh > 1500.0:
-			kind = [0, 1, 2, 3, 5][rng.randi_range(0, 4)]
-			amp = rng.randf_range(90.0, 170.0)
-		elif hh > 700.0:
-			kind = [0, 1, 2, 4][rng.randi_range(0, 3)]
-			amp = rng.randf_range(40.0, 90.0)
-		elif hh > 250.0:
-			kind = [2, 4, 5][rng.randi_range(0, 2)]
-			amp = rng.randf_range(15.0, 40.0)
-		else:
-			kind = [2, 4][rng.randi_range(0, 1)]
-			amp = rng.randf_range(6.0, 18.0)
-		# 谷地是负高度
-		if kind == 2:
-			amp = -amp * 0.8
-
-		var size := rng.randf_range(950.0, 1500.0)
-		var sx := (float(cx) + rng.randf_range(0.28, 0.72)) * CELL_M
-		var sy := (float(cy) + rng.randf_range(0.28, 0.72)) * CELL_M
-		out.append({
-			"kind": kind, "amp": amp, "size": size,
-			"x": sx, "y": sy, "rot": rng.randf() * TAU,
-			"cos": cos(rng.randf() * TAU), "sin": sin(rng.randf() * TAU),
-		})
-	_tl("_cell_cache")[key] = out
-	return out
-
-
-## 查询某点被模块抬升/压低多少米
-static func stamps_height(lon: float, lat: float) -> float:
-	if STAMP_SCALE <= 0.0:
-		return 0.0
-	var mx := lon * 111320.0
-	var my := lat * 110540.0
-	var cx := int(floor(mx / CELL_M))
-	var cy := int(floor(my / CELL_M))
-	var add := 0.0
-	for dy in [-1, 0, 1]:
-		for dx in [-1, 0, 1]:
-			for s in _cell_stamps(cx + dx, cy + dy):
-				var px: float = mx - float(s["x"])
-				var py: float = my - float(s["y"])
-				var c: float = s["cos"]
-				var sn: float = s["sin"]
-				# 反向旋转到模块局部坐标
-				var lx := px * c + py * sn
-				var ly := -px * sn + py * c
-				var half: float = float(s["size"]) * 0.5
-				var u := lx / half
-				var v := ly / half
-				if absf(u) > 1.0 or absf(v) > 1.0:
-					continue
-				var w := 1.0 - smoothstep(0.74, 1.0, maxf(absf(u), absf(v)))
-				add += _sample_stamp(int(s["kind"]), u, v) * float(s["amp"]) * w * STAMP_SCALE
-	return add
+static func relief_at(lon: float, lat: float) -> float:
+	if _relief == null:
+		prepare_relief()
+	var x := lon*CONTROL_DENSITY
+	var y := lat*CONTROL_DENSITY
+	var i := floori(x)
+	var j := floori(y)
+	var cache := _tl("relief")
+	if cache.size() > 32768:
+		cache.clear()
+	var a := _control(i,j,cache)
+	var b := _control(i+1,j,cache)
+	var c := _control(i,j+1,cache)
+	var d := _control(i+1,j+1,cache)
+	return _relief.sample(lon,lat,a,b,c,d,smoothstep(0.0,1.0,x-i),smoothstep(0.0,1.0,y-j))
 
 
 # =====================================================================
@@ -1249,8 +1053,6 @@ static func _tl(name: String) -> Dictionary:
 	_tl_mutex.unlock()
 	return d
 
-static var _lf_cache := {}
-
 static func landform_kind(lon: float, lat: float, h: float) -> int:
 	# 按 0.005°（约 500 m）格子缓存：地貌类型在公里尺度上才变，
 	# 逐点重算 4 次 dem_at + 2 次 vnoise + moist_at 是最大的热点（实测 40.7 µs）
@@ -1265,7 +1067,6 @@ static func landform_kind(lon: float, lat: float, h: float) -> int:
 	var k := _landform_kind_raw(cx, cy, dem_at(cx, cy))
 	c[key] = k
 	return k
-
 
 
 static func _landform_kind_raw(lon: float, lat: float, h: float) -> int:
@@ -1303,7 +1104,6 @@ static func _landform_kind_raw(lon: float, lat: float, h: float) -> int:
 	var h_s := dem_at(lon, lat - dd)
 	var km := dd * 111.0
 	var slope := sqrt(pow((h_e - h_w) / (2.0 * km), 2.0) + pow((h_n - h_s) / (2.0 * km), 2.0))
-	_tl("_lf_slope")[int(round(lon * 200.0)) * 1000003 + int(round(lat * 200.0))] = slope
 	var hi := maxf(maxf(h_e, h_w), maxf(h_n, h_s))
 	var lo := minf(minf(h_e, h_w), minf(h_n, h_s))
 	var relief := hi - lo
@@ -1448,296 +1248,6 @@ static func _near_sea(lon: float, lat: float, deg: float = 0.5) -> bool:
 	return false
 
 
-## 局部地貌：域扭曲 + 脊状多重分形。
-## 不追求和真实地形一致，只要求在玩家周围长出血肉：山有脊、谷有沟、平原是缓丘。
-static func landform(lon: float, lat: float, h: float) -> float:
-	var mx := lon * 111320.0 * cos(deg_to_rad(lat))
-	var my := lat * 110540.0
-	# 域扭曲：让山脊不是直的
-	var w1 := _fbm(mx * 0.00033, my * 0.00033, 6101, 3)
-	var w2 := _fbm(mx * 0.00033 + 7.3, my * 0.00033 - 2.1, 6102, 3)
-	var wx := mx + (w1 - 0.5) * 3000.0
-	var wy := my + (w2 - 0.5) * 3000.0
-
-	# 脊状多重分形（5 个倍频，1/f）
-	var r := 0.0
-	var amp := 0.55
-	var freq := 0.00038
-	var tot := 0.0
-	for i in 5:
-		var v := 1.0 - absf(_vnoise(wx * freq, wy * freq, 7100 + i) * 2.0 - 1.0)
-		r += v * amp
-		tot += amp
-		amp *= 0.52
-		freq *= 2.15
-	r /= tot
-
-	# 振幅按地形类别：这就是“这里是山 / 丘陵 / 平原”的区别
-	var amp_m := 8.0
-	if h > 2600.0:
-		amp_m = 85.0
-	elif h > 1500.0:
-		amp_m = 62.0
-	elif h > 700.0:
-		amp_m = 34.0
-	elif h > 250.0:
-		amp_m = 18.0
-	# 脊线本身再抬一点，沟谷压低，形成“山脊—山谷”
-	var shape := pow(r, 1.35)
-	return (shape - 0.48) * 2.0 * amp_m
-
-
-static var _dc_cache := {}
-
-static func detail_coarse(lon: float, lat: float, h: float) -> float:
-	if h < -2.0:
-		return 0.0
-	# 世界对齐的 0.001°（约 100 m）整数格缓存：相邻瓦片落在同一格，取值一致
-	var key := int(round(lon * 1000.0)) * 1000003 + int(round(lat * 1000.0))
-	var c2 := _tl("dc")
-	if c2.has(key):
-		return float(c2[key])
-	if c2.size() > 400000:
-		c2.clear()
-	var cx := roundf(lon * 1000.0) / 1000.0
-	var cy := roundf(lat * 1000.0) / 1000.0
-	# 实测栅格已有山脊和沟谷。覆盖区淡出原来用来填补 2.4 km 空白的粗起伏。
-	var amount := 0.0
-	for area in _regions:
-		amount = maxf(amount,area.weight(cx,cy))
-	var v := 0.0 if amount >= 1.0 else landform(cx,cy,dem_at(cx,cy))*(1.0-amount)
-	c2[key] = v
-	return v
-
-
-# =====================================================================
-#  地形特征（近场崎岖度的来源）
-#  噪声是各向同性的，加多大振幅都只是"大起伏的缓坡"。要像骑砍战场那样
-#  有平缓有崎岖，必须有"单元 + 边界"：断崖、冲沟、山脊、阶地、岩体、洼地。
-#  这些特征按 1.2 km 的格网逐格生成（每格 0～1 个），按地貌类型选型，
-#  只在近场（spacing < 260 m）生效 —— 远场会混叠，地图也不该显示它。
-# =====================================================================
-const FEAT_CELL := 1200.0
-
-
-
-static func _hash2(ix: int, iz: int, salt: int) -> int:
-	var n := ix * 374761393 + iz * 668265263 + salt * 1442695041
-	n = (n ^ (n >> 13)) * 1274126177
-	return absi(n ^ (n >> 16))
-
-
-## 特征格网：按纬度带切行，行内按该纬度的米宽切列（避免高纬东西向被拉长）
-static func _feat_cell(lon: float, lat: float) -> Vector2i:
-	var row := int(floor(lat * 110540.0 / FEAT_CELL))
-	var lat_c := (float(row) + 0.5) * FEAT_CELL / 110540.0
-	var w := FEAT_CELL / (111320.0 * maxf(cos(deg_to_rad(lat_c)), 0.05))
-	return Vector2i(int(floor(lon / w)), row)
-
-
-static func _feat_geom(cell: Vector2i) -> Vector4:
-	var lat_c := (float(cell.y) + 0.5) * FEAT_CELL / 110540.0
-	var w := FEAT_CELL / (111320.0 * maxf(cos(deg_to_rad(lat_c)), 0.05))
-	return Vector4(float(cell.x) * w, lat_c + 0.5 * FEAT_CELL / 110540.0, w,
-			FEAT_CELL / 110540.0)
-
-
-## 格子里有什么特征（每格只算一次，缓存在字典里）
-static func _feature_of(cell: Vector2i) -> Dictionary:
-	var key: int = cell.x * 1000003 + cell.y
-	var cache := _tl("_feat_cache")
-	if cache.has(key):
-		return cache[key]
-	var g := _feat_geom(cell)
-	var lon_c: float = g.x + g.z * 0.5
-	var lat_c: float = g.y - g.w * 0.5
-	var d := {}
-	# 78% 的格子放一个特征（1.2 km 格，约 0.65 个/km²）
-	if _hash2(cell.x, cell.y, 11) % 100 >= 78:
-		cache[key] = d
-		return d
-	var r1 := float(_hash2(cell.x, cell.y, 23) % 10000) * 0.0001
-	var r2 := float(_hash2(cell.x, cell.y, 37) % 10000) * 0.0001
-	var r3 := float(_hash2(cell.x, cell.y, 53) % 10000) * 0.0001
-	var r4 := float(_hash2(cell.x, cell.y, 71) % 10000) * 0.0001
-	var hx := _hash2(cell.x, cell.y, 89)
-	# 按地貌类型 + 局部坡度选型（坡度决定"该长什么"：平的地方出台地/洼地，陡的地方出崖/脊）
-	var lf := kind_baked(lon_c, lat_c)
-	var gx1 := (macro_height(lon_c + 0.006, lat_c) - macro_height(lon_c - 0.006, lat_c)) / 1336.0
-	var gz1 := (macro_height(lon_c, lat_c + 0.006) - macro_height(lon_c, lat_c - 0.006)) / 1326.0
-	var slope := sqrt(gx1 * gx1 + gz1 * gz1) * 100.0
-	# 局部起伏（±1.2 km 内的高差）用来缩放特征幅度：起伏小的地方别塞大山脊
-	var h1 := macro_height(lon_c + 0.011, lat_c)
-	var h2 := macro_height(lon_c - 0.011, lat_c)
-	var h3 := macro_height(lon_c, lat_c + 0.011)
-	var h4 := macro_height(lon_c, lat_c - 0.011)
-	var hc := macro_height(lon_c, lat_c)
-	var relief: float = maxf(maxf(h1, h2), maxf(maxf(h3, h4), hc)) - minf(minf(h1, h2), minf(minf(h3, h4), hc))
-	var rs: float = clampf(relief / 90.0, 0.35, 1.25)
-	var t := 3
-	if slope < 2.5:
-		# 平坦区：阶地要少（真实台地不会一格一片），荒漠/沙地只出洼地
-		match lf:
-			12, 19, 25, 6, 13, 15, 26, 27:
-				t = 5
-			_:
-				t = 3 if hx % 10 < 2 else 2      # 阶地只留 20%，其余给冲沟
-	elif slope < 9.0:
-		match lf:
-			2, 18, 21, 22:
-				t = [1, 4, 0][hx % 3]
-			12, 19, 25:
-				t = [4, 1][hx % 2]
-			_:
-				t = [2, 3, 1][hx % 3]
-	else:
-		match lf:
-			12, 19, 25:
-				t = [4, 1][hx % 2]
-			_:
-				t = [1, 0, 4][hx % 3]
-	var hgt := 0.0
-	var wid := 0.0
-	var leng := 0.0
-	match t:
-		0:
-			hgt = (6.0 + 26.0 * r3) * rs
-			wid = 40.0 + 90.0 * r4
-			leng = 220.0 + 380.0 * r3
-		1:
-			hgt = (4.0 + 18.0 * r3) * rs
-			wid = 6.0 + 14.0 * r4
-			leng = 120.0 + 300.0 * r3
-		2:
-			hgt = (3.0 + 13.0 * r3) * rs
-			wid = 10.0 + 26.0 * r4
-			leng = 150.0 + 350.0 * r3
-		3:
-			hgt = (2.0 + 9.0 * r3) * rs
-			wid = 12.0 + 30.0 * r4
-			leng = 180.0 + 300.0 * r3
-		4:
-			hgt = (5.0 + 18.0 * r3) * rs
-			wid = 18.0 + 40.0 * r4
-			leng = wid
-		5:
-			hgt = (4.0 + 16.0 * r3) * rs
-			wid = 25.0 + 60.0 * r4
-			leng = wid
-	# 区域走向：低频噪声给出连贯的"坡向"，同一片区的冲沟/断崖大致平行
-	var ang: float = _vnoise(lon_c * 0.02, lat_c * 0.02, 333) * TAU * 2.0 \
-			+ (r2 - 0.5) * 0.6
-	var ox: float = g.z * 0.5 * 111320.0 * cos(deg_to_rad(lat_c)) + (r1 - 0.5) * 380.0
-	var oz: float = g.w * 0.5 * 110540.0 + (r2 - 0.5) * 380.0
-	d = {
-		"t": t, "H": hgt, "W": wid, "L": leng, "ox": ox, "oz": oz,
-		"c": cos(ang), "s": sin(ang), "ph": r4 * TAU * 3.0,
-		"plateau": macro_height(lon_c, lat_c) + (r3 - 0.5) * 6.0,
-	}
-	cache[key] = d
-	return d
-
-
-## 特征带来的高度增量（米）。spacing 为采样间距：远场淡出，避免混叠。
-## 注意：不要在这里加"当前格"静态缓存 —— 地形网格是分线程算的，静态量会被别的线程串掉。
-## _feature_of() 的格子缓存由主线程 prewarm_features() 预热，worker 只读。
-static func prewarm_features(lon: float, lat: float, radius_m: float) -> void:
-	var row0 := int(floor((lat - radius_m / 110540.0) * 110540.0 / FEAT_CELL))
-	var row1 := int(floor((lat + radius_m / 110540.0) * 110540.0 / FEAT_CELL))
-	for row in range(row0, row1 + 1):
-		var lat_c := (float(row) + 0.5) * FEAT_CELL / 110540.0
-		var w := FEAT_CELL / (111320.0 * maxf(cos(deg_to_rad(lat_c)), 0.05))
-		var dlon := radius_m / (111320.0 * maxf(cos(deg_to_rad(lat_c)), 0.05))
-		var col0 := int(floor((lon - dlon) / w))
-		var col1 := int(floor((lon + dlon) / w))
-		for col in range(col0, col1 + 1):
-			_feature_of(Vector2i(col, row))
-
-
-static func feat_delta(lon: float, lat: float, h: float, spacing: float) -> float:
-	if h < 1.0:
-		return 0.0            # 水面/海底不放特征（海床不需要沟壑）
-	var amp := 1.0
-	var cell := _feat_cell(lon, lat)
-	var d := _feature_of(cell)
-	if d.is_empty():
-		return 0.0
-	var H: float = float(d["H"])
-	var W: float = float(d["W"])
-	var L: float = float(d["L"])
-	var ph: float = float(d["ph"])
-	if spacing > 0.0:
-		# 大特征（高 >10 m 或长 >240 m）撑到 3–6 km，小特征 1.5 km 淡掉：
-		# 否则远山上一片 20 m 的坎在网格间距 150 m 时闪成噪点
-		var big := 1.0 if (H > 10.0 or L > 240.0) else 0.0
-		amp = 1.0 - smoothstep(lerpf(90.0, 230.0, big), lerpf(260.0, 560.0, big), spacing)
-		if amp <= 0.002:
-			return 0.0
-	var ca := cos(deg_to_rad(lat))
-	var g := _feat_geom(cell)
-	var mx := (lon - g.x) * 111320.0 * ca
-	var mz := (g.y - lat) * 110540.0
-	var c_ang: float = float(d["c"])
-	var s_ang: float = float(d["s"])
-	var du := mx - float(d["ox"])
-	var dv := mz - float(d["oz"])
-	var u := du * c_ang + dv * s_ang
-	var v := -du * s_ang + dv * c_ang
-	var plateau: float = float(d["plateau"])
-	var r := 0.0
-	match int(d["t"]):
-		0:
-			# 山脊：脊线摆动 + 两侧支脊，端部收细（用乘法代替 pow/exp，GDScript 里这些都是函数调用）
-			var w2 := W * (1.0 + 0.35 * sin(u * 0.012 + ph))
-			var q := 1.0 - absf(v) / w2
-			var core := 0.0
-			if q > 0.0:
-				core = q * q * sqrt(q)
-			var spur := 0.0
-			for i in 2:
-				var uu := (u - (float(i) * 2.0 - 1.0) * L * 0.45) / (L * 0.22)
-				if absf(uu) > 3.0:
-					continue
-				var vv := (absf(v) - W * (0.55 + 0.25 * float(i))) / (W * 0.45)
-				spur = maxf(spur, 0.55 * core / ((1.0 + vv * vv) * (1.0 + uu * uu)))
-			r = H * maxf(core, spur) * (1.0 - smoothstep(L * 0.7, L, absf(u)))
-		1:
-			# 断崖：崖面 + 崖顶平台 + 崖脚倒石堆
-			var step := smoothstep(-W * 0.5, W * 0.5, v)
-			var mask := (1.0 - smoothstep(L * 0.7, L, absf(u))) \
-					* (1.0 - smoothstep(W * 2.5, W * 7.0, absf(v)))
-			var tz2 := maxf(-v - W * 1.2, 0.0) / (W * 2.2)
-			var talus := 0.22 / (1.0 + tz2 * tz2)
-			r = ((step - 0.5) + talus) * H * mask
-		2:
-			# 冲沟：越往下游越深越宽（汇水），沟口带冲积扇
-			var tp := clampf(u / L * 0.5 + 0.5, 0.0, 1.0)      # 0 沟头 1 沟口
-			var ww := W * (0.45 + 0.9 * tp)
-			var v0 := 0.9 * ww * sin(u * 0.014 + ph)
-			var dd := (v - v0) / ww
-			var depth := H * (0.35 + 0.75 * tp)
-			var fu := (u - L * 0.72) / (L * 0.30)
-			var fv := v / (W * 3.2)
-			var fan := 0.0
-			if absf(fu) < 3.5 and absf(fv) < 3.5:
-				fan = 0.5 * depth / ((1.0 + fu * fu) * (1.0 + fv * fv))
-			r = (-depth / (1.0 + dd * dd * 1.4427) + fan) \
-					* (1.0 - smoothstep(L * 0.75, L * 1.05, absf(u)))
-		3:
-			var rr := sqrt(u * u + v * v) / W
-			var m3 := 1.0 - smoothstep(0.55, 1.0, rr)
-			r = (plateau - h) * m3 * 0.60
-		4:
-			var au := u / W
-			var av := v / (W * 0.75)
-			var r4 := sqrt(au * au + av * av)
-			r = H * (1.0 - smoothstep(0.55, 1.0, r4)) * (0.85 + 0.15 * sin(u * 0.25))
-		5:
-			var r5 := sqrt(u * u + v * v) / W
-			r = -H * (1.0 - smoothstep(0.0, 1.0, r5))
-	return r * amp
-
-
 ## spacing 为网格顶点间距（米）：间距多大，就只保留能分辨的尺度，避免混叠。
 ## spacing <= 0 表示全精度（玩家位置、植被、小地图）。
 ## 河槽深度（m）：由 tools/map/build_river_carve.py 生成，16384x8192，单位 0.05 m
@@ -1762,7 +1272,6 @@ static func _carve_at(lon: float, lat: float) -> float:
 
 
 const RiverSurface := preload("res://scripts/world/river_surface.gd")
-
 
 
 ## 预加载用：不挖槽的地形高度
@@ -1837,44 +1346,6 @@ static func _levels_checksum() -> float:
 	return acc
 
 
-static func _min3(a: float, b: float, c: float) -> float:
-	return minf(a, minf(b, c))
-
-
-## 挖完槽后的收尾：河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）。
-## 河道挖槽本身已经并进 detail_fine 那一套位移，这里只剩这个夹紧。
-static func _finish_carve(h: float) -> float:
-	if h > 1.0 and h < 0.8:
-		return 0.8
-	return h
-
-
-## 城内起伏（只在标了 relief 的都城）：墙根与中轴保持平，中间轻轻起伏
-static func city_relief(lon: float, lat: float) -> float:
-	_ensure_grade()
-	var k := _grade_key(lon, lat)
-	if not _grade_cells.has(k):
-		return 0.0
-	var val := 0.0
-	for idx in (_grade_cells[k] as PackedInt32Array):
-		var g: Dictionary = _grade[idx]
-		if not bool(g.get("relief", false)):
-			continue
-		var half: float = float(g["half"])
-		var dx: float = (lon - float(g["lon"])) * 111320.0 * float(g["cos"])
-		var dy: float = (lat - float(g["lat"])) * 110540.0
-		var d: float = maxf(absf(dx), absf(dy))
-		if d > half * 0.95:
-			continue
-		var n: float = _fbm(dx / 380.0, dy / 380.0, 911, 3) - 0.5
-		if d < half * 0.94:
-			var taper: float = smoothstep(half * 0.05, half * 0.18, d) * (1.0 - smoothstep(half * 0.55, half * 0.72, d))
-			# 靠城墙 200 m 内强制收平：地形网格 ~48 m 一格，插值会把城内高点带过墙线
-			var wall_clear: float = smoothstep(20.0, 200.0, half - d)
-			val += n * 2.0 * 1.2 * taper * wall_clear
-	return val
-
-
 ## 是否落在任一已平整的定居点范围内（城内不长野树）
 static func in_settlement(lon: float, lat: float) -> bool:
 	_ensure_grade()
@@ -1890,42 +1361,23 @@ static func in_settlement(lon: float, lat: float) -> bool:
 	return false
 
 
-static func height_ll_base(lon: float, lat: float, spacing: float) -> float:
-	# 去 LOD 化：高度只由世界坐标决定，与网格密度无关（否则相邻瓦片共享边界会有 2 m 级裂缝）
-	spacing = 0.0
+## 地图缩放、视距和地块精度只决定采样点的数量。同一位置共享同一个高度。
+static func height_ll_base(lon: float, lat: float, _spacing: float) -> float:
 	var cb := city_blend(lon, lat)
-	var h := _macro(lon, lat, cb)
-	# 定居点（都/城）平整：权重内把地形拉到城台高程，细节同步压掉
 	var sb := settlement_blend(lon, lat)
-	if sb.x > 0.001:
+	var h := _macro(lon, lat, cb)
+	if sb.x > 0.0:
 		h = lerpf(h, sb.y, sb.x)
-	var dscale := (1.0 - cb.x) * (1.0 - sb.x)   # 城市内地面保持平整
-	if dscale <= 0.001:
-		return h + city_relief(lon, lat)
-	if spacing <= 0.0:
-		var w_near := RiverSurface.detail_weight(lon, lat)
-		var hn := h + (detail_fine(lon, lat, h) * w_near + detail_coarse(lon, lat, h)
-				+ stamps_height(lon, lat)) * dscale + feat_delta(lon, lat, h, spacing) * dscale
-		return _finish_carve(hn) + city_relief(lon, lat)
-	var f := 1.0 - smoothstep(180.0, 900.0, spacing)
-	var c := 1.0 - smoothstep(1200.0, 3500.0, spacing)
-	var w_near2 := RiverSurface.detail_weight(lon, lat)
-	# detail_fine 只算一次：河道断面也在这一个位移项里
-	var df := 0.0
-	var need_fine := (f > 0.002 and w_near2 > 0.002)
-	if need_fine:
-		df = detail_fine(lon, lat, h)
-	if need_fine:
-		h += df * f * dscale * w_near2
-	if c > 0.002:
-		h += detail_coarse(lon, lat, h) * c * dscale
-		h += stamps_height(lon, lat) * c * dscale
-	# 3 km 以外地貌特征衰减到几乎为 0，直接跳过（feat_delta 每次约 0.05 ms）
-	if spacing < 3000.0:
-		h += feat_delta(lon, lat, h, spacing) * dscale
-	# 河槽不能把陆地压到海平面以下（否则会被当成水面/淹没）
-	return _finish_carve(h) + city_relief(lon, lat)
-
+	var weight := (1.0-cb.x)*(1.0-sb.x)
+	# 海面附近连续收小振幅，保留内陆低于海平面的盆地。河床和岸坡由下游统一塑形。
+	if h < 12.0 and not _in_deep_basin(lon,lat):
+		weight *= smoothstep(0.0,12.0,h)
+	if weight > 0.0:
+		var delta := relief_at(lon,lat)*weight
+		if h > 0.0 and delta < 0.0:
+			delta = maxf(delta,-0.90*h)
+		h += delta
+	return h
 
 
 ## 河谷走廊（标准 L2）：只在这里挖一次，基准取 height_ll_base（不含河）
@@ -2222,7 +1674,7 @@ static func bake_map(w: int, hgt: int) -> Array:
 				var oxm := ((oxc % w) + w) % w
 				var olon := -180.0 + (float(oxm) + 0.5) * lon_step
 				var ow := overlay_weight(olon, olat)
-				if ow > 0.001:
+				if ow > 0.0:
 					var oidx := oy * w + oxm
 					heights[oidx] = lerpf(heights[oidx], overlay_at(olon, olat), ow)
 
@@ -2297,7 +1749,6 @@ static func bake_map(w: int, hgt: int) -> Array:
 			var shade := 0.60 - (sx * 0.60 + sy * 0.80) * 0.0032
 			shade = clampf(shade, 0.22, 1.0)
 			sb[idx] = int(shade * 255.0)
-
 
 
 	var img := Image.create_from_data(cw, ch, false, Image.FORMAT_RGB8, colbuf)

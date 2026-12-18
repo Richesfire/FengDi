@@ -1,5 +1,5 @@
 extends SkeletonModifier3D
-## IAS 取物覆盖右臂，盾牌独用一条正反播的左臂片。行走、跳跃和骑乘保留原动作，挂件在源片的取物帧交接。
+## 主手和盾各自推进，接触实物时才切挂点。行走、跳跃和骑乘保留原动作。
 const SET: AnimationLibrary = preload("res://action/animations/ias_single.res")
 const POLE_SET: AnimationLibrary = preload("res://action/animations/ias_pole.res")
 const POLEARM_SET: AnimationLibrary = preload("res://action/animations/ias_polearm.res")
@@ -13,6 +13,7 @@ const LEFT_ARM := ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand"]
 const SHIELD_CLIP := Rig.SHIELD_CLIP
 const SHIELD := "switch_shield"
 const FADE := 0.13
+const BODY_FADE := .19
 const REACH := Profile.REACH
 signal transferred(kind: String)
 signal finished(kind: String)
@@ -47,19 +48,75 @@ var _base_height := 0.0
 var _base_center := 0.0
 var _overlay := 0.0
 var _pose_time := 0.0
-var _pose: Animation
 var _prior := {}
 var _crossfade := 0.0
 var _traces := false
-var _off_item := ""
-var _off_gap := 0.0
 var _face_track := -1
 var _pivot_track := -1
+
+
+# 每只手只保留正在做的这一件事。time 沿同一条「空手 → 接触 → 握持」时间轴，
+# 改主意时只改方向，不重播起手，也不把中途滚过的武器排成队。
+class Reach:
+	var item := ""
+	var kind := ""
+	var clip := ""
+	var pose: Animation
+	var taking := false
+	var attached := false
+	var time := 0.0
+	var contact := 0.0
+	var duration := 0.0
+	var start := {}
+	var gap := 0.0
+	var grip := Vector3.ZERO
+	var turns := {}
+
+	# 走动时起点也在更新。跨过 180 度仍沿上一帧的旋向，不在半途改走另一侧。
+	func blend(slot: int, a: Basis, b: Basis, u: float) -> Basis:
+		var delta := (b * a.inverse()).get_rotation_quaternion()
+		var previous: Quaternion = turns.get(slot, Quaternion.IDENTITY)
+		if delta.dot(previous) < 0.0:
+			delta = -delta
+		turns[slot] = delta
+		return Basis(Quaternion.IDENTITY.slerpni(delta, u)) * a
+
+	func remaining() -> float:
+		if attached != taking:
+			return absf(time - contact)
+		return duration - time if taking else time
+
+	func sample() -> float:
+		if kind in ["shield", "bow"]:
+			return time * pose.length / duration
+		if kind == "arrow":
+			return clampf(time - contact, 0.0, pose.length)
+		var t := maxf(0.0, (time - contact) / (duration - contact))
+		# 背取片中段转腕快，首尾有停留。把时间留给越过肩峰的弧线。
+		if clip == "switch_up":
+			t += .048 * sin(TAU * t)
+		return t * pose.length
+
+	func weight() -> float:
+		if kind == "arrow":
+			return smoothstep(0.0, FADE, minf(time, duration - time))
+		if kind in ["shield", "bow"]:
+			return smoothstep(0.0, .135, minf(time, duration - time))
+		return smoothstep(0.0, contact, time) * smoothstep(0.0, .142, duration - time)
+
+var _main: Reach
+var _off: Reach
+var _last := {}
+var _upper: Array[int] = []
+var _chest: int
 
 
 func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree) -> void:
 	_actor = actor
 	_sk = skeleton
+	_chest = _sk.find_bone(Rig.CHEST)
+	for bone in Ranged.UPPER:
+		_upper.append(_sk.find_bone(bone))
 	name = "LoadoutMotion"
 	skeleton.add_child(self)
 	_ap = tree.get_node(tree.anim_player)
@@ -193,7 +250,7 @@ func clip_for(state: String) -> String:
 func _bind_style(id: String, off: String, smooth: bool) -> void:
 	current_id = id
 	held = Profile.kind(id) if id != "" else "empty"
-	current_off = off if (id == "" or Profile.accepts_shield(id)) and off in _rack and Profile.kind(off) == "shield" else ""
+	current_off = off if (id == "" or Profile.accepts_shield(id)) and (off in _rack or off == current_off) and Profile.kind(off) == "shield" else ""
 	shield = current_off != ""
 	rig.present(_visible_rack(), current_id, current_off, _quiver, smooth)
 	for state: String in _nodes:
@@ -223,11 +280,22 @@ func _bind_style(id: String, off: String, smooth: bool) -> void:
 				var stance := old.trim_suffix("_weapon").trim_suffix("_empty")
 				var goal := stance + ("_weapon" if _actor.get("has_weapon") else "_empty")
 				if _moves.has_node(goal) and old != goal:
-					playback.start(goal)
+					if smooth:
+						# 同步到当前步态相位，不让换武器把跑步重置到第一帧。
+						if not _moves.has_transition(old, goal):
+							var edge := AnimationNodeStateMachineTransition.new()
+							edge.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_SYNC
+							edge.xfade_time = FADE
+							edge.reset = false
+							_moves.add_transition(old, goal, edge)
+						playback.travel(goal)
+					else:
+						playback.start(goal)
 					_actor.set("last_anim_state", goal)
 
 
 func equip(items: Array, main: String, off: String, arrows: String, place: String, animate: bool) -> void:
+	var changed := _rack != items or _quiver != place
 	_rack = items.duplicate()
 	_want_id = main if main in items and Profile.primary(main) else ""
 	_want_off = off if off in items and Profile.kind(off) == "shield" and (_want_id == "" or Profile.accepts_shield(_want_id)) else ""
@@ -240,146 +308,333 @@ func equip(items: Array, main: String, off: String, arrows: String, place: Strin
 		cancel()
 		return
 	if busy():
+		if changed:
+			rig.present(_visible_rack(), current_id, current_off, _quiver, true)
+		if _main and _main.kind != "arrow":
+			_main.taking = _main.item == _want_id
+		if _off:
+			_off.taking = _off.item == _want_off
+		_plan()
 		return
 	if current_id == _want_id and current_off == _want_off:
 		_bind_style(current_id, current_off, true)
 		return
 	rig.present(_visible_rack(), current_id, current_off, _quiver, true)
-	_continue()
+	_plan()
 
 
 func _visible_rack() -> Array:
 	# 衣箱中卸下的旧物要保留到各自的交接帧。
 	var visible := _rack.duplicate()
-	for id in [current_id, current_off]:
+	for id in [current_id, current_off, _main.item if _main and _main.kind != "arrow" else "", _off.item if _off else ""]:
 		if id != "" and id not in visible:
 			visible.append(id)
 	return visible
 
 
-func _continue() -> void:
-	if current_off != "" and current_off != _want_off:
-		_start("put", "shield")
-	elif current_id != _want_id:
-		if current_id != "":
-			_start("put", held)
-		else:
-			_start("take", target)
-	elif current_off != _want_off:
-		_start("take", "shield")
+func _reach(kind: String, id: String, taking: bool, chain := false) -> Reach:
+	var r := Reach.new()
+	r.kind = kind
+	r.item = id
+	r.taking = taking
+	r.attached = not taking
+	if kind in ["shield", "bow"]:
+		# 背弓也交给左手。借用同一条探背轨迹，手掌对准弓把，不读盾面的转动。
+		r.clip = SHIELD
+		r.pose = SHIELD_CLIP
+		r.duration = .81 if kind == "shield" else .72
+		r.contact = float(r.pose.get_meta("contact")) * r.duration / r.pose.length
+		if kind == "shield":
+			for entry in _visible_rack():
+				if entry == id:
+					break
+				if Profile.kind(entry) == "shield":
+					r.gap += .066
 	else:
-		_bind_style(current_id, current_off, true)
-		finished.emit(held)
+		r.clip = REACH[id if kind == "arrow" else kind]
+		r.pose = SET.get_animation(r.clip)
+		if kind == "arrow":
+			r.contact = FADE
+			r.duration = r.pose.length + FADE * 2.0
+		else:
+			r.grip = rig.grip_for(id)
+			r.contact = .20 if kind == "side" else .25
+			r.duration = r.contact + (.355 if kind == "side" else .465)
+	if chain:
+		r.start = _last.duplicate()
+		if kind == "side":
+			r.contact += .035
+			r.duration += .035
+	r.time = 0.0 if taking else r.duration
+	if _traces:
+		print("[换装] ", "take " if taking else "put ", id, " ", r.clip, " ", r.duration, "s")
+	return r
+
+
+func _plan() -> void:
+	# 左右手能各自收放。弓和盾共用左手，双手武器等盾离臂后才能上手。
+	if _main and not _main.taking and not _main.attached and _want_id != "" and _main.item != _want_id \
+			and _main.kind != "bow" and target != "bow" and (current_off == "" or Profile.accepts_shield(_want_id)):
+		# 同手换装直接从松手姿势接过去，不先放下再重新举起。
+		_main = _reach(target, _want_id, true, true)
+	if _main == null and current_id != _want_id:
+		if current_id != "":
+			_main = _reach(held, current_id, false)
+		elif (current_off == "" or Profile.accepts_shield(_want_id)) and (target != "bow" or _off == null):
+			_main = _reach(target, _want_id, true)
+	if _off == null and current_off != _want_off:
+		if current_off != "":
+			_off = _reach("shield", current_off, false)
+		elif (current_id == "" or Profile.accepts_shield(current_id)) and (_main == null or _main.kind != "bow"):
+			_off = _reach("shield", _want_off, true)
+	_sync_action()
+
+
+func _sync_action() -> void:
+	var r := _main if _main else _off
+	if not r:
+		action = ""
+		active_clip = ""
+		_overlay = 0.0
+		return
+	action = "arrow" if r.kind == "arrow" else ("take" if r.taking else "put")
+	active_clip = r.clip
+	_elapsed = r.time if r.taking else r.duration - r.time
+	_duration = r.duration
+	_overlay = r.weight()
+	_pose_time = r.sample()
+	_transferred = r.attached == r.taking
 
 
 func retrieve_arrow(source: String) -> bool:
 	if busy() or held != "bow" or _arrows == "" or source != _quiver:
 		return false
 	rig.fetched.visible = false
-	_start("arrow", source)
+	_main = _reach("arrow", source, true)
+	_sync_action()
 	return true
-
-
-func _start(verb: String, kind: String) -> void:
-	action = verb
-	if kind == "shield":
-		active_clip = SHIELD
-		_pose = SHIELD_CLIP
-		_off_item = current_off if verb == "put" else _want_off
-		_off_gap = 0.0
-		for id in _visible_rack():
-			if id == _off_item:
-				break
-			if Profile.kind(id) == "shield":
-				_off_gap += .066
-	else:
-		active_clip = REACH[kind]
-		_pose = SET.get_animation(active_clip)
-	_elapsed = 0.0
-	_duration = _pose.length + FADE * 2.0
-	_transferred = false
-	_overlay = 0.0
-	_pose_time = _pose.length if verb == "put" else 0.0
-	if _traces:
-		print("[换装] ", action, " ", kind, " ", active_clip, " ", _duration, "s")
 
 
 func cancel() -> void:
 	ranged.reset(current_id)
-	_elapsed = 0.0
-	action = ""
-	active_clip = ""
-	_overlay = 0.0
+	_main = null
+	_off = null
+	_sync_action()
 	_crossfade = 0.0
 	_prior.clear()
+	_last.clear()
 	rig.fetched.visible = false
 	_bind_style(_want_id, _want_off, false)
 
 
-func _handoff() -> void:
-	_transferred = true
-	if active_clip == SHIELD:
-		_bind_style(current_id, _off_item if action == "take" else "", false)
-		return
-	if action == "arrow":
+func _handoff(r: Reach) -> void:
+	r.attached = r.taking
+	r.start.clear()
+	if r.kind == "shield":
+		_bind_style(current_id, r.item if r.taking else "", true)
+	elif r.kind == "arrow":
 		rig.fetched.visible = true
 		transferred.emit("arrow")
+	else:
+		# 骨架修饰器执行后会恢复底层姿势，必须从上一帧真正画出来的姿势过渡。
+		_prior = _last.duplicate()
+		for bone: Vector2i in _tracks[r.clip]:
+			_prior.erase(bone.x)
+		_crossfade = BODY_FADE
+		_bind_style(r.item if r.taking else "", current_off, true)
+		transferred.emit(held)
+	if not r.attached and r.item not in _rack and rig.parts.has(r.item):
+		rig.parts[r.item].hide()
+
+
+func _step(r: Reach, dt: float) -> void:
+	r.time = clampf(r.time + (dt if r.taking else -dt), 0.0, r.duration)
+	if r.remaining() > .000001:
 		return
-	_prior.clear()
-	for bone_name in ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "Spine", "Chest", "UpperChest"]:
-		var idx := _sk.find_bone(bone_name)
-		_prior[idx] = _sk.get_bone_pose_rotation(idx)
-	_crossfade = FADE
-	_bind_style("" if action == "put" else _want_id, current_off, true)
-	transferred.emit(held)
+	if r.attached != r.taking:
+		r.time = r.contact
+		_handoff(r)
+		return
+	if r == _off:
+		_off = null
+	else:
+		_main = null
 
 
 func advance(delta: float) -> void:
-	rig.advance(delta)
 	ranged.advance(self, delta)
-	_crossfade = maxf(0.0, _crossfade - delta)
-	if action == "":
-		return
-	_elapsed = minf(_elapsed + delta, _duration)
-	var reverse := action == "put"
-	var t := clampf(_elapsed - FADE, 0.0, _pose.length)
-	_pose_time = _pose.length - t if reverse else t
-	_overlay = smoothstep(0.0, FADE, minf(_elapsed, _duration - _elapsed))
-	var contact := float(_pose.get_meta("contact")) if active_clip == SHIELD else 0.0
-	if not _transferred and _elapsed >= FADE + (_pose.length - contact if reverse else contact):
-		_handoff()
-	if active_clip == SHIELD and current_off == _off_item:
-		# 仅在盾已扣上左臂时读相对姿势。松扣后盾锁在背上，空手继续回位。
-		var turn := _pose.rotation_track_interpolate(_face_track, _pose_time)
-		var pos := _pose.position_track_interpolate(_pivot_track, _pose_time)
-		var xf := Transform3D(Basis(turn), pos)
-		if _off_gap > 0.0:
-			var gap := _off_gap * (1.0 - smoothstep(contact, contact + .25, _pose_time))
-			xf = xf.translated_local(Vector3(0, 0, -gap))
-		rig.parts[current_off].transform = xf
-	if _elapsed >= _duration:
+	# 在交接点切开本帧时间，剩余部分交给下一段，低帧率也不吞掉动作时间。
+	while delta > 0.0 and (_main or _off):
+		var dt := delta
+		if _main:
+			dt = minf(dt, _main.remaining())
+		if _off:
+			dt = minf(dt, _off.remaining())
+		_blend_step(dt)
 		var arrow := action == "arrow"
-		action = ""
-		active_clip = ""
-		_overlay = 0.0
-		if arrow:
-			if ranged.phase == "fetch":
+		if _off:
+			_step(_off, dt)
+		if _main:
+			_step(_main, dt)
+		delta -= dt
+		_plan()
+		if not _main and not _off:
+			# 末帧可能正好跨过片尾。强制落回精确的握持/背挂姿势，不遗留弓的局部腕角。
+			if not arrow:
+				rig.present(_rack, current_id, current_off, _quiver, true)
+			if arrow and ranged.phase == "fetch":
 				ranged._enter("ready")
 			else:
-				finished.emit("arrow")
-		else:
-			_continue()
+				finished.emit("arrow" if arrow else held)
+	_blend_step(delta)
+
+
+func _blend_step(delta: float) -> void:
+	rig.advance(delta)
+	_crossfade = maxf(0.0, _crossfade - delta)
+
+
+# 原骨架的肩、肘、掌分别位于 Shoulder、UpperArm、Hand。只转关节，保留骨长和原片腕向。
+func _place_hand(links: Array, target_pos: Vector3, start: Array = [], weight := 1.0, guide := Vector3.ZERO, r: Reach = null) -> void:
+	var root: int = links[0].x
+	var elbow: int = links[1].x
+	var palm: int = links[3].x
+	var a := _sk.get_bone_global_pose(root)
+	var b := _sk.get_bone_global_pose(elbow)
+	var c := _sk.get_bone_global_pose(palm)
+	var u := b.origin - a.origin
+	var v := c.origin - b.origin
+	var axis := (target_pos - a.origin).normalized()
+	var bend := u.slide(axis).normalized()
+	if not start.is_empty():
+		var from_elbow: Transform3D = start[1]
+		var elbow_axis := from_elbow.origin.lerp(b.origin, weight) - a.origin
+		var travel := smoothstep(0.0, .31, guide.length())
+		if r.clip == "switch_up" or not r.start.is_empty():
+			guide += axis.cross(guide) * .94
+		bend = elbow_axis.lerp(guide, travel).slide(axis).normalized()
+	if axis.is_zero_approx() or bend.is_zero_approx():
+		return
+	var d := clampf(a.origin.distance_to(target_pos), absf(u.length() - v.length()) + .001, u.length() + v.length() - .001)
+	var along := (u.length_squared() - v.length_squared() + d * d) / (2.0 * d)
+	var arm := axis * along + bend * sqrt(maxf(0.0, u.length_squared() - along * along))
+	a.basis = Basis(Quaternion(u.normalized(), arm.normalized())) * a.basis
+	b.origin = a.origin + arm
+	b.basis = Basis(Quaternion(v.normalized(), (axis * d - arm).normalized())) * b.basis
+	c.origin = a.origin + axis * d
+	if not start.is_empty():
+		# 两端都对准同一根肢段后只剩扭转。用原肘位引导，避免肘部掠过轴线时翻面。
+		var first: Transform3D = start[0]
+		var second: Transform3D = start[1]
+		var last: Transform3D = start[2]
+		var turn_a := Quaternion((second.origin - first.origin).normalized(), arm.normalized())
+		var turn_b := Quaternion((last.origin - second.origin).normalized(), (c.origin - b.origin).normalized())
+		a.basis = r.blend(0, Basis(turn_a) * first.basis, a.basis, weight)
+		b.basis = r.blend(1, Basis(turn_b) * second.basis, b.basis, weight)
+		c.basis = r.blend(2, last.basis, c.basis, weight)
+	_sk.set_bone_global_pose(root, a)
+	_sk.set_bone_global_pose(elbow, b)
+	_sk.set_bone_global_pose(palm, c)
+
+
+func _draw_part(r: Reach, links: Array, base: Transform3D, start: Array) -> void:
+	var palm: int = links[3].x
+	var hand := _sk.get_bone_global_pose(palm)
+	var seat := rig.seat_for(r.item)
+	var t := clampf((r.time - r.contact) / (r.duration - r.contact), 0.0, 1.0)
+	var shaft := not r.grip.is_zero_approx()
+	var body := _sk.get_bone_global_pose(_chest).basis * _sk.get_bone_global_rest(_chest).basis.inverse()
+	var goal := hand.origin
+	if not start.is_empty():
+		_place_hand(links, seat * r.grip)
+		# 空手往返时绕开胸口和头侧，不让几根骨骼各自的最短旋转把手甩到身后。
+		var u := r.weight()
+		var arc := Vector3(0, .03, .13)
+		var guide := Vector3(-.15, -.08, 0)
+		var distance := base.origin.distance_to(seat * r.grip)
+		if r.clip == "switch_up" or not r.start.is_empty():
+			arc = Vector3(-.17 if r.start.is_empty() else -.31, .12, .26)
+			guide = Vector3(-.48, .0, .0)
+		var sweep := sin(PI * u) * smoothstep(0.0, .55, distance)
+		goal = base.origin.lerp(seat * r.grip, u) + body * arc * sweep
+		_place_hand(links, goal, start, u, body * guide * sweep, r)
+		return
+	else:
+		var reach := 1.0 - smoothstep(0.0, .38, t)
+		if r.kind == "bow":
+			reach *= smoothstep(r.contact - .13, r.contact, r.time)
+		goal = hand.origin.lerp(seat * r.grip, reach)
+		if shaft:
+			# 杆长超过臂展。先向右让开头肩，再转杆和滑手。
+			goal += body * Vector3.LEFT * (.36 * sin(PI * t) * smoothstep(0.0, .26, 1.0 - t))
+	if not goal.is_equal_approx(hand.origin):
+		_place_hand(links, goal)
+		hand = _sk.get_bone_global_pose(palm)
+	if not r.attached:
+		return
+	var part: Node3D = rig.parts[r.item]
+	var release := smoothstep(0.0, .84 if shaft else .32, t)
+	var basis := seat.basis.slerp(hand.basis, release)
+	if shaft:
+		# 不能照搬背剑片中刀尖向下翻转的轨迹。先让杆身直立，离肩后再向持握方向倾斜。
+		var axis := seat.basis.x.slerp(body.y, smoothstep(0.0, .44, t))
+		axis = axis.slerp(hand.basis.x, smoothstep(.52, .92, t))
+		basis = Basis(Quaternion(basis.x.normalized(), axis.normalized())) * basis
+	elif r.kind == "bow":
+		# 盾片只借探背的臂形。弓身沿原挂向转入持弓姿势，不跟随空手的翻腕。
+		basis = seat.basis.slerp(base.basis, smoothstep(.31, .94, t))
+	var pivot := hand.origin.lerp(seat * r.grip, 1.0 - smoothstep(0.0, .10, t))
+	var at := Transform3D(basis, pivot - basis * r.grip * (1.0 - release))
+	part.transform = hand.affine_inverse() * at
+
+
+func _apply_reach(r: Reach) -> void:
+	var links: Array = _tracks[r.clip]
+	var sample := r.sample()
+	var amount := r.weight()
+	var base := {}
+	for link: Vector2i in links:
+		var original := _sk.get_bone_pose_rotation(link.x)
+		if r.time < r.contact and r.start.has(link.x):
+			var snapshot: Quaternion = r.start[link.x]
+			original = snapshot if r.taking else original.slerp(snapshot, smoothstep(0.0, r.contact, r.time))
+			_sk.set_bone_pose_rotation(link.x, original)
+		base[link.x] = original
+	var idle_hand := _sk.get_bone_global_pose(links[3].x)
+	var start := []
+	if r.kind not in ["arrow", "bow", "shield"] and r.time < r.contact:
+		start = [_sk.get_bone_global_pose(links[0].x), _sk.get_bone_global_pose(links[1].x), idle_hand]
+		amount = 1.0
+	for link: Vector2i in links:
+		var target_pose := r.pose.rotation_track_interpolate(link.y, sample)
+		var current: Quaternion = base[link.x]
+		var mix := r.weight() if link.x == links[2].x else amount
+		_sk.set_bone_pose_rotation(link.x, current.slerp(target_pose, mix))
+	if r.kind == "shield":
+		if r.attached:
+			var turn := r.pose.rotation_track_interpolate(_face_track, sample)
+			var pos := r.pose.position_track_interpolate(_pivot_track, sample)
+			var xf := Transform3D(Basis(turn), pos)
+			if r.gap > 0.0:
+				var contact := float(r.pose.get_meta("contact"))
+				var gap := r.gap * (1.0 - smoothstep(contact, contact + .25, sample))
+				xf = xf.translated_local(Vector3(0, 0, -gap))
+			rig.parts[r.item].transform = xf
+	elif r.kind != "arrow":
+		_draw_part(r, links, idle_hand, start)
 
 
 func _process_modification() -> void:
 	ranged.apply(held)
 	if _crossfade > 0.0:
+		var mix := smoothstep(0.0, BODY_FADE, BODY_FADE - _crossfade)
 		for idx: int in _prior:
 			var initial: Quaternion = _prior[idx]
-			_sk.set_bone_pose_rotation(idx, initial.slerp(_sk.get_bone_pose_rotation(idx), 1.0 - _crossfade / FADE))
-	if _overlay <= 0.0 or active_clip == "":
-		return
-	for link: Vector2i in _tracks[active_clip]:
-		var pose := _pose.rotation_track_interpolate(link.y, _pose_time)
-		_sk.set_bone_pose_rotation(link.x, _sk.get_bone_pose_rotation(link.x).slerp(pose, _overlay))
-
+			_sk.set_bone_pose_rotation(idx, initial.slerp(_sk.get_bone_pose_rotation(idx), mix))
+	if _main:
+		_apply_reach(_main)
+	if _off:
+		_apply_reach(_off)
+	if _main or _off:
+		for idx: int in _upper:
+			_last[idx] = _sk.get_bone_pose_rotation(idx)

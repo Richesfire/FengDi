@@ -92,7 +92,7 @@ func _store(shop:String) -> void:
 
 
 func _drag_trade(id:String, source:int) -> void:
-	var row := _book.find_child(("Item_" if source==0 else "Bag_")+id,true,false) as Button
+	var row := _book.trade.find_child(("Item_" if source==0 else "Bag_")+id,true,false) as Button
 	if not check(row!=null,"可拖动 "+id):
 		return
 	var panel := _book.trade
@@ -183,7 +183,9 @@ func _run() -> void:
 		return
 	var before := _world.clock_min
 	await _tap(KEY_RIGHT)
-	await _tap(KEY_B)
+	for code: Key in [KEY_B,KEY_C,KEY_I,KEY_J,KEY_P]:
+		await _tap(code)
+		check(_book.visible and _book.section=="town" and _book.page=="market" and is_instance_valid(_book.trade) and not _world.sheet_open,"交易中不跨页 "+OS.get_keycode_string(code))
 	check(_book.visible and _book.page=="market" and not _book.find_child("Tab_forge",true,false),"商家独立")
 	await _drag_trade("qin_body_t3",0)
 	check(_book.trade.order.lines.get("qin_body_t3")==1 and _book.trade._net.text.begins_with("-"),"拖入行囊，支出为负")
@@ -357,12 +359,28 @@ func _business() -> void:
 	check(_game.armies.available("qin_t2_01") == 1 and _game.money.gold == gold - 480, "铁匠铺配发升阶")
 	await _tap(KEY_ESCAPE)
 	await _tap(KEY_C)
-	await _click("Skill_医术")
-	check(_book.section == "skills" and _book._skill == "医术" and _game.effective("医术") == 2, "修习中查看同行医术")
-	var desc := _book._body.get_node("LedgerDescription") as Label
-	check(desc != null and desc.position.x + desc.size.x <= 346.0 and desc.position.y + desc.size.y <= 334.0 and desc.get_line_count() >= 7, "医术说明分行且不侵入右栏")
+	await create_timer(.73).timeout
+	if not check(_book.visible and _book.page=="study" and _book.section=="skills" and is_instance_valid(_book._stars),"C 从街道进入天赋星环"):
+		return
+	check(not _book._stars._ring.has("医术") and not _book._body.has_node("Skill_医术"),"天赋只显示个人等级，不混入同行医术")
 	await _shot("Study")
+	await _tap(KEY_P)
+	await create_timer(.26).timeout
+	check(_world.sheet_open and not _book.visible and sheet.page=="troops" and not paused,"从天赋按 P 进入真实名册")
+	await _click("TeamSkills",sheet)
+	await _click("PartySkill_医术",sheet)
+	await create_timer(.25).timeout
+	var party := sheet._party
+	check(party.panel.is_visible_in_tree() and party.selected=="医术" and _game.effective("医术")==2 and party.labels.effective.text=="2 级" and party.labels.source.text.contains("季蘅"),"信息队伍显示客舍招募的医者")
+	check(party.labels.study.text.contains("养伤") and party.labels.effect.text.contains("%.1f" % _game.recovery_rate()) and party.labels.practice.text.contains("%.1f" % _game.growth.xp.get("医术",0.0)),"队伍医术跟随实际养伤历练与恢复量")
+	for desc:Label in [party.labels.source,party.labels.effect,party.labels.study]:
+		check(desc.get_visible_line_count()==desc.get_line_count() and desc.get_global_rect().end.x<=sheet._panel.get_node("SecondaryBand").get_global_rect().position.x,"技能说明在左侧完整显示 "+str(desc.name))
+	await _shot("PartyMedicine")
+	await _tap(KEY_P)
+	await _tap(KEY_C)
+	await create_timer(.74).timeout
 	await _tap(KEY_J)
+	check(_book.visible and paused and _book.page=="post" and _book.section=="town" and not _book._sky.visible and _book._stars==null and not _book._expanded,"C 切 J 进入驿站并恢复城务布局")
 	await _shot("Post")
 	var choices := _game.routes("xianyang")
 	await _click("Accept_" + choices[0].id)
@@ -450,8 +468,10 @@ func _four_slots() -> void:
 		await _click("Wear")
 	check(_game.gear.rack() == ["w_sword_t1", "w_arrow_t1", "w_shield_t1", "w_bow_t1"]
 			and _game.gear.drawn == "bow" and _game.gear.bag.count("w_greatsword_t1") == 1, "替换双手剑，剑盾弓箭共存")
-	await _click("Tab_bag")
+	await _click("Filter"+str(Book.FILTERS.keys().find("武2")))
+	check(_book._items.has("w_arrow_t1") and _book._items.has("w_shield_t1") and not _book._items.has("w_bow_t1"),"箭袋与盾可从副手分类查看")
 	await _click("Carry4")
+	check(_book._filter=="" and _book.selected=="w_bow_t1" and _book._slots.size()==10 and _book._slots["武4"].get_meta("chosen",false),"第四携行位跨分类定位弓并保留十格")
 	await _shot("FourSlots")
 	var in_bag := _game.gear.snapshot()
 	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(670,320))

@@ -20,7 +20,7 @@ def export(out):
             ids.extend(f'qin_shoulder_t{i}__' + k for k in ('LeftGuard', 'RightGuard'))
     parts = [scene.objects[key] for key in ids]
     body = parts[0]
-    if set(body.data.shape_keys.key_blocks.keys()) != {'Basis', 'GripLeft', 'GripRight', 'UnderGuard'}:
+    if set(body.data.shape_keys.key_blocks.keys()) != {'Basis', 'GripLeft', 'GripRight', 'UnderGuard', 'UnderVest'}:
         raise ValueError('缺少左右手握姿或肩下内搭')
     for key in body.data.shape_keys.key_blocks:
         key.value = 0.0

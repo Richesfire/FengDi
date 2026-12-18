@@ -63,7 +63,11 @@ static func apply(model: Node3D, worn: Dictionary, simulate := true) -> void:
 	var coat: String = worn.get("身", "")
 	var leaves := _fitted_piece(coat + "_skirt") if not coat.is_empty() else null
 	var guards := _fitted_piece(worn.get("肩", ""))
-	# 只在穿披膊时压薄肩袖，卸下后恢复原体型；左右握姿各自独立。
+	# 身甲压平胸背布褶，披膊另压肩袖。卸下各自恢复，不触碰左右手握姿。
+	var vest := body.find_blend_shape_by_name("UnderVest")
+	if vest >= 0:
+		var hard := coat in ["qin_body_t2", "qin_body_t3", "qin_body_t4", "qin_body_t5", "qin_body_t6"]
+		body.set_blend_shape_value(vest, 1.0 if hard else 0.0)
 	var under := body.find_blend_shape_by_name("UnderGuard")
 	if under >= 0:
 		body.set_blend_shape_value(under, 1.0 if guards else 0.0)

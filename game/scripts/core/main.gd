@@ -46,8 +46,6 @@ const MARCH_KM_SOLO_PLAIN := 50.0  # 单人常速（还没接：单人默认取�
 const MARCH_KM_MOUNTED := 40.0     # 骑马 + 少量随从（还没接）
 const MARCH_KM_PARTY := 30.0       # 带部队步行
 const MARCH_KM_CART := 22.0        # 带辎重车
-## 玩家离网格中心超过这个距离就重建（碰撞跟着玩家走）
-const RECENTER_R := 4000.0
 ## 长按 Tab 的轮盘：直接按鼠标移动方向判定（平滑后位移阈值 + 主方向优势比）
 const TAB_MOVE_MIN := 8.0
 const TAB_DIR_BIAS := 1.45
@@ -112,8 +110,8 @@ var _star_mat: ShaderMaterial = null
 var _env: Environment = null
 var _was_underwater := false
 const WorldLocation := preload("res://scripts/world/world_location.gd")
-var _stream_tiles: Node = null
-var _stream_on := true
+const TileStream := preload("res://scripts/world/tile_stream.gd")
+var _stream_tiles: TileStream
 var _debug_center := Vector2(INF, INF)
 var _debug_up := 0.0          # --up=米：把出生点抬高，调试看水面/地形用
 var _debug_fresh := false
@@ -154,7 +152,6 @@ var wait_menu: Control
 var pause_menu: Control
 var _boot_progress := 0.0
 var _boot_spin := 0.0
-var _recentering := false
 var _map_thread: Thread
 var _map_hi_done := false
 var _map_hi: Array = []
@@ -180,6 +177,11 @@ var _map_shader_ok := false
 var _map_mat: ShaderMaterial
 var _dead := false
 
+const WheelCamera := preload("res://scripts/core/wheel_camera.gd")
+var _wheel_camera := WheelCamera.new()
+var _map_hidden: Array[CanvasLayer] = []
+var _map_hud: Array[CanvasItem] = []
+var _map_world: Array[Node3D] = []
 var tab_held := false
 const TAB_HOLD_MS := 230
 var _tab_since := -1
@@ -340,12 +342,12 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await _start_game()
 		print("[启动] 世界就绪 %d ms" % Time.get_ticks_msec())
-		if _flags.has("--collprobe") or _argv.has("--collprobe"):
+		if _flags.has("--collprobe"):
 			var until := Time.get_ticks_msec() + 90000
-			while _stream_tiles != null and _stream_tiles._near_done < 0 and Time.get_ticks_msec() < until:
+			while _stream_tiles._near_done < 0 and Time.get_ticks_msec() < until:
 				await get_tree().physics_frame
 			var passed := false
-			if _stream_tiles != null and _stream_tiles._near_done >= 0:
+			if _stream_tiles._near_done >= 0:
 				var check: Dictionary = _stream_tiles.probe_collision()
 				passed = check.n == 100 and check.over == 0 and check.seams.pairs > 0 and check.seams.peak <= 0.001
 			print("[流式验收] ", "PASS" if passed else "FAIL")
@@ -369,7 +371,7 @@ func _ready() -> void:
 
 ## 灵魂观察（世界侧功能，不属于 IAS 玩家）
 func _enter_soul() -> void:
-	if _soul or player == null:
+	if _soul or player == null or map_open:
 		return
 	_short_interact = false
 	_soul = true
@@ -1224,18 +1226,28 @@ func _debug_soul_test() -> void:
 	get_tree().quit()
 
 
+## 旅行压测使用实际安装的地面、碰撞和城台。解析高程不能证明落点地块已装好。
+func _travel_ground() -> float:
+	var p := player.global_position
+	var local := p - _stream_tiles.global_position
+	var key := _stream_tiles._tile_key(local.x, local.z)
+	if not _stream_tiles._tiles.has(key) or not _stream_tiles._bodies.has(key):
+		return NAN
+	return _stream_tiles.walk_y(p.x, p.z)
+
+
 ## 连续快速旅行压力测试：每次落地都应站在地形上、地形网格存在
 func _debug_travel_torture() -> void:
 	await get_tree().create_timer(1.0).timeout
 	var pts := [Vector2(108.7, 34.33), Vector2(114.0, 36.2), Vector2(103.8, 36.0),
 			Vector2(121.5, 31.2), Vector2(116.4, 39.9), Vector2(110.0, 30.0)]
 	var fails := 0
+	var mounted_stops := 0
 	for i in pts.size():
 		await _travel_ll(pts[i])
 		await get_tree().create_timer(0.3).timeout
-		var mesh_ok: bool = terrain.get("_mesh") != null
-		var ll: Vector2 = terrain.lonlat_of(player.global_position.x, player.global_position.z)
-		var gh: float = TG.height_ll(ll.x, ll.y, 0.0)
+		var gh := _travel_ground()
+		var mesh_ok := is_finite(gh)
 		var dy: float = player.global_position.y - gh
 		var ok: bool = mesh_ok and absf(dy) < 6.0
 		if not ok:
@@ -1256,9 +1268,8 @@ func _debug_travel_torture() -> void:
 	for i in city_pts.size():
 		await _travel_ll(city_pts[i], true)
 		await get_tree().create_timer(0.3).timeout
-		var mesh_ok2: bool = terrain.get("_mesh") != null
-		var ll2: Vector2 = terrain.lonlat_of(player.global_position.x, player.global_position.z)
-		var gh2: float = TG.height_ll(ll2.x, ll2.y, 0.0)
+		var gh2 := _travel_ground()
+		var mesh_ok2 := is_finite(gh2)
 		var dy2: float = player.global_position.y - gh2
 		var ok2: bool = mesh_ok2 and absf(dy2) < 8.0
 		if not ok2:
@@ -1278,21 +1289,21 @@ func _debug_travel_torture() -> void:
 		await get_tree().create_timer(0.6).timeout
 		var mounts := [Vector2(112.9, 28.2), Vector2(117.2, 39.1), Vector2(104.1, 30.6)]
 		for i in mounts.size():
+			mounted_stops += 1
 			await _travel_ll(mounts[i])
 			await get_tree().create_timer(0.4).timeout
-			var mesh_ok3: bool = terrain.get("_mesh") != null
-			var ll3: Vector2 = terrain.lonlat_of(player.global_position.x, player.global_position.z)
-			var gh3: float = TG.height_ll(ll3.x, ll3.y, 0.0)
+			var gh3 := _travel_ground()
+			var mesh_ok3 := is_finite(gh3)
 			var dy3: float = player.global_position.y - gh3
 			var hoff: float = (horse.global_position - player.global_position).length()
-			var ok3: bool = mesh_ok3 and absf(dy3) < 8.0 and hoff < 5.0
+			var ok3: bool = mesh_ok3 and player.get("riding") and absf(dy3) < 8.0 and hoff < 5.0
 			if not ok3:
 				fails += 1
 			print("[旅行压测·骑乘] 第 %d 站 网格=%s 高差=%.1f m 人马距=%.1f m → %s"
 					% [i + 1, str(mesh_ok3), dy3, hoff, "OK" if ok3 else "FAIL"])
 
-	print("[旅行压测] 结果：%s（失败 %d / %d）" % ["全部通过" if fails == 0 else "有失败项", fails, pts.size() + city_pts.size()])
-	get_tree().quit()
+	print("[旅行压测] 结果：%s（失败 %d / %d）" % ["全部通过" if fails == 0 else "有失败项", fails, pts.size() + city_pts.size() + mounted_stops])
+	get_tree().quit(0 if fails == 0 else 1)
 
 
 # =====================================================================
@@ -1493,13 +1504,13 @@ func _debug_t6() -> void:
 		_t6_log("[T6] A/B 结束")
 		get_tree().quit()
 		return
-	await get_tree().create_timer(2.5).timeout      # 等 terrain.build + 植被重建落定再数（中途数只会掉）
+	await get_tree().create_timer(2.5).timeout      # 给新地块和植被留出相同的观察时间
 	_t6_counts("旅前")
 	for i in n_travel:
 		var tt := Time.get_ticks_msec()
 		await _travel_ll(T6_POINTS[i])
 		_t6_log("[T6] 第 %d 次旅行耗时 %d ms" % [i + 1, Time.get_ticks_msec() - tt])
-		await get_tree().create_timer(2.5).timeout  # 同上：旧网格先留、新网格挂上才释放
+		await get_tree().create_timer(2.5).timeout  # 各站采样使用同一时间窗
 		_t6_counts("旅 %d 次后" % (i + 1))
 	_t6_log("[T6] 采样结束")
 	get_tree().quit()
@@ -1638,10 +1649,6 @@ func _style_button(b: Button) -> void:
 	b.add_theme_stylebox_override("focus", h)
 
 
-func _on_build_progress(p: float) -> void:
-	_boot_set(0.05 + p * 0.78)
-
-
 func _start_game() -> void:
 	state = St.GAME
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1658,18 +1665,11 @@ func _start_game() -> void:
 	TG.preload_river_levels()   # 预加载河道水位（必须在地形构建前）
 	add_child(terrain)
 
-	# 编辑器、普通启动和新游戏共用默认值。仅调试回退时使用 --stream=0。
-	_stream_on = not _argv.has("--stream=0")
-	if _stream_on:
-		var TS = load("res://scripts/world/tile_stream.gd")
-		var ts = TS.new()
-		add_child(ts)
-		_stream_tiles = ts
-		print("[瓦片] 已启用流式地形")
+	_stream_tiles = TileStream.new()
+	add_child(_stream_tiles)
 
 	var sv := _load_game()
-	var resume := WorldLocation.resume(sv, _stream_on, _debug_center)
-	var need_rebuild := false
+	var resume := WorldLocation.resume(sv, _debug_center)
 	if WorldLocation.valid_origin(sv):
 		terrain.center_lon = float(sv["lon"])
 		terrain.center_lat = float(sv["lat"])
@@ -1677,7 +1677,6 @@ func _start_game() -> void:
 		var saved_minute: Variant = sv.get("t", CLOCK_START)
 		world_time.restore(float(saved_minute) if WorldLocation.valid_number(saved_minute) else CLOCK_START,
 				saved_clock if saved_clock is Dictionary else {})
-		need_rebuild = true
 		if not resume.is_empty():
 			terrain.center_lon = resume.origin.x
 			terrain.center_lat = resume.origin.y
@@ -1687,44 +1686,12 @@ func _start_game() -> void:
 	if _debug_center.x != INF:
 		terrain.center_lon = _debug_center.x
 		terrain.center_lat = _debug_center.y
-		need_rebuild = true
 		print("[调试] 地形中心 -> %.3f, %.3f" % [terrain.center_lon, terrain.center_lat])
-	# 加载完再进游戏：地形和植被都就位之后才把玩家放进去。
-	# （试过"先粗后细"的渐进加载，能操作时间压到 2.8 s，但进游戏那几秒是半成品画面，
-	#   反而更难受 —— 玩家看到的应该是一个完整的世界，宁可等加载条。）
-	var _t_b := Time.get_ticks_msec()
-	if _stream_on:
-		terrain.prepare_stream_region()
-	else:
-		await terrain.build(_on_build_progress)
-	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
-	if _flags.has("--dbgnomesh") and terrain != null:
-		var hid := 0
-		for c in terrain.get_children():
-			if c is MeshInstance3D:
-				var mmi := c as MeshInstance3D
-				var sh := "-"
-				if mmi.mesh != null and mmi.mesh.get_surface_count() > 0:
-					var m := mmi.mesh.surface_get_material(0)
-					if m is ShaderMaterial:
-						sh = str((m as ShaderMaterial).shader.resource_path)
-					elif m != null:
-						sh = str(m.get_class())
-				print("[诊断] 地形子网格 %s  material=%s" % [mmi.name, sh])
-				mmi.visible = false
-				hid += 1
-		print("[诊断] 地形网格已隐藏（%d 个 MeshInstance3D）" % hid)
-	_boot_text("正在布置植被……")
-	_boot_set(0.88)
-	await get_tree().process_frame
-	var _t_v := Time.get_ticks_msec()
-	if _stream_on:
-		print("[启动] 植被随细地块加载")
-	else:
-		await terrain._build_vegetation(_on_build_progress)
-	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
-	print("[启动] 植被就绪，自开局 %d ms" % (Time.get_ticks_msec() - t0))
-	_boot_set(0.98)
+	# 先准备城池、河网和地表材质，再让出生地块同步建立碰撞。
+	_boot_set(0.42)
+	terrain.prepare_stream_region()
+	_boot_text("正在加载出生地……")
+	_boot_set(0.78)
 	await get_tree().process_frame
 
 	settings_menu.setup(player if player != null else null)
@@ -1737,11 +1704,9 @@ func _start_game() -> void:
 	if not player.is_connected("defeated", _show_defeat):
 		player.connect("defeated", _show_defeat, CONNECT_DEFERRED)
 	_cam = get_node_or_null("CameraPivot/Camera3D") as Camera3D
-	# 视距：地面网格本身一直铺到 90 km（R_MAX），以前相机 far=4000 把 4 km 外全裁掉了，
-	# 站在秦岭北麓看不到关中平原。near 保持 0.4（原 0.05，深度精度太浪费）。
+	# 保留远山和天空的裁剪距离。
 	if _cam != null:
 		_cam.near = 0.5
-		# far 要越过地形边缘（R_MAX=90 km），否则裁剪面切在地形里、地平线是一道灰带
 		_cam.far = 100000.0
 	# 自动曝光：挂在相机属性上（Environment 上那个 auto_exposure_* 是旧 API，本工程不生效）
 	if _cam != null:
@@ -1787,12 +1752,12 @@ func _start_game() -> void:
 	cam_pivot = get_node_or_null("CameraPivot") as Node3D
 	# 相机枢轴的挂接由 player.gd::_ready 负责（这样动作测试场景也生效）
 	var sp := _spawn_position() if resume.is_empty() else Vector3(resume.offset.x, 0.0, resume.offset.y)
-	if _stream_tiles != null:
-		_stream_tiles.setup(terrain, player, sp)
-		sp.y = float(_stream_tiles.walk_y(sp.x, sp.z)) + 0.2
+	_stream_tiles.setup(terrain, player, sp)
+	sp.y = _stream_tiles.walk_y(sp.x, sp.z) + 0.2
 	player.global_position = sp
-	
-	if sv.has("yaw"):
+	_boot_set(0.98)
+
+	if WorldLocation.valid_number(sv.get("yaw")):
 		player.rotation.y = float(sv["yaw"])
 	if _debug_yaw != INF:
 		player.rotation.y = _debug_yaw
@@ -1827,6 +1792,8 @@ func _start_game() -> void:
 			journey.name = "Campaign"
 			add_child(journey)
 			journey.setup(self, campaign, player, recruit_street)
+			journey.book.section_changed.connect(_book_section)
+			journey.book.visibility_changed.connect(_book_visibility)
 			field_column = FieldColumn.new()
 			field_column.name = "FieldColumn"
 			add_child(field_column)
@@ -2380,7 +2347,31 @@ func _sheet_char_text() -> String:
 			TG.LF_NAMES[clampi(lf, 0, TG.LF_COUNT - 1)], area, mode]
 
 
+func _book_visibility() -> void:
+	if not journey.book.visible and _wheel_camera.mode == WheelCamera.SKY:
+		_wheel_camera.cancel()
+
+
+func _book_section(section: String) -> void:
+	if section == "skills" and journey.book.visible and is_instance_valid(player):
+		_wheel_camera.begin(self,WheelCamera.SKY,[journey.book._root],player.global_position)
+	elif _wheel_camera.mode == WheelCamera.SKY:
+		_wheel_camera.cancel()
+
+
+func _map_covered() -> void:
+	# 地图完全遮住画面后停止绘制户外场景。只恢复被这次打开操作藏起来的对象。
+	if not map_open:
+		return
+	for part in [terrain,_stream_tiles,field_column,ground_items]:
+		if part is Node3D and part.visible:
+			_map_world.append(part)
+			part.hide()
+
+
 func _open_map() -> void:
+	if map_open or _soul:
+		return
 	_short_interact = false
 	if player != null:
 		player.set("world_ui_blocked", true)
@@ -2397,26 +2388,30 @@ func _open_map() -> void:
 		map_center = _player_lonlat()
 	_clamp_map_center()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	# 地图是整屏覆盖的，底下的 3D 世界看不见却还在渲染（显卡空转、风扇狂转）。
-	# 开图时把地形整棵子树藏掉，关图再放出来。
-	if terrain != null:
-		terrain.visible = false
-	if _stream_tiles != null:
-		_stream_tiles.visible = false
+	for hud in [hud_minimap,clock_label,info_label,city_hint,soul_hint,_army_status]:
+		if hud is CanvasItem:
+			_map_hud.append(hud)
+			hud.modulate.a = 0.0
+	if player != null:
+		for layer in [player.get_node_or_null("PlayerHUD"),get_node_or_null("UI")]:
+			if layer is CanvasLayer and layer.visible:
+				_map_hidden.append(layer)
+				layer.hide()
+	if recruit_street != null:
+		recruit_street.show_labels(false)
 	if ground_items != null:
 		ground_items.clear_prompt()
 	if field_column != null:
 		field_column.clear_prompt()
-		field_column.visible = false
-	if ground_items != null:
-		ground_items.visible = false
 	# 每次开图都清一次图标缓存：换了同名 PNG 也能立刻生效
 	_icon_cache.clear()
 	_panel_default()          # 默认就显示咸阳的详情页
-	# 地图依照屏幕坐标选点，进场只改变明暗，任何时刻都能拖拽和选城。
-	for layer in [map_root, map_hydro, map_surface, city_panel]:
-		if layer != null:
-			Palace.show_in(layer, Vector2.ZERO, .19)
+	# 屏幕到经纬度的换算保持不动，刚打开就能拖图和选城。
+	if is_instance_valid(player):
+		_wheel_camera.begin(self,WheelCamera.MAP,[map_backdrop,map_view,map_hydro,map_root,city_panel],
+				player.global_position,_map_covered)
+	else:
+		_map_covered()
 	map_root.queue_redraw()
 
 
@@ -2428,6 +2423,7 @@ func _close_map() -> void:
 	if not map_open:
 		return
 	map_open = false
+	_wheel_camera.cancel()
 	map_root.visible = false
 	if map_backdrop != null:
 		map_backdrop.visible = false
@@ -2437,14 +2433,20 @@ func _close_map() -> void:
 	dragging = false
 	if player != null:
 		player.set("world_ui_blocked", false)
-	if terrain != null:
-		terrain.visible = true
-	if _stream_tiles != null:
-		_stream_tiles.visible = true
-	if field_column != null:
-		field_column.visible = true
-	if ground_items != null:
-		ground_items.visible = true
+	for part in _map_world:
+		if is_instance_valid(part):
+			part.show()
+	_map_world.clear()
+	for layer in _map_hidden:
+		if is_instance_valid(layer):
+			layer.show()
+	_map_hidden.clear()
+	for hud in _map_hud:
+		if is_instance_valid(hud):
+			hud.modulate.a = 1.0
+	_map_hud.clear()
+	if recruit_street != null:
+		recruit_street.show_labels(true)
 	# 回到游戏就把鼠标锁回去，否则关图后摄像机不跟鼠标
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -2564,44 +2566,27 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	world_time.advance(days * WorldTime.DAY)
 	terrain.center_lon = dest.x
 	terrain.center_lat = dest.y
-	var _t_b := Time.get_ticks_msec()
-	if _stream_on:
-		terrain.prepare_stream_region()
-	else:
-		await terrain.build(_on_build_progress)
-	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
-
-	# 先落地（骑乘时连马一起搬），再做植被 —— 否则植被一旦出错，玩家会被留在旧世界
+	terrain.prepare_stream_region()
 	_exit_soul()
 	var tsp := _spawn_position()
-	if _stream_tiles != null:
-		_stream_tiles.reset_region(tsp)
-		tsp.y = float(_stream_tiles.walk_y(tsp.x, tsp.z)) + 0.2
+	_stream_tiles.reset_region(tsp)
+	tsp.y = _stream_tiles.walk_y(tsp.x, tsp.z) + 0.2
 	var mount: Node3D = player.get("mount_horse")
 	if bool(player.get("riding")) and mount != null:
 		var horse_sp := tsp + Vector3(1.5, 0.1, 1.5)
-		if _stream_tiles != null:
-			horse_sp.y = float(_stream_tiles.walk_y(horse_sp.x, horse_sp.z)) + 0.3
+		horse_sp.y = _stream_tiles.walk_y(horse_sp.x, horse_sp.z) + 0.3
 		mount.global_position = horse_sp
 	player.global_position = Vector3(tsp.x, tsp.y + _debug_up, tsp.z)
 	_refresh_region(true, true)
-	# 重建那几十秒里世界是停的，但马和玩家还在跑物理：地面已经换了，`is_on_floor()` 变 false
-	# 就会一直吃重力，落点把这份竖直速度带进新世界 → 落地后一次"人马错位"的顿挫。
-	# T6 实测：旅行 1 次后「人物相对马」y 摆幅 1.05 m（其余各次只有 0.1 m），就是这条。
+	# 不把上一区域的下落速度带到新落点。
 	if mount != null and is_instance_valid(mount):
 		mount.velocity = Vector3.ZERO
 	player.velocity = Vector3.ZERO
 	_traveling = false
 
-	_boot_text("正在布置植被……")
+	_boot_text("正在抵达……")
 	_boot_set(0.9)
 	await get_tree().process_frame
-	var _t_v := Time.get_ticks_msec()
-	if _stream_on:
-		print("[启动] 植被随细地块加载")
-	else:
-		await terrain._build_vegetation(_on_build_progress)
-	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
 	var _t0 := Time.get_ticks_usec()
 	_update_hud()
 	_t_hud = Time.get_ticks_usec() - _t0
@@ -4145,9 +4130,8 @@ func _setup_world() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = not (_flags.has("--no-fog") or _flags.has("--dbgnofog"))
 	env.fog_light_color = Color(0.50, 0.60, 0.76)
-	env.fog_density = 0.000012   # 远景 10 km ≈14%、30 km ≈36% 的青灰大气；只走雾，不手混
-	# 30 km 视距下只加很轻的"远山偏蓝"大气透视（0.35），密雾仍然很稀（1.1e-6），平原不会被盖住
-	env.fog_aerial_perspective = 1.0
+	env.fog_density = 0.000052   # 近处清澈，远山随视距淡入同一片天色。
+	env.fog_aerial_perspective = 0.83
 	env.fog_sky_affect = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.46
@@ -4161,7 +4145,7 @@ func _setup_world() -> void:
 	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
 	_star_dome = MeshInstance3D.new()
 	var dome := SphereMesh.new()
-	# 半径 = far*0.95：地形铺到 90 km，必须落在球内才有正确遮挡（见跟随相机那段）
+	# 星空半径保持在相机远裁剪面以内。
 	dome.radius = 95000.0
 	dome.height = 190000.0
 	dome.radial_segments = 32
@@ -4435,97 +4419,28 @@ func _migrate_save(d: Dictionary, from_v: int) -> Dictionary:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree():
 		_cancel_wheel()
+		_wheel_camera.finish()
 		if is_instance_valid(player) and player.has_method("release_world_controls"):
 			player.release_world_controls()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
 		_save_game()
 
-## 玩家走远后把网格重新居中到玩家脚下：网格永远在原点，玩家归零，
-## 于是最密的一圈、碰撞、植被始终围着玩家（对应“跟随重建”）。
-func _maybe_recenter() -> void:
-	if _stream_on or _recentering or terrain == null or player == null or _soul or map_open:
-		return
-	var px: float = player.global_position.x
-	var pz: float = player.global_position.z
-	if px * px + pz * pz < RECENTER_R * RECENTER_R:
-		return
-	_recentering = true
-	_do_recenter(px, pz)
-
-
-func _do_recenter(px: float, pz: float) -> void:
-	var t0 := Time.get_ticks_msec()
-	_show_boot("正在扩展地形……")
-	_boot_set(0.04)
-	await get_tree().process_frame
-	var clat: float = terrain.center_lat
-	terrain.center_lon = wrapf(terrain.center_lon + px / (111320.0 * cos(deg_to_rad(clat))) + 180.0, 0.0, 360.0) - 180.0
-	terrain.center_lat = clampf(clat - pz / 110540.0, -85.0, 85.0)
-	var _t_b := Time.get_ticks_msec()
-	if _stream_on:
-		print("[启动] 旧整块地形网格跳过（--stream=1）")
-	else:
-		await terrain.build(_on_build_progress)
-	print("[启动] 地形阶段 %d ms" % (Time.get_ticks_msec() - _t_b))
-	_boot_text("正在布置植被……")
-	_boot_set(0.9)
-	await get_tree().process_frame
-	var _t_v := Time.get_ticks_msec()
-	if _stream_on:
-		print("[启动] 植被随细地块加载")
-	else:
-		await terrain._build_vegetation(_on_build_progress)
-	print("[启动] 植被阶段 %d ms" % (Time.get_ticks_msec() - _t_v))
-	# 世界坐标整体平移：其它实体要跟玩家一起挪，否则会悬在半空/埋进地下
-	var rsp := _spawn_position()
-	player.global_position = Vector3(rsp.x, rsp.y, rsp.z)
-	_refresh_region(true, true)
-	player.velocity = Vector3.ZERO
-	_mini_pos = Vector2(1e9, 1e9)
-	_update_hud()
-	_hide_boot()
-	_recentering = false
-	print("[地形] 跟随重建 -> %.3f, %.3f，用时 %d ms"
-			% [terrain.center_lon, terrain.center_lat, Time.get_ticks_msec() - t0])
-
-
-## 掉出地形时救回原点
+## 只在已加载的落脚面上就地救回。离起点的距离不影响骑行。
 func _rescue() -> void:
-	if player == null or terrain == null:
+	if player == null or _stream_tiles == null:
 		return
-	var off := Vector2(player.global_position.x, player.global_position.z).length()
-	if _stream_tiles != null:
-		var p := player.global_position
-		var surface: float = _stream_tiles.walk_y(p.x, p.z)
-		if is_nan(surface) or p.y >= surface - 40.0:
-			return
-		p.y = surface + 0.6
-		player.global_position = p
-		player.velocity = Vector3.ZERO
-		var riding_horse: Node3D = player.get("mount_horse")
-		if riding_horse != null:
-			riding_horse.global_position = p
-			riding_horse.velocity = Vector3.ZERO
-		print("[救回] 流式瓦片地面（偏移 %.0f m）" % off)
+	var p := player.global_position
+	var surface := _stream_tiles.walk_y(p.x, p.z)
+	if not is_finite(surface) or p.y >= surface - 40.0:
 		return
-	var gh: float = terrain.height_xyz(player.global_position.x, player.global_position.z)
-	if player.global_position.y < gh - 40.0 or off > terrain.R_MAX * 0.92:
-		if off <= terrain.R_MAX * 0.92:
-			# 只是陷进地里/掉到低处：就地抬到地面，别再传回出生城
-			var p2 := player.global_position
-			p2.y = gh + 0.6
-			player.global_position = p2
-			var mount0: Node3D = player.get("mount_horse")
-			if bool(player.get("riding")) and mount0 != null:
-				mount0.global_position = p2
-			print("[救回] 抬到地面（偏移 %.0f m，高差 %.0f m）" % [off, gh - player.global_position.y])
-			return
-		var rsp2 := _spawn_position()
-		var mount: Node3D = player.get("mount_horse")
-		if bool(player.get("riding")) and mount != null:
-			mount.global_position = Vector3(rsp2.x + 1.5, rsp2.y + 0.1, rsp2.z + 1.5)
-		player.global_position = Vector3(rsp2.x, rsp2.y, rsp2.z)
-		print("[救回] 玩家回到地面（偏移 %.0f m）" % off)
+	p.y = surface + 0.6
+	player.global_position = p
+	player.velocity = Vector3.ZERO
+	var riding_horse: Node3D = player.get("mount_horse")
+	if riding_horse != null:
+		riding_horse.global_position = p
+		riding_horse.velocity = Vector3.ZERO
+	print("[救回] 原地回到地面 ", p)
 
 
 # =====================================================================
@@ -4605,7 +4520,7 @@ func _process(delta: float) -> void:
 				_env.fog_light_color = Color(0.05, 0.16, 0.24)
 				_env.tonemap_exposure = 0.40
 			else:
-				_env.fog_density = 0.000012
+				_env.fog_density = 0.000052
 				_env.fog_light_color = Color(0.76, 0.80, 0.86)
 				_env.tonemap_exposure = 0.46
 
@@ -4713,7 +4628,6 @@ func _process(delta: float) -> void:
 			_mini_yaw = my
 			hud_minimap.queue_redraw()
 	_flash = maxf(_flash - delta * 1.8, 0.0)
-	_maybe_recenter()
 	_rescue()
 
 
@@ -4726,8 +4640,7 @@ func _refresh_region(force := false, relocated := false) -> void:
 		return
 	_region_last_pos = pos
 	var here := _player_lonlat()
-	if _stream_on:
-		terrain.update_city_window(pos, here)
+	terrain.update_city_window(pos, here)
 	var town := world_regions.visit(world_time, here, relocated)
 	if recruit_street != null:
 		recruit_street.locate(town, terrain, relocated)
@@ -4846,7 +4759,7 @@ func _update_hud() -> void:
 	if clock_label == null or terrain == null:
 		return
 	clock_label.text = _clock_text()
-	# 显示玩家脚下的经纬度（原来用的是地形中心：只要没走出重建半径就永远不动）
+	# 使用玩家或观察相机当前位置的经纬度
 	var clon: float = terrain.center_lon
 	var clat: float = terrain.center_lat
 	var ref_pos: Vector3 = _soul_pos if _soul else (player.global_position if player != null else Vector3.ZERO)
@@ -4855,6 +4768,10 @@ func _update_hud() -> void:
 		clon = ll2.x
 		clat = ll2.y
 	var h: float = TG.macro_height(clon, clat)
+	if _stream_tiles != null:
+		var ground: float = _stream_tiles.surface_y(ref_pos.x,ref_pos.z)
+		if is_finite(ground):
+			h = ground
 	var b: int = TG.biome_at(clon, clat, h)
 	var lf: int = TG.landform_kind(clon, clat, h)
 	info_label.text = "东经 %.4f°  北纬 %.4f°   海拔 %d 米   %s · %s" % [

@@ -1,6 +1,6 @@
 extends SceneTree
 ## 真实时间骑行压测。--fresh 禁止读写存档。短测可另加 --ride-seconds=65。
-## godot --path game --resolution 1280x720 --max-fps 60 --script res://tests/stream_ride_test.gd -- --start --fresh --stream=1 --at=108.81,34.33 --mount
+## godot --path game --resolution 1280x720 --max-fps 60 --script res://tests/stream_ride_test.gd -- --start --fresh --at=108.81,34.33 --mount
 var _last_us := 0
 var _frame_times := PackedInt32Array()
 var _minute_times := PackedInt32Array()
@@ -32,7 +32,7 @@ func _timing(data: PackedInt32Array) -> String:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for flag in ["--start", "--fresh", "--stream=1", "--mount"]:
+	for flag in ["--start", "--fresh", "--mount"]:
 		if not args.has(flag):
 			push_error("Missing " + flag)
 			quit(2)

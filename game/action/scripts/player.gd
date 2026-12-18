@@ -298,9 +298,10 @@ func apply_equipment(incoming: float, outgoing: float, stride: float) -> void:
 	_world_stride = stride
 
 
-func kit_ready() -> bool:
+func kit_ready(allow_switch := false) -> bool:
+	var switching: bool = allow_switch and loadout and loadout.action in ["take", "put"] and loadout.ranged.phase == ""
 	return not (_defeated or health <= 0.0 or is_hit_stunned() or is_mounting or is_dismounting or is_attacking \
-			or is_charging or is_recovering or is_blocking or _rebound != null or (loadout and loadout.busy()))
+			or is_charging or is_recovering or is_blocking or _rebound != null or (loadout and loadout.busy() and not switching))
 
 
 func _ready():

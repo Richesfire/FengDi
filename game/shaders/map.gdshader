@@ -1,4 +1,4 @@
-﻿shader_type canvas_item;
+shader_type canvas_item;
 render_mode unshaded;
 
 // 世界地图：逐像素从高程纹理算地势阴影；地貌配色来自预烘焙编号图，
@@ -267,5 +267,5 @@ void fragment() {
 	if (dbg2 > 0.5) {
 		c = (dbg2 > 1.5) ? vec3(g_duv, 0.0) : vec3(g_cov, 0.0, 0.0);
 	}
-	COLOR = vec4(c, 1.0);
+	COLOR = vec4(c, COLOR.a);
 }

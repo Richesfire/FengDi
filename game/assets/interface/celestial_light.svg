@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+<title>锋镝 · 星芒</title>
+<defs>
+  <radialGradient id="halo">
+    <stop stop-color="#fff"/>
+    <stop offset=".08" stop-color="#fff" stop-opacity=".76"/>
+    <stop offset=".21" stop-color="#fff" stop-opacity=".29"/>
+    <stop offset=".44" stop-color="#fff" stop-opacity=".11"/>
+    <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="ray">
+    <stop stop-color="#fff"/>
+    <stop offset=".38" stop-color="#fff" stop-opacity=".82"/>
+    <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<circle cx="96" cy="96" r="96" fill="url(#halo)"/>
+<path d="M96 0Q96 87 101 91Q106 96 192 96Q106 96 101 101Q96 106 96 192Q96 106 91 101Q86 96 0 96Q86 96 91 91Q96 87 96 0Z" fill="url(#ray)"/>
+<path d="M53 53L96 93L139 53L99 96L139 139L96 99L53 139L93 96Z" fill="url(#ray)" opacity=".75"/>
+</svg>

@@ -53,6 +53,15 @@ var _first_screen := -1
 var _near_done := -1
 
 
+func _bind_rocks() -> void:
+	var crag := preload("res://scripts/world/outcrop_mesh.gd")
+	for i in crag.SOLID_COUNT:
+		var mesh := crag.make(i)
+		_trees[Ecology.ROCK+i] = mesh
+		_rock_faces[Ecology.ROCK+i] = mesh.get_faces()
+	_trees[Ecology.GRAVEL] = [crag.make(6),crag.make(7)]
+
+
 func setup(p_terrain: Node3D, p_player: Node3D, spawn: Vector3) -> void:
 	terrain = p_terrain
 	player = p_player
@@ -63,9 +72,7 @@ func setup(p_terrain: Node3D, p_player: Node3D, spawn: Vector3) -> void:
 	TG._tl("warm")     # 主线程先创建线程本地缓存设施（含 mutex），避免工作线程懒初始化竞态
 	TG._ensure_grade()
 	TG._ensure_towns()
-	TG._ensure_stamps()
-	for kind in 31:
-		TG.BiomeLib.profile_for(kind)
+	TG.prepare_relief()
 	if not OS.get_cmdline_user_args().has("--noveg"):
 		_grass = preload("res://scripts/world/terrain_grass.gd").new()
 		_canopy.setup(terrain._load_tree_assets())
@@ -74,13 +81,9 @@ func setup(p_terrain: Node3D, p_player: Node3D, spawn: Vector3) -> void:
 		_leaf_mat.set_shader_parameter("leaf_tex", terrain._tree_mat().albedo_texture)
 		_rock_mat = ShaderMaterial.new()
 		_rock_mat.shader = preload("res://shaders/outcrop.gdshader")
-		var crag := preload("res://scripts/world/outcrop_mesh.gd")
-		for i in 6:
-			var mesh := crag.make(i)
-			_trees[Ecology.ROCK+i] = mesh
-			_rock_faces[Ecology.ROCK+i] = mesh.get_faces()
+		_bind_rocks()
 		# 通过明确的资源名绑定，避免添加新品种后改变已有群落的编号。
-		var assets := {107:"rock_scree",203:"shrub_jingtiao",206:"shrub_ningtiao",207:"shrub_shaji",208:"shrub_shaliu"}
+		var assets := {203:"shrub_jingtiao",206:"shrub_ningtiao",207:"shrub_shaji",208:"shrub_shaliu"}
 		for id in assets:
 			var path := "res://assets/trees/%s.glb" % assets[id]
 			if ResourceLoader.exists(path):
@@ -633,22 +636,23 @@ func _plant_step(key: Vector2i, deadline: int) -> bool:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		mm.mesh = _trees[kind]
+		var gravel := kind==Ecology.GRAVEL
+		mm.mesh = _trees[kind][group.y/4] if gravel else _trees[kind]
 		mm.instance_count = batch[0].size()
 		var faces := PackedVector3Array()
 		for i in mm.instance_count:
 			var xf: Transform3D = batch[0][i]
 			mm.set_instance_transform(i,xf)
 			mm.set_instance_custom_data(i,batch[1][i])
-			if stone and kind!=Ecology.ROCK+7:
+			if _rock_faces.has(kind):
 				var raw: PackedVector3Array = _rock_faces[kind]
 				faces.append_array(xf*raw)
 		var node := MultiMeshInstance3D.new()
 		node.name = ("Outcrop" if stone else "Shrub")+str(group.x)+"_"+str(group.y)
 		node.multimesh = mm
 		node.material_override = _rock_mat if stone else _leaf_mat
-		node.visibility_range_end = 1020.0 if kind>=Ecology.SHRUB else 2750.0
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if stone else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visibility_range_end = 980.0 if gravel else (2750.0 if stone else 1020.0)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if stone and not gravel else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tile.add_child(node)
 		if not faces.is_empty():
 			# 大岩体与可见模型用相同三角面，独立于地面探针层，随所属地块释放。
