@@ -1,5 +1,5 @@
 {
- "_comment": "秦汉史事点位（长平六处 + 秦末汉初 47 处）：城邑取 CHGIS 汉县坐标，关/津/仓/战场为考订近似值。由 ias/tools/build_sites.py 生成，改之前先看脚本里的表。",
+ "_comment": "秦汉史事点位（长平六处 + 秦末汉初 47 处）：城邑取 CHGIS 汉县坐标，关/津/仓/战场为考订近似值。由 tools/map/build_sites.py 生成，改之前先看脚本里的表。",
  "version": 2,
  "sites": [
   {

@@ -1,8 +1,8 @@
 extends RefCounted
 ## 主世界换装只替换当前实例的显示网格。物理、动画树和挂点仍由动作系统管理。
-const Hem := preload("res://scripts/world/armor_hem.gd")
+const Hem := preload("res://scripts/items/armor_hem.gd")
 const BASE := preload("res://action/assets/models/character.glb")
-const Actor := preload("res://scripts/world/recruit_actor.gd")
+const Actor := preload("res://scripts/settlements/recruit_actor.gd")
 const SLOTS := ["头", "身", "手", "腿", "内衬"]
 static var _bases := {}
 static var _original: Mesh

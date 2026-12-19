@@ -13,6 +13,16 @@ float earth_noise(vec2 uv) {
 	return mix(mix(v.x,v.y,u.x),mix(v.z,v.w,u.x),u.y);
 }
 
+// 相同高度下，积雪会被陡壁和朝阳面打断。远近网格共用米制坐标，山脊不整片涂白。
+float snow_cover(vec2 field, float snow_height_m, vec3 normal_ws) {
+	float rock = smoothstep(0.04,0.29,1.0-clamp(normal_ws.y,0.0,1.0));
+	float aspect = dot(normal_ws.xz,vec2(0.46,0.89));
+	float drift = (earth_noise(field*.0029)-.5)*340.0+(earth_noise(field*.013)-.5)*95.0;
+	float cold = snow_height_m-snow_line+drift-aspect*220.0-rock*260.0;
+	return smoothstep(15.0,650.0,cold)*(1.0-.86*rock);
+}
+
+
 vec3 land_cover(vec2 position_m,vec3 ground_far,vec3 ground_near,float ts_end,
 		float snow,float slope,float city_mask,out float land_dry) {
 	vec2 land_km = position_m * 0.001;
@@ -41,6 +51,7 @@ vec3 regional_surface(vec2 meters,vec2 field,float h,float snow){
 	fallback = mix(fallback,vec3(0.18,0.17,0.15),0.58*smoothstep(1600.0,2700.0,h));
 	fallback = mix(fallback,vec3(0.73,0.77,0.81),snow);
 	vec3 ground = mix(texture(world_color,uv).rgb,fallback,smoothstep(36500.0,47500.0,edge));
+	ground = mix(ground,vec3(.73,.77,.81),snow);
 	float n = mix(texture(noise_tex,field*0.0011+vec2(0.21,0.63)).r,texture(noise_tex,field*0.004+vec2(0.57,0.19)).r,0.4);
 	return ground*(0.92+0.16*texture(noise_tex,field*0.00045).r)*(0.86+0.30*n);
 }

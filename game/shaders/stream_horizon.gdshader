@@ -22,7 +22,7 @@ void fragment() {
 	vec2 uv = (local_xz - anchor) / 256000.0 + vec2(0.5);
 	if (!joining && texture(loaded, uv).r > 0.5) { discard; }
 	vec2 field = geographic_offset + local_xz*vec2(east_scale,1.0);
-	float snow = smoothstep(snow_line,snow_line+600.0,altitude);
+	float snow = snow_cover(field,altitude,normalize(ground_normal));
 	float slope = 1.0-clamp(ground_normal.y,0.0,1.0);
 	vec3 ground = regional_surface(local_xz,field,altitude,snow);
 	float soil;

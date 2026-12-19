@@ -1,6 +1,6 @@
 """把游戏里的地图底图导出成带地理配准的 PNG，可直接拖进 QGIS 做底图对比。
 
-输出（artifacts/qgis/）：
+输出（FengDi_资料库/预览/qgis/）：
   map_base.png   配色 + 阴影合成图（4096×2048，覆盖 -180..180 / 90..-90）
   map_base.pgw   世界文件（QGIS 会自动配准）
   map_base.prj   WGS84 (EPSG:4326) 定义
@@ -14,7 +14,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 GEN = ROOT / "game" / "data" / "generated"
-OUT = ROOT / "artifacts" / "qgis"
+OUT = ROOT.parent / "FengDi_资料库" / "预览" / "qgis"
 
 COLOR = GEN / "map_color.bin"     # 8192x4096 RGB
 SHADE = GEN / "map_shade.bin"     # 8192x4096 R8

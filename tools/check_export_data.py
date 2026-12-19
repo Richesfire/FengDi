@@ -14,8 +14,14 @@ import struct
 from typing import Dict, List, Set
 
 GAME = Path(__file__).resolve().parents[1] / "game"
-# 可选开发覆盖和已被统一河网替换的旧缓存。存在时仍原样保留。
-OPTIONAL = {"raw/overlay.json", "generated/river_carve.bin", "generated/river_levels.bin"}
+# 可选的本地覆盖数据。
+OPTIONAL = {"raw/overlay.json"}
+RETIRED = {
+    "generated/terrain_contours.bin", "generated/map_contour.bin", "raw/hydro.json",
+    "generated/river_carve.bin", "generated/river_water.bin", "generated/river_levels.bin",
+    "generated/rivers.bin", "generated/terrain_lines.bin", "generated/test_taihang_1200m.bin",
+    "generated/test_taihang_1200m.bin.json",
+}
 DATA_PATH = re.compile(r'''(?:\.d\(\s*["']|["']res://data/)([^"'\n]+?\.(?:bin|json|png|tres))["']''')
 PACKED_PATH = re.compile(r'''(?:preload|load)\(\s*["']res://((?:assets|shaders|action)/[^"'%\n]+\.(?:gdshader|res|tres|glb|gltf))["']''')
 MANIFESTS = {
@@ -29,7 +35,8 @@ def excluded(rel: str) -> bool:
     parts = rel.replace("\\", "/").lower().split("/")
     name = parts[-1]
     return (
-        "hydrorivers_v10_shp" in parts
+        "/".join(parts) in RETIRED
+        or "hydrorivers_v10_shp" in parts
         or name == "hydrorivers_v10_shp.zip"
         or name.endswith((".import", ".bak", ".tmp"))
         or ".bak." in name
@@ -138,7 +145,7 @@ def _geography(plan: Plan, refs: Set[str]) -> None:
 
 
 def _biomes(game: Path, plan: Plan, packed: Set[str]) -> None:
-    db = game / "scripts/world/landform_db.gd"
+    db = game / "scripts/terrain/landform_db.gd"
     if not db.is_file():
         return
     block = re.search(r"const\s+PROFILES\s*:?=\s*\{([^}]+)\}", db.read_text(encoding="utf-8-sig"))

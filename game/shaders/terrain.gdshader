@@ -8,7 +8,6 @@ uniform sampler2DArray ground_normal : hint_normal, filter_linear_mipmap, repeat
 // 地貌 → 4 张贴图索引的查表（128x1，索引 = lf + mat*32）
 uniform sampler2D kind_tex : filter_nearest, repeat_disable;
 uniform float normal_strength = 1.55;
-uniform bool stream_recipes = false;
 uniform vec2 geographic_offset;
 uniform float east_scale = 1.0;
 varying flat vec3 recipes;
@@ -114,17 +113,13 @@ void fragment() {
 	// ---- 地表纹理混合 ----
 	vec2 uv = field * tex_scale;
 	float slope = 1.0 - clamp(wnrm.y, 0.0, 1.0);
-	float snow = smoothstep(snow_line, snow_line + 600.0, wpos.y);
+	float snow = snow_cover(field,wpos.y,wnrm);
 	// 干湿：低频噪声，直接拿来决定草地/枯草/裸土
 	float dryness = texture(noise_tex, field * 0.0011).r;
 
 	// 离散的编号随整个三角形传递，只有覆盖比重可插值。
 	vec3 ids = recipes;
 	vec3 weights = max(vec3(COLOR.a,UV2.x,1.0-COLOR.a-UV2.x),vec3(0.0));
-	if (!stream_recipes) {
-		ids = floor(vec3(COLOR.a,UV2.x,COLOR.a)*128.0+0.5);
-		weights = vec3(1.0-UV2.y,UV2.y,0.0);
-	}
 	weights /= max(0.00001,dot(weights,vec3(1.0)));
 	vec4 ta = lf_tiles(ids.x);
 	vec4 tb = lf_tiles(ids.y);
@@ -175,7 +170,7 @@ void fragment() {
 	ground *= mix(vec3(1.0), vec3(1.10, 1.00, 0.80), sand_w * 0.70);
 
 	vec3 c = COLOR.rgb;
-	if (stream_recipes) { c.b = 0.24; }
+	c.b = 0.24;
 	// 顶点色只做温和调制：岩石地貌的顶点色偏暗，直接乘会把整片地形拉成一块黑斑；
 	// 把亮度夹在 0.72–1.30，色相保留，再用大尺度噪声打散 LOD 量化出的硬边界
 	float c_lum0 = dot(c, vec3(0.299, 0.587, 0.114));
@@ -338,17 +333,15 @@ void fragment() {
 	}
 
 	vec3 ground_near = ground * (0.85 + 0.30 * dot(c, vec3(0.33)));
-	if (stream_recipes) {
-		float shade = clamp(COLOR.b*1.34+0.30*(p_big-0.5)+0.15*(p_mid-0.5),0.0,1.0);
-		float wild = (1.0-city_mask)*(1.0-snow);
-		float ridge = smoothstep(0.025,0.17,slope+(p_mid-0.5)*0.073);
-		float bands = 0.45*p_big+0.33*p_mid+0.22*earth_noise(field*0.067+vec2(0.0,wpos.y*0.016));
-		vec3 stone_color = mix(vec3(0.12,0.105,0.088),vec3(0.24,0.218,0.185),bands);
-		ground_near *= mix(vec3(1.0),vec3(0.57,0.71,0.46),shade*wild);
-		ground_near = mix(ground_near,stone_color,0.48*ridge*wild);
-		ground_near *= 1.0-wild*smoothstep(800.0,1850.0,wpos.y)*0.17;
-		ground_near *= 1.0+wild*(0.23*(p_big-0.5)+0.14*(p_mid-0.5));
-	}
+	float shade = clamp(COLOR.b*1.34+0.30*(p_big-0.5)+0.15*(p_mid-0.5),0.0,1.0);
+	float wild = (1.0-city_mask)*(1.0-snow);
+	float ridge = smoothstep(0.025,0.17,slope+(p_mid-0.5)*0.073);
+	float bands = 0.45*p_big+0.33*p_mid+0.22*earth_noise(field*0.067+vec2(0.0,wpos.y*0.016));
+	vec3 stone_color = mix(vec3(0.12,0.105,0.088),vec3(0.24,0.218,0.185),bands);
+	ground_near *= mix(vec3(1.0),vec3(0.57,0.71,0.46),shade*wild);
+	ground_near = mix(ground_near,stone_color,0.48*ridge*wild);
+	ground_near *= 1.0-wild*smoothstep(800.0,1850.0,wpos.y)*0.17;
+	ground_near *= 1.0+wild*(0.23*(p_big-0.5)+0.14*(p_mid-0.5));
 	float ts_end = mix(ts, tex_strength, far_off);   // far_off=1：只用近景纹理，不混远景底图（取证用）
 	// 地表大尺度干湿斑块，打散重复的亮绿底纹。道路与城台保留原来的配色。
 	float land_dry;

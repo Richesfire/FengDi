@@ -1,7 +1,7 @@
 extends RefCounted
 ## 归属与当前镜头、界面、地形加载解耦。只在有记录的聚落范围内判定政权。
 const GP := preload("res://scripts/core/game_paths.gd")
-const TG := preload("res://scripts/world/terrain_gen.gd")
+const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const Location := preload("res://scripts/world/world_location.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
 const RADII := {"都": 760.0 * 2.2, "城": 420.0 * 2.2, "县治": 190.0 * 2.2}

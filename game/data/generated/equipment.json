@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "generated_by": "tools/test/gen_equipment.py",
+  "generated_by": "tools/config/gen_equipment.py",
   "sources": {
-    "armor": "C:\\Users\\12980\\Desktop\\甘\\作品\\护甲属性表_秦.xlsx",
-    "weapon": "Desktop\\文工作区\\机制\\04_物品与装备_V0.1.md §2 + IAS 双手剑 + 双手长杆与双手长枪试用款"
+    "armor": "config/护甲属性表_秦.xlsx",
+    "weapon": "tools/config/gen_equipment.py 的 WEAPONS + IAS 双手剑 + 双手长杆与双手长枪试用款"
   },
   "note": "别手改本文件：整甲改 xlsx，肩甲分摊见 split_shoulders；武器改 gen_equipment.py 的 WEAPONS 表",
   "slots": {

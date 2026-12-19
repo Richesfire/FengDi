@@ -1,8 +1,8 @@
 extends RefCounted
 ## 早期地理存档只记经纬度。自 v1 起，lon/lat 是投影原点，x/z 为相对原点走过的米数。
 ## 独立于场景树，读档和快速旅行可用同一套坐标测试。
-const TG := preload("res://scripts/world/terrain_gen.gd")
-const Grid := preload("res://scripts/world/terrain_grid.gd")
+const TG := preload("res://scripts/terrain/terrain_gen.gd")
+const Grid := preload("res://scripts/terrain/terrain_grid.gd")
 
 
 static func valid_number(value: Variant) -> bool:

@@ -1,9 +1,23 @@
 shader_type canvas_item;
 render_mode unshaded;
+// 负位移让画面向左。只取画布右侧的余量，避免镜像城楼和拉长的边缘。
 uniform float slide = 0.0;
+uniform sampler2D next_layer : source_color, filter_linear, repeat_disable;
+uniform float dissolve = 0.0;
+varying vec4 tint;
 
-// 延展画幅最左侧的暗部，让三张画保持原构图和不同景深，超宽屏也不露底。
+void vertex() {
+	tint = COLOR;
+}
+
 void fragment() {
-	vec2 uv = vec2(abs(UV.x - slide), UV.y);
-	COLOR = texture(TEXTURE, uv);
+	vec2 uv = UV - vec2(slide, 0.0);
+	vec4 base = texture(TEXTURE, uv);
+	if (dissolve > 0.0) {
+		vec4 target = texture(next_layer, uv);
+		float a = mix(base.a, target.a, dissolve);
+		vec3 rgb = mix(base.rgb * base.a, target.rgb * target.a, dissolve);
+		base = vec4(rgb / max(a, 0.00001), a);
+	}
+	COLOR = base * tint;
 }

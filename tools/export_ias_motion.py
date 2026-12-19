@@ -63,7 +63,13 @@ def export(src, dst, pole=False, extra=False):
         entries = {"fd_bow_": "01_弓与箭.blend", "fd_throw_": "02_投掷.blend",
                    "fd_fist_": "03_空手四向与统一格挡.blend"}
         prefixes = tuple(entries)
-        files = [src.with_name(n) for n in entries.values()] + [src.with_name("04_十件可编辑低模.blend")]
+        # 动作和兵器分目录维护。当前源库优先，另存的早期四件套仍可独立导出。
+        prop_source = src.parent.parent.parent / "装备" / "兵器" / "弓箭盾与投掷件.blend"
+        if not prop_source.is_file():
+            prop_source = src.with_name("04_十件可编辑低模.blend")
+        if not prop_source.is_file():
+            raise FileNotFoundError("缺少装备/兵器/弓箭盾与投掷件.blend")
+        files = [src.with_name(n) for n in entries.values()] + [prop_source]
         result["source"] = " / ".join(f.name for f in files)
         result["sha256"] = hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()
         for prefix, filename in entries.items():
@@ -102,7 +108,7 @@ def export(src, dst, pole=False, extra=False):
             raise ValueError(f"动作缺失或重名 {sorted(wanted ^ set(result['clips']))}")
         props = {"fd_string": mesh_data(bpy.data.objects["弓弦上"])}
         # 展示位置在物体变换，导入网格局部坐标。单箭和弓身以独立低模文件为准。
-        source = src.with_name("04_十件可编辑低模.blend")
+        source = prop_source
         bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False, use_scripts=False)
         props["fd_arrow"] = mesh_data(bpy.data.objects["fd_arrow_source"])
         for i in range(1, 4):

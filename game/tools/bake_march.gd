@@ -3,7 +3,7 @@ extends SceneTree
 ## godot --headless --path game --script res://tools/bake_march.gd
 const Attire := preload("res://tools/bake_attire.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
-const Actor := preload("res://scripts/world/recruit_actor.gd")
+const Actor := preload("res://scripts/settlements/recruit_actor.gd")
 const BASE := Actor.CHARACTER
 var _target := "res://assets/march/"
 const STEPS := 48

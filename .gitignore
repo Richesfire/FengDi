@@ -1,4 +1,4 @@
-﻿# Godot 编辑器缓存
+# Godot 编辑器缓存
 game/.godot/
 game/.import/
 # 贴图导入元数据（Godot 会按 .godot/ 重新生成）
@@ -11,14 +11,11 @@ __pycache__/
 *.log
 # 原始压缩包（体积大，可重新下载）
 *.zip
-C:/Users/12980/Downloads/acg_cache/
 # 明确不提交的坏数据与备份
 项目备份/
 # 系统文件
 Thumbs.db
 desktop.ini
-# 大型高程数据（可用 scripts 重新生成，见 DATA.md）
-data/*.bin
 # 验证截图只留本地（2026-11-16 用户要求；历史里已有的不动）
 docs/截图/
 # 截图/导出等输出物
@@ -29,13 +26,10 @@ game/data/generated/*.bin
 game/data/raw/*.png
 game/data/generated/*.png
 
-game/.godot/
-game/.import/
 # 编译产物备份（每次编译都会重写，纯噪声）
 game/data/generated/*.bak.json
 # 大文件备份（260MB，超 GitHub 限制）
 *.bak
-*.bin.bak
 
 # Godot 从 glb 抽出的贴图副本（导入期生成，glb 已引用 data/textures 的原图）
 game/assets/city/*_cn_city_atlas.png
@@ -44,6 +38,6 @@ game/assets/trees/*_bark_leaf_atlas.png
 # 导出产物
 dist/
 
-# HydroRIVERS 原始数据（2.15 GB，不进仓库；用 tools/build_water_network.py 重新生成）
+# 河网源包存放在同级资料库，防止解压副本重新进入仓库。
 game/data/raw/HydroRIVERS_v10_shp/
 game/data/raw/HydroRIVERS_v10_shp.zip

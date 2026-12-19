@@ -1,13 +1,7 @@
 extends RefCounted
-## 数据文件路径解析：编辑器里读 res://data，导出后读"exe 同级 data 目录"。
-##
-## 这样 exe 里不用内嵌 500+ MB 的地形/地图数据；发布时把 game/data 整个目录
-## 拷到 exe 旁边即可（tools/check_export_data.py 会检查引用是否齐全）。
-
-
+## 编辑器直接读取工程数据。发布版只从可执行文件旁的 data 取外置大文件。
 static func data_root() -> String:
-	# 编辑器 / 未打包：res://data 存在
-	if FileAccess.file_exists("res://project.godot") or DirAccess.dir_exists_absolute("res://data"):
+	if OS.has_feature("editor"):
 		return "res://data"
 	# 导出后：exe 同级的 data/
 	var exe_dir: String = OS.get_executable_path().get_base_dir()
@@ -17,6 +11,6 @@ static func data_root() -> String:
 ## 用法：GP.d("raw/dem2k.bin")、GP.d("textures/ground_atlas.png")
 static func d(rel: String) -> String:
 	var local: String = "res://data".path_join(rel)
-	if FileAccess.file_exists(local):
+	if FileAccess.file_exists(local) or ResourceLoader.exists(local):
 		return local
 	return data_root().path_join(rel)

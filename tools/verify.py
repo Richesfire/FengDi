@@ -1,338 +1,322 @@
-"""在"验证副本"里做导入/测试，绝不碰正在编辑的工程目录。
+"""《锋镝》隔离验证。每次只导入一次副本，不复用工程缓存或玩家目录。
 
-用法：
-    python tools/verify.py                      # 同步副本 + 导入 + 启动检查
-    python tools/verify.py --smoke              # 副本里跑动作冒烟
-    python tools/verify.py --world              # 世界时钟、军队、主场景战败苏醒
-    python tools/verify.py --gameplay           # 初装、行囊、动作、城务、随军与实体马车
-    python tools/verify.py --stream             # 地形、河网、定位和旅行
-    python tools/verify.py --gate               # 副本里跑六项功能测试（推送闸门用）
-    python tools/verify.py --gate --only citytest,seamtest   # 只跑相关几项（本地自测用）
-
-原理：
-    - 代码镜像到 %TEMP%\\fengdi_verify（排除 .git / dist / .godot / game/data / artifacts）
-    - game/data 用目录联接指向真实数据（不复制 1.15 GB）
-    - **导入缓存复用**：上次的 `.godot` 在重建副本前先挪到 %TEMP%\\fengdi_verify_godot，
-      拷完再放回去，省掉每次冷导入
-    - 所有 godot --import / 场景运行都在副本里执行
-    - 工程目录里不会出现第二个 Godot 实例，`.godot` 缓存不会被抢
-
-2026-12-07 T8：加了 SKIP_DIRS(.git/dist)、导入缓存复用、--only 子集、
-每次 Godot 调用带 --quit-after 且单项超时 120 s 判 FAIL（以前挂死会等到 900 s）。
+python tools/verify.py --gate                         # 六项，与双击、推送相同
+python tools/verify.py --gate --only citytest,probe   # 本地筛选
+python tools/verify.py --gameplay                     # 动作、界面、城务与随军
+python tools/verify.py --units                        # 库存、编制、经济与存档单元测试
+python tools/verify.py --world                        # 军队、招募与世界时间
+python tools/verify.py --stream                       # 高程、河网、植被与衔接
+python tools/verify.py --boot --smoke                 # 新局与动作实测
 """
 import argparse
+from contextlib import contextmanager
+from dataclasses import dataclass
 import os
+from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-COPY = os.path.join(tempfile.gettempdir(), "fengdi_verify")
-CACHE = os.path.join(tempfile.gettempdir(), "fengdi_verify_godot")   # 复用的 .godot
+if __package__:
+    from .check_export_data import build_plan
+else:
+    from check_export_data import build_plan
+
+GAME = Path(__file__).resolve().parents[1] / "game"
 GODOT_CANDIDATES = [
     r"C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe",
+    r"C:\Program Files\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe",
     r"C:\Program Files\Godot\godot.exe",
     r"C:\Program Files (x86)\Godot\godot.exe",
 ]
-# .git（数百 MB）和 dist（发布包）在验证里完全用不上，拷进来纯浪费时间
-SKIP_DIRS = {".godot", "artifacts", "__pycache__", ".git", "dist"}
-# 单项测试上限：以前 900 s，挂死一条就卡 15 分钟；现在 120 s 直接判 FAIL
-TEST_TIMEOUT = 120
+GATE_TESTS = {
+    "citytest": r"城内 \d+ 点.*起伏",
+    "seamtest": r"最大相邻落差.*增量跳变",
+    "probe": r"峰顶位置",
+    "selftest": r"\[自测\] 结果：全部通过",
+    "maptest": r"相关系数.*平均绝对差",
+    "bugtest": r"\[回归\] 结果：全部通过",
+}
+FRESH = ("--fresh",)
+START = ("--start", "--fresh")
+CITY = START + ("--at=108.71,34.33",)
+ORIGIN = CITY + ("--choose-origin",)
+FIELD = START + ("--at=108.81,34.33",)
+GROUPS = {
+    "gameplay": [
+        ("starting_gear_test", FRESH, "初装"),
+        ("campaign_test", FRESH, "城务"),
+        ("wagon_train_test", FRESH, "马车"),
+        ("outfit_test", FRESH, "衣装"),
+        ("armor_motion_test", FRESH, "甲片"),
+        ("loadout_test", FRESH, "剑盾"),
+        ("loadout_transition_test", FRESH, "切换"),
+        ("pole_style_test", FRESH, "长杆"),
+        ("extra_motion_test", FRESH, "弓投空手"),
+        ("menu_layout_test", FRESH, "界面"),
+        ("celestial_chart_test", FRESH, "环视"),
+        ("campaign_scene_test", ORIGIN, "城镇实测"),
+        ("navigation_scene_test", ORIGIN, "导航"),
+        ("information_scene_test", ORIGIN, "信息"),
+        ("ground_scene_test", ORIGIN, "拾取"),
+        ("field_column_test", ORIGIN + ("--hour=11",), "随军"),
+    ],
+    "world": [
+        ("world_time_test", FRESH, "世界时钟"),
+        ("world_armies_test", FRESH, "军队数据"),
+        ("recruitment_test", FRESH, "招募数据"),
+        ("recruit_routes_test", FRESH, "募兵路线"),
+        ("recruit_scene_test", ORIGIN, "招募实测"),
+        ("world_life_test", CITY, "世界实测"),
+        ("world_resume_test", START, "读档苏醒"),
+        ("army_scene_test", START, "军队实测"),
+    ],
+    "units": [
+        (name, FRESH, label) for name, label in [
+            ("economy_selftest", "econ-selftest"), ("equipment_selftest", "equip-selftest"),
+            ("inventory_selftest", "inv-selftest"), ("march_selftest", "march-selftest"),
+            ("party_selftest", "party-selftest"), ("roster_selftest", "roster-selftest"),
+            ("roster_flow_test", "flow"), ("save_snapshot_selftest", "snap-selftest"),
+        ]
+    ],
+    "stream": [
+        ("ground_detail_test", FRESH, "地表细节"),
+        ("terrain_grid_test", FRESH, "地块回归"),
+        ("world_relief_test", FRESH, "全球地貌"),
+        ("river_window_test", FRESH, "河网索引"),
+        ("grassland_test", FRESH, "草本"),
+        ("outcrop_test", FRESH, "裸岩"),
+        ("stream_field_test", FIELD, "野外分级"),
+        ("stream_position_test", START, "坐标"),
+        ("terrain_observer_test", CITY + ("--remote",), "观察"),
+    ],
+}
+BAD = re.compile(r"^[ \t]*(?:SCRIPT ERROR|SHADER ERROR|ERROR:|FATAL|Parse Error|Compile Error)|\bFAIL(?:ED)?\b|有失败项", re.M)
 
-# 六项功能测试：名称 / 参数 / 成功标志 / 失败标志
-GATE_TESTS = [
-    ("citytest", "--citytest", "起伏"),
-    ("seamtest", "--seamtest", "接缝"),
-    ("probe", "--probe", "峰顶"),
-    ("selftest", "--selftest", "全部通过"),
-    ("maptest", "--maptest", "相关"),
-    ("bugtest", "--bugtest", "全部通过"),
-]
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    args: tuple
+    expected: str
+    timeout: int = 180
 
 
-def godot_exe():
-    env = os.environ.get("GODOT_EXE")
-    if env and os.path.exists(env):
-        return env
-    for c in GODOT_CANDIDATES:
-        if os.path.exists(c):
-            return c
-    sys.exit("找不到 Godot，可设环境变量 GODOT_EXE")
+def godot_exe() -> str:
+    preferred = os.environ.get("GODOT_EXE")
+    for name in ([preferred] if preferred else GODOT_CANDIDATES + ["godot", "godot4"]):
+        found = shutil.which(name)
+        if found:
+            return str(Path(found).resolve())
+    raise FileNotFoundError("找不到 Godot 4.7，请检查 GODOT_EXE")
 
 
-def _stash_cache() -> None:
-    """把副本里的 .godot 挪到 CACHE，等副本重建完再放回去。"""
-    cache = os.path.join(COPY, "game", ".godot")
-    if not os.path.isdir(cache):
-        return
-    if os.path.isdir(CACHE):
-        shutil.rmtree(CACHE, ignore_errors=True)
-    try:
-        os.replace(cache, CACHE)
-    except OSError:
-        pass   # 挪不动就算了，冷导入一次
+def resource(game: Path, filename: str) -> str:
+    matches = list((game / "tests").rglob(filename))
+    if len(matches) != 1 or not matches[0].is_file():
+        raise ValueError(f"测试缺失或路径不唯一 {filename}，找到 {len(matches)} 份")
+    return "res://" + matches[0].relative_to(game).as_posix()
 
 
-def _restore_cache() -> None:
-    cache = os.path.join(COPY, "game", ".godot")
-    if not os.path.isdir(CACHE) or os.path.isdir(cache):
-        return
-    os.makedirs(os.path.join(COPY, "game"), exist_ok=True)
-    try:
-        os.replace(CACHE, cache)
-        print("导入缓存: 复用（%s）" % cache)
-    except OSError:
-        print("导入缓存: 放不回去，这次冷导入")
-
-
-def mirror():
-    _stash_cache()
-    if os.path.isdir(COPY):
-        link = os.path.join(COPY, "game", "data")
-        if os.path.isdir(link):
-            subprocess.run(["cmd", "/c", "rmdir", link], capture_output=True)
-        shutil.rmtree(COPY, ignore_errors=True)
-        # .git 里的 pack 是只读的，rmtree 有时删不干净；兜底用 rd /s /q
-        if os.path.isdir(COPY):
-            subprocess.run(["cmd", "/c", "rd", "/s", "/q", COPY], capture_output=True)
-            if os.path.isdir(COPY):
-                sys.exit("副本清理失败：%s（可能有 Godot/编辑器占着文件）" % COPY)
-    os.makedirs(COPY, exist_ok=True)
-    for base, dirs, files in os.walk(ROOT):
-        rel = os.path.relpath(base, ROOT)
-        if rel == ".":
-            rel = ""
-        parts = set(rel.split(os.sep)) if rel else set()
-        if parts & SKIP_DIRS:
-            dirs[:] = []
+def checks(args, game: Path):
+    selected = []
+    if args.gate:
+        selected.extend(Check(name, ("--max-fps", "120", "--quit-after", "15000", "--", *START, "--" + name), marker)
+                        for name, marker in GATE_TESTS.items())
+    for group, cases in GROUPS.items():
+        if not getattr(args, group):
             continue
-        if rel.replace("\\", "/").endswith("game/data"):
-            dirs[:] = []
-            continue
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (rel == "game" and d == "data")]
-        for d in dirs:
-            os.makedirs(os.path.join(COPY, rel, d), exist_ok=True)
-        for f in files:
-            src = os.path.join(base, f)
-            dst = os.path.join(COPY, rel, f)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            try:
-                shutil.copy2(src, dst)
-            except OSError:
-                pass
-    real_data = os.path.join(ROOT, "game", "data")
-    link = os.path.join(COPY, "game", "data")
-    if os.path.isdir(real_data):
-        # 目录联接可能因为上一个 Godot 进程还占着句柄而失败：重试一次，仍失败就明确报错
-        for attempt in range(2):
-            if os.path.isdir(link):
-                break
-            subprocess.run(["cmd", "/c", "mklink", "/J", link, real_data], capture_output=True)
-            if not os.path.isdir(link):
-                time.sleep(0.5)
-        if not os.path.isdir(link):
-            sys.exit("副本的 game/data 联接创建失败（可能有 Godot 进程还占着文件），关掉后再试")
-    _restore_cache()
-    n = 0
-    size = 0
-    game_dir = os.path.join(COPY, "game")
-    for base, dirs, files in os.walk(COPY):
-        if os.path.abspath(base) == os.path.abspath(game_dir):
-            dirs[:] = [d for d in dirs if d != "data"]   # 联接指向 1.15 GB 真数据，不算镜像体积
-        for f in files:
-            n += 1
-            try:
-                size += os.path.getsize(os.path.join(base, f))
-            except OSError:
-                pass
-    print("副本就绪: %s（%d 文件 / %.1f MB，不含 game/data 联接）" % (COPY, n, size / (1024.0 * 1024.0)))
-
-
-def run(args, timeout=TEST_TIMEOUT, tag=""):
-    """跑一次 Godot。超时不抛异常，返回带 [TIMEOUT] 的输出，由调用方判 FAIL。"""
-    exe = godot_exe()
-    cmd = [exe, "--headless", "--path", os.path.join(COPY, "game")] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=timeout)
-        output = (p.stdout or "") + (p.stderr or "")
-        return output if not p.returncode else output + "\n[EXIT] %d" % p.returncode
-    except subprocess.TimeoutExpired as e:
-        got = ""
-        for stream in (e.stdout, e.stderr):
-            if not stream:
+        for name, flags, label in cases:
+            if args.only and name not in args.only:
                 continue
-            got += stream if isinstance(stream, str) else stream.decode("utf-8", "replace")
-        label = tag or " ".join(args)
-        return got + "\n[TIMEOUT] %s 超过 %d 秒\n" % (label, timeout)
+            path = resource(game, name + ".gd")
+            success = re.escape("[" + label + "]") + r"\s+(?:PASS\b|核对 [1-9]\d* 项，失败 0\s*$)"
+            if group == "units":
+                success = re.escape("[" + label + "]") + r"\s+全部通过（[1-9]\d* 项）"
+            selected.append(Check(name, ("--script", path, "--", *flags), success,
+                                  420 if name == "terrain_observer_test" else 180))
+    if args.boot:
+        selected.append(Check("boot", ("--quit-after", "1500", "--", *START), r"\[启动\] 世界就绪"))
+    if args.smoke:
+        skin = resource(game, "actor_skin_test.gd")
+        selected.append(Check("actor_skin_test", ("--script", skin, "--", "--fresh"),
+                              r"\[外观\] PASS .*人物=9 马匹=1"))
+        scene = resource(game, "action_smoke.tscn")
+        selected.append(Check("smoke", ("--quit-after", "9000", scene, "--", "--fresh", "--smoke"), ""))
+    if args.only:
+        bad = args.only - {check.name for check in selected}
+        if bad:
+            raise ValueError("--only 未找到测试 " + ", ".join(sorted(bad)))
+        selected = [c for c in selected if c.name in args.only]
+    return selected
 
 
-def run_gate(only=None) -> int:
-    """功能测试，全部通过返回 0。only 给定时只跑其中的名字。"""
-    t_all = time.time()
-    tests = GATE_TESTS
-    if only:
-        names = {t[0] for t in GATE_TESTS}
-        unknown = [n for n in only if n not in names]
-        if unknown:
-            sys.exit("--only 里有未知测试: %s（可选：%s）"
-                     % (", ".join(unknown), ", ".join(t[0] for t in GATE_TESTS)))
-        tests = [t for t in GATE_TESTS if t[0] in only]
-        print("[闸门] 只跑: %s" % ", ".join(t[0] for t in tests))
+def _environment(root: Path):
+    env = os.environ.copy()
+    for key, directory in {
+        "APPDATA": "roaming", "LOCALAPPDATA": "local", "HOME": "home", "USERPROFILE": "home",
+        "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache",
+        "TEMP": "temp", "TMP": "temp", "TMPDIR": "temp",
+    }.items():
+        path = root / "profile" / directory
+        path.mkdir(parents=True, exist_ok=True)
+        env[key] = str(path)
+    return env
 
-    mirror()
-    print("---- import ----")
-    t0 = time.time()
-    out = run(["--import"], timeout=600, tag="import")
-    errs = [l for l in out.splitlines() if "ERROR" in l]
-    print("导入错误: %d（%.1f s）" % (len(errs), time.time() - t0))
-    for l in errs[:5]:
-        print("  ", l.strip())
-    if errs:
-        print("[闸门] 导入有错，先修导入再推")
+
+@contextmanager
+def isolated(game: Path, base=None, *, bake_landform=False):
+    """仅复制游戏，数据为独立文件。临时目录随机独占，退出由同一进程清理。"""
+    game = game.resolve()
+    base = Path(base or os.environ.get("FENGDI_VERIFY_TMP") or tempfile.gettempdir()).resolve()
+    if game == base or game in base.parents:
+        raise ValueError("验证工作目录必须位于游戏工程之外")
+    for rel in ("project.godot", "scenes/main.tscn", "scripts/core/main.gd", "data/raw/dem2k.bin"):
+        if not (game / rel).is_file():
+            raise FileNotFoundError("缺少关键文件 game/" + rel)
+    plan = build_plan(game)
+    if bake_landform:
+        # 编号图是本次输出，首次生成时它本身可以缺失。其余数据仍须全量核对。
+        plan.errors = [reason for reason in plan.errors if reason not in {
+            "运行时数据缺失或误排除 data/generated/landform_id.bin",
+            "运行时数据为空 data/generated/landform_id.bin",
+        }]
+    if plan.errors:
+        raise ValueError("\n".join(plan.errors))
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="FengDi-verify-", dir=base) as folder:
+        root = Path(folder)
+        dest = root / "game"
+
+        def ignore(path, names):
+            skip = {".godot", ".import", ".git", "__pycache__"}
+            skip.update(name for name in names if name.endswith(".import"))
+            if Path(path) == game:
+                skip.add("data")
+            return skip.intersection(names)
+
+        shutil.copytree(game, dest, ignore=ignore)
+        for rel, source in plan.files.items():
+            target = dest / "data" / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if rel in plan.replacements:
+                target.write_bytes(plan.replacements[rel])
+            else:
+                shutil.copyfile(source, target)
+        print("[验证] 独立副本", dest, flush=True)
+        yield dest, _environment(root)
+
+
+def passed(check: Check, code: int, text: str) -> bool:
+    if code or BAD.search(text):
+        return False
+    if check.name == "stream_position_test":
+        return "[坐标] PASS 旅行预期天数=" in text
+    if check.name == "smoke":
+        hits = re.findall(r"^\[冒烟\]\s*([①-⑧]).*\bPASS\b", text, re.M)
+        return len(set(hits)) == 8
+    if check.name == "probe" and "不一致" in text:
+        return False
+    return bool(re.search(check.expected, text, re.M))
+
+
+def run(exe: str, game: Path, env, check: Check, window=False) -> bool:
+    start = time.monotonic()
+    cmd = [exe] + ([] if window else ["--headless"]) + ["--path", str(game), *check.args]
+    try:
+        result = subprocess.run(cmd, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                timeout=check.timeout)
+    except subprocess.TimeoutExpired:
+        print(f"[验证] {check.name} FAIL 超过 {check.timeout} 秒", flush=True)
+        return False
+    text = result.stdout or ""
+    ok = passed(check, result.returncode, text)
+    print(f"[验证] {check.name} {'PASS' if ok else 'FAIL'} {time.monotonic()-start:.1f}s", flush=True)
+    if not ok:
+        errors = [line for line in text.splitlines() if BAD.search(line)]
+        print("退出码", result.returncode, "日志摘要")
+        print("\n".join(errors[:12] or text.splitlines()[-12:]))
+    return ok
+
+
+def map_action(args, exe, dest, env) -> bool:
+    """地图工具只在明确选择时输出指定产物，其余编辑器和用户数据随副本回收。"""
+    if args.bake_landform:
+        rel = "data/generated/landform_id.bin"
+        output = GAME / rel
+        staged = dest / rel
+        staged.unlink(missing_ok=True)
+        task = Check("landform", ("--script", "res://tools/bake_landform_id.gd"), r"\[烘焙\] 地貌编号", 1800)
+        ready = run(exe, dest, env, task) and staged.is_file() and staged.stat().st_size == 8192 * 4096
+    else:
+        output = Path(args.map_shot).resolve()
+        staged = dest.parent / "map.png"
+        task = Check("map-shot", ("--", *START, "--map", "--mapcenter=" + args.map_center,
+                                 "--mapzoom=" + str(args.map_zoom), "--shots=" + str(staged) + "@40"),
+                     r"\[启动\] 世界就绪")
+        ready = run(exe, dest, env, task, window=True) and staged.is_file() and staged.stat().st_size > 0
+    if not ready:
+        print("[地图] 未生成完整输出，保留原文件")
+        return False
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".tmp", delete=False) as tmp:
+        pending = Path(tmp.name)
+    try:
+        shutil.copyfile(staged, pending)
+        os.replace(pending, output)
+    finally:
+        pending.unlink(missing_ok=True)
+    print("[地图] 已生成", output)
+    return True
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    group = parser.add_mutually_exclusive_group()
+    for name in GROUPS:
+        group.add_argument("--" + name, action="store_true")
+    group.add_argument("--gate", "--tests", action="store_true", help="隔离运行六项验证")
+    group.add_argument("--bake-landform", action="store_true", help="重烘地貌编号图")
+    group.add_argument("--map-shot", metavar="PNG", help="在隔离工程中开窗拍地图")
+    parser.add_argument("--map-center", default="118.3,36.9")
+    parser.add_argument("--map-zoom", type=float, default=120.0)
+    parser.add_argument("--boot", action="store_true")
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--only", help="在选定测试组内筛选名称，以逗号分隔")
+    args = parser.parse_args(argv)
+    suite = args.gate or any(getattr(args, name) for name in GROUPS)
+    if (suite or args.bake_landform or args.map_shot) and (args.boot or args.smoke):
+        parser.error("测试组与地图工具需单独运行")
+    if args.only is not None:
+        args.only = {name.strip() for name in args.only.split(",") if name.strip()}
+        if not suite or not args.only:
+            parser.error("--only 需要选定测试组及非空名称")
+    if not (suite or args.smoke or args.map_shot or args.bake_landform):
+        args.boot = True
+    return args
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    try:
+        tasks = checks(args, GAME)
+        exe = godot_exe()
+        with isolated(GAME, bake_landform=args.bake_landform) as (dest, env):
+            if not run(exe, dest, env, Check("import", ("--import",), r"Godot Engine", 600)):
+                return 1
+            if args.bake_landform or args.map_shot:
+                return int(not map_action(args, exe, dest, env))
+            failures = [c.name for c in tasks if not run(exe, dest, env, c)]
+            print(f"[验证] {len(tasks)-len(failures)}/{len(tasks)} 通过", " ".join(failures))
+            return int(not tasks or bool(failures))
+    except (ValueError, OSError) as exc:
+        print("[验证] FAIL", exc, file=sys.stderr)
         return 1
-
-    fails = []
-    for name, arg, expect in tests:
-        t0 = time.time()
-        out = run(["--quit-after", "4000", "--", "--start", "--fresh", arg],
-                  timeout=TEST_TIMEOUT, tag=name)
-        secs = time.time() - t0
-        ok = ((expect in out) and ("有失败项" not in out) and ("FAIL" not in out)
-              and not any(term in out for term in ("[TIMEOUT]", "[EXIT]", "SCRIPT ERROR", "ERROR:")))
-        print(("  {:<10} PASS {:6.1f}s" if ok else "  {:<10} FAIL {:6.1f}s").format(name, secs))
-        if not ok:
-            fails.append(name)
-            tail = [l.strip() for l in out.splitlines()
-                    if any(x in l for x in ("回归", "[自测]", "FAIL", "TIMEOUT", "ERROR", "[EXIT]"))][-8:]
-            for l in tail:
-                print("      ", l)
-    total = time.time() - t_all
-    if fails:
-        print("[闸门] %d 项失败，拒绝推送：%s（总耗时 %.1f s）"
-              % (len(fails), ", ".join(fails), total))
-        return 1
-    print("[闸门] %s全过（总耗时 %.1f s）"
-          % ("六项" if len(tests) == 6 else "%d 项" % len(tests), total))
-    return 0
-
-
-def run_scenarios(world=False, gameplay=False) -> int:
-    """单独在副本中验证世界规则或流式地形。长骑另用带渲染的窗口。"""
-    group = "城务与动作" if gameplay else ("世界规则" if world else "流式地形")
-    mirror()
-    imported = run(["--import"], timeout=600, tag="import")
-    if any(term in imported for term in ("ERROR", "[TIMEOUT]", "[EXIT]")):
-        print(group + "验证导入失败", imported[-1500:])
-        return 1
-    common = ["--", "--start", "--fresh", "--stream=1"]
-    checks = [
-        ("starting_gear_test", ["--", "--fresh"], "[初装] PASS"),
-        ("campaign_test", ["--", "--fresh"], "[城务] PASS"),
-        ("wagon_train_test", ["--", "--fresh"], "[马车] PASS"),
-        ("outfit_test", ["--", "--fresh"], "[衣装] PASS"),
-        ("armor_motion_test", ["--", "--fresh"], "[甲片] PASS"),
-        ("loadout_test", ["--", "--fresh"], "[剑盾] PASS"),
-        ("campaign_scene_test", common + ["--choose-origin", "--at=108.71,34.33"], "[城镇实测] PASS"),
-        ("navigation_scene_test", common + ["--choose-origin", "--at=108.71,34.33"], "[导航] PASS"),
-        ("field_column_test", common + ["--choose-origin", "--at=108.71,34.33", "--hour=11"], "[随军] PASS"),
-    ] if gameplay else [
-        ("world_time_test", ["--", "--fresh"], "[世界时钟] PASS"),
-        ("world_armies_test", ["--", "--fresh"], "[军队数据] PASS"),
-        ("recruitment_test", ["--", "--fresh"], "[招募数据] PASS"),
-        ("recruit_routes_test", ["--", "--fresh"], "[募兵路线] PASS"),
-        ("recruit_scene_test", ["--", "--start", "--fresh", "--choose-origin", "--at=108.71,34.33"], "[招募实测] PASS"),
-        ("world_life_test", ["--", "--start", "--fresh", "--at=108.71,34.33"], "[世界实测] PASS"),
-        ("world_resume_test", ["--", "--start", "--fresh"], "[读档苏醒] PASS"),
-        ("army_scene_test", ["--", "--start", "--fresh"], "[军队实测] PASS"),
-    ] if world else [
-        ("terrain_grid_test", [], "[地块回归] PASS"),
-        ("river_window_test", [], "[河网索引] PASS"),
-        ("stream_field_test", common + ["--at=108.81,34.33"], "[野外分级] PASS"),
-        ("stream_position_test", common, "[坐标] PASS"),
-        ("terrain_observer_test", common + ["--at=108.71,34.33", "--remote"], "[观察] PASS"),
-    ]
-    failed = []
-    for script, flags, expected in checks:
-        args = ["--script", "res://tests/" + script + ".gd", *flags]
-        started = time.monotonic()
-        out = run(args, timeout=180, tag=script)
-        ok = expected in out and not any(term in out for term in (
-            "SCRIPT ERROR", "ERROR:", "FAIL", "[TIMEOUT]", "[EXIT]"))
-        print(script, "PASS" if ok else "FAIL", "%.1fs" % (time.monotonic() - started))
-        for line in out.splitlines():
-            if line.startswith(("[马车]", "[随军]", "[初装]", "[城务]", "[导航]", "[衣装]", "[剑盾]", "[城镇实测]", "[招募数据]", "[募兵路线]", "[招募实测]", "[军队数据]", "[军队实测]", "[读档苏醒]", "[世界时钟]", "[世界实测]", "[BENCH]", "[河网]", "[坐标]", "[地块接缝]", "[碰撞探针]")):
-                print(" ", line)
-        if not ok:
-            failed.append(script)
-            for line in out.splitlines():
-                if "ERROR" in line or "FAIL" in line or "[TIMEOUT]" in line:
-                    print(line)
-            print(out[-1000:])
-    print("[" + group + "]", "失败 " + ", ".join(failed) if failed else f"{len(checks)} 项通过")
-    return int(bool(failed))
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--gameplay", action="store_true", help="出身、换装、剑盾、城务与随军马车回归")
-    ap.add_argument("--world", action="store_true", help="区域时间、军队、招募、人物、旅行和主角苏醒回归")
-    ap.add_argument("--stream", action="store_true", help="流式地形、河网、地图和存档回归")
-    ap.add_argument("--boot", action="store_true")
-    ap.add_argument("--smoke", action="store_true")
-    ap.add_argument("--tests", action="store_true")
-    ap.add_argument("--gate", action="store_true", help="六项功能测试（推送闸门）")
-    ap.add_argument("--only", default="",
-                    help="配合 --gate：只跑这些（逗号分隔，如 citytest,seamtest）")
-    a = ap.parse_args()
-
-    only = [s.strip() for s in a.only.split(",") if s.strip()]
-
-    if a.stream or a.world or a.gameplay:
-        if a.gate or a.boot or a.tests or a.smoke or only or sum((a.stream, a.world, a.gameplay)) > 1:
-            ap.error("--stream、--world、--gameplay 各自单独运行")
-        sys.exit(run_scenarios(world=a.world, gameplay=a.gameplay))
-    if a.gate:
-        sys.exit(run_gate(only))
-    if only:
-        sys.exit("--only 只能和 --gate 一起用")
-
-    mirror()
-    print("---- import ----")
-    out = run(["--import"], timeout=600, tag="import")
-    errs = [l for l in out.splitlines() if "ERROR" in l]
-    print("导入错误:", len(errs))
-    for l in errs[:5]:
-        print("  ", l.strip())
-    if errs or "[EXIT]" in out or "[TIMEOUT]" in out:
-        sys.exit(1)
-    if a.boot or not (a.smoke or a.tests):
-        print("---- boot ----")
-        out = run(["--quit-after", "1500", "--", "--start", "--fresh"], timeout=TEST_TIMEOUT, tag="boot")
-        bad = [l for l in out.splitlines() if "SCRIPT ERROR" in l or "Parse Error" in l or "TIMEOUT" in l]
-        print("启动错误:", len(bad))
-        for l in bad[:5]:
-            print("  ", l.strip())
-        if bad or "[EXIT]" in out or "ERROR:" in out:
-            sys.exit(1)
-    if a.smoke:
-        print("---- smoke ----")
-        out = run(["--quit-after", "9000", "res://scenes/tests/action_smoke.tscn", "--", "--smoke"],
-                  timeout=TEST_TIMEOUT, tag="smoke")
-        lines = [l.strip() for l in out.splitlines() if "冒烟" in l]
-        if not lines:
-            print("  （没抓到冒烟输出，最后 15 行）")
-            for l in out.splitlines()[-15:]:
-                print("   ", l.strip())
-        for l in lines:
-            print(" ", l)
-        if sum("PASS" in line for line in lines) < 8 or any(
-                term in out for term in ("SCRIPT ERROR", "ERROR:", "[TIMEOUT]", "[EXIT]", "FAIL")):
-            print(out[-1600:])
-            sys.exit(1)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

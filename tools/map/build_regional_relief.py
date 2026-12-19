@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2] / "game" / "data" / "generated"
-SOURCES = ("region_guanzhong_300m.bin", "test_taihang_300m.bin")
+SOURCES = ("region_guanzhong_300m.bin", "region_taihang_300m.bin")
 
 
 def repairs(path):

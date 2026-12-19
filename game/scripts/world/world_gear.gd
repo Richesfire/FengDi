@@ -1,8 +1,8 @@
 extends RefCounted
 ## 主角的行囊。库存只在 Inventory 记数量，磨损与持有件对应，静态模板不进档。
-const Equip := preload("res://scripts/world/equipment.gd")
-const Inventory := preload("res://scripts/world/inventory.gd")
-const Money := preload("res://scripts/world/economy.gd")
+const Equip := preload("res://scripts/items/equipment.gd")
+const Inventory := preload("res://scripts/items/inventory.gd")
+const Money := preload("res://scripts/items/economy.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
 const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬"}

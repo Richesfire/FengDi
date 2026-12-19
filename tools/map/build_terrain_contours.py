@@ -24,7 +24,7 @@ from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "game" / "data" / "generated" / "landform_id.bin"
-DB = ROOT / "game" / "scripts" / "landform_db.gd"
+DB = ROOT / "game" / "scripts" / "terrain" / "landform_db.gd"
 
 W, H = 8192, 4096
 NAMES = ['平原', '丘陵', '山地', '高原', '盆地', '河谷', '荒漠', '草原', '森林', '湿地', '冰雪', '水',

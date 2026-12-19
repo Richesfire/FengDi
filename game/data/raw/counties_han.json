@@ -1,5 +1,5 @@
 {
-"_comment": "汉书·地理志（元始二年，公元 2 年）县治点位。数据源 CHGIS V6 Time Series County Points（doi:10.7910/DVN/Q9VOF5，CC0）；由 tools/import_chgis_counties.py 生成，不要手改。",
+"_comment": "汉书·地理志（元始二年，公元 2 年）县治点位。数据源 CHGIS V6 Time Series County Points（doi:10.7910/DVN/Q9VOF5，CC0）；由 tools/map/import_chgis_counties.py 生成，不要手改。",
 "version": 1,
 "year": 2,
 "counties": [

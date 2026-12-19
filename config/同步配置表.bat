@@ -1,8 +1,9 @@
 @echo off
-chcp 65001 >nul
 setlocal
-set PY=C:\Users\12980\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe
-if not exist "%PY%" set PY=python
-"%PY%" -X utf8 "%~dp0..\tools\map\config_compile.py"
-echo.
+chcp 65001 >nul
+set "FD_LIB=%~dp0..\tools\test\python.ps1"
+set "FD_SCRIPT=%~dp0..\tools\config\config_compile.py"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; . $env:FD_LIB; Invoke-FengDiPython $env:FD_SCRIPT; exit $LASTEXITCODE"
+set "FD_RESULT=%ERRORLEVEL%"
 pause
+exit /b %FD_RESULT%

@@ -24,7 +24,7 @@ class DistributionTest(unittest.TestCase):
         self.write("export_presets.cfg", (
             '[preset.0]\nexport_filter="all_resources"\n'
             'export_path="../独立发布/锋镝.exe"\nexclude_filter="data/*.bin, data/*.json"\n'))
-        self.write("scripts/world/landform_db.gd", 'const PROFILES := {0: "hill", 1: "hill"}')
+        self.write("scripts/terrain/landform_db.gd", 'const PROFILES := {0: "hill", 1: "hill"}')
         self.write("scripts/world/sample.gd", (
             'var a := GP.d("raw/dem2k.bin")\nvar b := GP.d("generated/water_network.bin")\n'
             'var c := GP.d("generated/relief_fixes.json")\nvar d := GP.d("raw/overlay.json")\n'
@@ -45,10 +45,12 @@ class DistributionTest(unittest.TestCase):
         for f in ("city/city_old.glb", "city/city_new.glb", "trees/oak.glb", "trees/meadow.res", "rocks/granite.res"):
             self.write("assets/" + f, b"mesh")
         for f in ("textures/cn_city_atlas.png", "textures/bark_leaf_atlas.png",
-                  "textures/ground_atlas.png", "generated/map_contour.bin", "raw/hydro.json",
+                  "textures/ground_atlas.png", "generated/map_color.bin", "raw/mountain_features.json",
                   "starting_loadouts.json", "world_borders.json", "future/unlisted.dat"):
             self.write("data/" + f, b"{}")
-        self.extras = ["raw/HydroRIVERS_v10_shp/folder/input.shp", "raw/HydroRIVERS_v10_shp.zip",
+        self.extras = ["generated/river_carve.bin", "generated/river_levels.bin", "generated/rivers.bin",
+                       "generated/terrain_contours.bin", "generated/map_contour.bin", "raw/hydro.json",
+                       "raw/HydroRIVERS_v10_shp/folder/input.shp", "raw/HydroRIVERS_v10_shp.zip",
                        "generated/map_color_preview.png", "generated/map_color_preview.png.import",
                        "generated/settlements.bak.json", "raw/old.bin.bak", "textures/ground_atlas.png.import"]
         for rel in self.extras:
@@ -72,9 +74,9 @@ class DistributionTest(unittest.TestCase):
         self.assertFalse(any((self.out / item).exists() for item in self.extras))
         self.assertEqual((self.out / "future/unlisted.dat").read_bytes(), b"{}")
         self.assertTrue((self.out / "biomes/00_hill.tres").is_file())
-        self.assertTrue((self.out / "generated/map_contour.bin").is_file())
+        self.assertTrue((self.out / "generated/map_color.bin").is_file())
         self.assertTrue((self.out / "generated/region.bin.json").is_file())
-        self.assertTrue((self.out / "raw/hydro.json").is_file())
+        self.assertTrue((self.out / "raw/mountain_features.json").is_file())
         self.assertTrue((self.out / "textures/ground_atlas.png").is_file())
         self.assertFalse((self.out / "assets").exists())
         self.assertEqual(build_plan(self.game).ignored_bytes, 8 * len(self.extras))

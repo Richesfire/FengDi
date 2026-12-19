@@ -8,7 +8,7 @@
 字段 BEG_YR/END_YR 是这条点位“存在”的年份区间，取包住 2 的那一批。
 
 用法：
-    python tools/import_chgis_counties.py <v6_time_cnty_pts_utf_wgs84 不带后缀的路径> \
+    python tools/map/import_chgis_counties.py <v6_time_cnty_pts_utf_wgs84 不带后缀的路径> \
         [输出的 counties_han.json]
 
 注意：不要用 PowerShell 读写产物，中文会坏；本脚本自己写 UTF-8。
@@ -80,7 +80,7 @@ def read_shp_points(path, rows):
 
 def main():
     base = sys.argv[1]
-    out = sys.argv[2] if len(sys.argv) > 2 else "game/data/counties_han.json"
+    out = sys.argv[2] if len(sys.argv) > 2 else "game/data/raw/counties_han.json"
     rows = read_dbf(base + ".dbf")
     rows = read_shp_points(base + ".shp", rows)
 
@@ -124,7 +124,7 @@ def main():
     doc = {
         "_comment": "汉书·地理志（元始二年，公元 2 年）县治点位。"
                     "数据源 CHGIS V6 Time Series County Points（doi:10.7910/DVN/Q9VOF5，CC0）；"
-                    "由 tools/import_chgis_counties.py 生成，不要手改。",
+                    "由 tools/map/import_chgis_counties.py 生成，不要手改。",
         "version": 1,
         "year": YEAR,
         "counties": keep,

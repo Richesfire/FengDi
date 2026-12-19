@@ -1,0 +1,251 @@
+extends Node3D
+## 城镇中的三维候选、近身交互与出城跑动。兵源和金钱由 recruitment 管理。
+const Terrain := preload("res://scripts/terrain/terrain.gd")
+const Rules := preload("res://scripts/settlements/recruitment.gd")
+const Actor := preload("res://scripts/settlements/recruit_actor.gd")
+const Town := preload("res://scripts/settlements/recruit_town.gd")
+const Cities := preload("res://scripts/settlements/city.gd")
+const REACH := 3.5
+const SPEED := 4.8
+const TIERS := ["", "一阶", "二阶", "三阶", "四阶"]
+const DIRECTIONS := ["东", "东南", "南", "西南", "西", "西北", "北", "东北"]
+var place := {}
+var people := {}
+var runners: Array[Dictionary] = []
+var _town: Town
+var _rules: Rules
+var _ground: Callable
+var _tickets := []
+var _elapsed := 0.0
+var _last_pos := Vector3.INF
+var _hero: CharacterBody3D
+var _nearest := -1
+var guide := ""
+var _labels_enabled := true
+
+
+func setup(rules: Rules, hero: CharacterBody3D, ground: Callable) -> void:
+	_rules = rules
+	_hero = hero
+	_ground = ground
+
+
+func clear() -> void:
+	for child in get_children():
+		child.visible = false
+		child.queue_free()
+	people.clear()
+	runners.clear()
+	place = {}
+	_tickets = []
+	_town = null
+	_nearest = -1
+	guide = ""
+
+
+## 仅在换区或主角实际走出一段距离后重选当前聚落。
+func locate(town: Dictionary, terrain: Terrain, reset: bool) -> void:
+	if reset:
+		clear()
+	var pos := _hero.global_position
+	var selected := {}
+	var distance := INF
+	for city: Dictionary in Cities.platforms:
+		var offset: Vector3 = pos - city.center
+		var span := maxf(absf(offset.x), absf(offset.z))
+		if span < city.half + 95.0 and span < distance and not city.get("routes", []).is_empty():
+			selected = city
+			distance = span
+	if selected.is_empty() and town.get("kind") == "县治" and not town.get("id", "").is_empty():
+		var xz: Vector2 = terrain.world_xz(town.lon, town.lat)
+		if Vector2(pos.x, pos.z).distance_to(xz) < 240.0:
+			if place.get("id") == town.id:
+				return
+			clear()
+			_town = Town.new()
+			add_child(_town)
+			var center := Vector3(xz.x, _ground.call(xz.x, xz.y), xz.y)
+			selected = _town.build(town, center, _ground)
+	if place.get("id") == selected.get("id"):
+		return
+	if _town == null or selected.get("kind") != "县治":
+		clear()
+	place = selected
+	if not place.is_empty():
+		sync()
+
+
+func inside() -> bool:
+	if place.is_empty() or not is_instance_valid(_hero):
+		return false
+	var delta: Vector3 = _hero.global_position - place.center
+	return maxf(absf(delta.x), absf(delta.z)) <= float(place.half)
+
+
+func sync() -> void:
+	if place.is_empty():
+		return
+	_elapsed = 0.0
+	_last_pos = _hero.global_position
+	_tickets = _rules.visit(place)
+	var seen := {}
+	var closest := INF
+	guide = ""
+	for ticket: Dictionary in _tickets:
+		var route: PackedVector3Array = place.routes[ticket.route]
+		var pos := route[0]
+		var slot: int = ticket.slot
+		var delta := pos - _last_pos
+		var dist := Vector2(delta.x, delta.z).length()
+		if dist < closest:
+			closest = dist
+			var direction: String = DIRECTIONS[posmod(roundi(atan2(delta.z, delta.x) * 4.0 / PI), 8)]
+			guide = "募兵　%s %d 米" % [direction, roundi(dist)] if dist > REACH else ""
+		if dist > 105.0:
+			continue
+		seen[slot] = true
+		if people.has(slot) and people[slot].ticket.gen != ticket.gen:
+			_despawn(slot)
+		if not people.has(slot):
+			var actor := Actor.new()
+			add_child(actor)
+			actor.setup(ticket.tier, hash([place.id, slot, ticket.gen]))
+			actor.global_position = pos
+			actor.face_toward(route[1] - pos)
+			var label := Label3D.new()
+			actor.add_child(label)
+			label.position.y = 2.27
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.fixed_size = true
+			label.font_size = 36
+			label.pixel_size = 0.00106
+			label.outline_size = 10
+			label.modulate = Color("f0d493")
+			label.text = _caption(ticket)
+			people[slot] = {"actor": actor, "label": label, "ticket": ticket, "route": route}
+		var current: Dictionary = people[slot]
+		current.actor.global_position.y = _ground.call(pos.x, pos.z)
+		current.label.visible = _labels_enabled and dist < 42.0
+	for key in people.keys():
+		if not seen.has(key):
+			_despawn(key)
+
+
+func recruit_hint() -> String:
+	if _tickets.is_empty():
+		return "民坊暂时无人应募"
+	var where := guide if guide != "" else "募兵　就在附近"
+	return where + ("，下马后按 F 交谈" if _hero.get("riding") else "，走近按 F 交谈")
+
+
+func show_labels(enabled: bool) -> void:
+	_labels_enabled = enabled
+	for row: Dictionary in people.values():
+		row.label.visible = enabled and _hero.global_position.distance_to(row.actor.global_position) < 42.0
+
+
+func _despawn(slot: int) -> void:
+	people[slot].actor.visible = false
+	people[slot].actor.queue_free()
+	people.erase(slot)
+	if slot == _nearest:
+		_nearest = -1
+
+
+func _caption(ticket: Dictionary) -> String:
+	return "%s · %s" % [ticket.name, TIERS[ticket.tier]]
+
+
+func _can_talk(actor: Actor) -> bool:
+	var pos := _hero.global_position
+	if pos.distance_squared_to(actor.global_position) > REACH * REACH or _hero.get("riding") or _hero.is_defeated():
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 1.35,
+			actor.global_position + Vector3.UP * 1.35, 1, [_hero.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+func candidate() -> Dictionary:
+	var nearest := -1
+	var distance := INF
+	for slot: int in people:
+		var person: Dictionary = people[slot]
+		var actor: Actor = person.actor
+		var sq := _hero.global_position.distance_squared_to(actor.global_position)
+		if sq < distance and _can_talk(actor):
+			nearest = slot
+			distance = sq
+	if _nearest != nearest:
+		if people.has(_nearest):
+			people[_nearest].label.text = _caption(people[_nearest].ticket)
+		_nearest = nearest
+		if people.has(_nearest):
+			var current: Dictionary = people[_nearest]
+			current.label.text = _caption(current.ticket) + "\nF　交谈"
+	if _nearest < 0:
+		return {}
+	var focus: Dictionary = people[_nearest]
+	focus.actor.face_toward(_hero.global_position - focus.actor.global_position)
+	return focus.ticket
+
+
+func confirm(ticket: Dictionary) -> bool:
+	if ticket.is_empty() or ticket != candidate():
+		return false
+	var offer := _rules.quote(ticket)
+	if offer.is_empty() or not _rules.hire(ticket):
+		return false
+	var row: Dictionary = people[ticket.slot]
+	row["unit"] = offer.unit
+	people.erase(ticket.slot)
+	_nearest = -1
+	row.label.visible = false
+	row.actor.set_running(true)
+	row["next"] = 1
+	runners.append(row)
+	sync()
+	return true
+
+
+func tick(delta: float, allow: bool) -> void:
+	if place.is_empty():
+		return
+	_elapsed += delta
+	if _elapsed >= 0.45 or _last_pos.distance_squared_to(_hero.global_position) > 16.0:
+		sync()
+	if allow and not people.is_empty() and not candidate().is_empty():
+		var prompt: Label = _hero.get("mount_prompt")
+		if prompt != null:
+			prompt.visible = false
+	if not runners.is_empty():
+		move_runners(delta)
+
+
+## 逐段消费本帧路程，低帧率下仍按顺序经过街口、城门和瓮城。
+func move_runners(delta: float) -> void:
+	for i in range(runners.size() - 1, -1, -1):
+		var runner: Dictionary = runners[i]
+		var actor: Actor = runner.actor
+		var path: PackedVector3Array = runner.route
+		var pos := actor.global_position
+		var left := SPEED * delta
+		while left > 0.0 and runner.next < path.size():
+			var offset := path[runner.next] - pos
+			offset.y = 0.0
+			actor.face_toward(offset)
+			var length := offset.length()
+			if length <= left:
+				pos += offset
+				left -= length
+				runner.next += 1
+			else:
+				pos += offset * (left / length)
+				left = 0.0
+		pos.y = _ground.call(pos.x, pos.z)
+		actor.global_position = pos
+		if runner.next == path.size():
+			actor.queue_free()
+			runners.remove_at(i)
+		else:
+			actor.visible = pos.distance_squared_to(_hero.global_position) < 180.0 * 180.0
+			actor.process_mode = Node.PROCESS_MODE_INHERIT if actor.visible else Node.PROCESS_MODE_DISABLED

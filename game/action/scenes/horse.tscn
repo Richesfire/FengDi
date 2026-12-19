@@ -1,7 +1,8 @@
 [gd_scene format=3 uid="uid://drmw7v8bcyqa5"]
 
+[ext_resource type="Script" path="res://action/scripts/actor_skin.gd" id="skin_fd"]
 [ext_resource type="Script" uid="uid://dahm6x1agw447" path="res://action/scripts/horse.gd" id="1_horse"]
-[ext_resource type="PackedScene" uid="uid://bprabs4tbdjar" path="res://action/assets/models/horse.glb" id="2_model"]
+[ext_resource type="PackedScene" path="res://action/assets/models/horse.glb" id="2_model"]
 
 [sub_resource type="CapsuleShape3D" id="col_horse"]
 radius = 0.3046875
@@ -19,6 +20,7 @@ decel = 2.0
 gait_fade = 0.5
 
 [node name="Model" parent="." unique_id=1415816563 instance=ExtResource("2_model")]
+script = ExtResource("skin_fd")
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
 
 [node name="TurnPlayer" type="AnimationPlayer" parent="." unique_id=1471389019]

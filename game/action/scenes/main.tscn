@@ -27,6 +27,7 @@ font_names = PackedStringArray("Microsoft YaHei", "Microsoft YaHei UI", "SimHei"
 subpixel_positioning = 0
 
 [node name="Main" type="Node3D" unique_id=1153310900]
+editor_description = "独立动作训练场。正式游戏入口在 res://scenes/main.tscn。主角、陪练和马共用正式动作场景。"
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1657073102]
 environment = SubResource("6")

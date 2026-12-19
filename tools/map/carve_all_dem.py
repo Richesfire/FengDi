@@ -17,7 +17,8 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "game" / "data" / "raw"
-HYDRO = RAW / "hydro.json"
+HYDRO = ROOT / "config" / "geography" / "hydro.json"
+BACKUP = ROOT.parent / "FengDi_资料库" / "高程备份"
 
 DEM_MIN, DEM_MAX = -11000.0, 9000.0
 
@@ -61,7 +62,8 @@ def carve_file(path, w, h, polys):
     if not path.exists():
         print("跳过（不存在）", path.name)
         return
-    bak = path.with_suffix(path.suffix + ".bak")
+    BACKUP.mkdir(parents=True, exist_ok=True)
+    bak = BACKUP / (path.name + ".bak")
     if not bak.exists():
         shutil.copyfile(path, bak)
     arr = np.fromfile(path, dtype="<u2").reshape(h, w)
@@ -94,7 +96,7 @@ def main():
         return 1
     if "--restore" in sys.argv:
         for name, _, _ in DEM_FILES:
-            bak = RAW / (name + ".bak")
+            bak = BACKUP / (name + ".bak")
             if bak.exists():
                 shutil.copyfile(bak, RAW / name)
                 print("还原", name)

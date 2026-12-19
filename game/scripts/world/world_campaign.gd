@@ -2,15 +2,15 @@ extends RefCounted
 ## 单机主世界的行军、城镇事务、恢复与成长。场景传入当前实际所在的聚落编号。
 const Clock := preload("res://scripts/world/world_time.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
-const Rules := preload("res://scripts/world/recruitment.gd")
+const Rules := preload("res://scripts/settlements/recruitment.gd")
 const Regions := preload("res://scripts/world/world_regions.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Growth := preload("res://scripts/world/world_growth.gd")
-const March := preload("res://scripts/world/march.gd")
-const Money := preload("res://scripts/world/economy.gd")
-const Ground := preload("res://scripts/world/ground_stock.gd")
-const Train := preload("res://scripts/world/wagon_train.gd")
+const March := preload("res://scripts/army/march.gd")
+const Money := preload("res://scripts/items/economy.gd")
+const Ground := preload("res://scripts/items/ground_stock.gd")
+const Train := preload("res://scripts/army/wagon_train.gd")
 const CART_PRICE := 600
 const PACK_PRICE := 150
 const HERO_MAX := 6

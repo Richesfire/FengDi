@@ -7,7 +7,7 @@ setlocal enableextensions
 
 if not exist "%~dp0game\data\raw\dem2k.bin" (
     echo [Play] %~dp0game\data\raw\dem2k.bin not found.
-    echo        Run from the repo root first:  python tools\get_data.py
+    echo        Restore the matching game data first. See DATA.md.
     pause
     exit /b 1
 )

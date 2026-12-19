@@ -385,9 +385,18 @@ func _plan() -> void:
 	if _off == null and current_off != _want_off:
 		if current_off != "":
 			_off = _reach("shield", current_off, false)
-		elif (current_id == "" or Profile.accepts_shield(current_id)) and (_main == null or _main.kind != "bow"):
+		elif _can_reach_shield():
 			_off = _reach("shield", _want_off, true)
 	_sync_action()
+
+
+func _can_reach_shield() -> bool:
+	# 弓和盾共用左手。双手剑、戟和长枪则能由右手独自归背。
+	if _main and _main.kind == "bow":
+		return false
+	if current_id == "" or Profile.accepts_shield(current_id):
+		return true
+	return _main != null and not _main.taking and _main.kind in ["back","pole"]
 
 
 func _sync_action() -> void:
@@ -440,6 +449,10 @@ func _handoff(r: Reach) -> void:
 		_prior = _last.duplicate()
 		for bone: Vector2i in _tracks[r.clip]:
 			_prior.erase(bone.x)
+		if _off:
+			# 左臂已由取盾片驱动，不将这一帧再叠回左臂。
+			for bone: Vector2i in _tracks[_off.clip]:
+				_prior.erase(bone.x)
 		_crossfade = BODY_FADE
 		_bind_style(r.item if r.taking else "", current_off, true)
 		transferred.emit(held)
@@ -468,14 +481,28 @@ func advance(delta: float) -> void:
 		var dt := delta
 		if _main:
 			dt = minf(dt, _main.remaining())
+		# 两臂同时探背。只把较短的取盾前段放慢到右手松剑的时刻，
+		# 盾离背后恢复原速。反向或改选时从当下的余量重算，不回跳。
+		var shield_rate := 1.0
 		if _off:
-			dt = minf(dt, _off.remaining())
+			var until_contact := _off.remaining()
+			if _off.taking and not _off.attached and _main and _main.attached and not _main.taking \
+					and not Profile.accepts_shield(_main.item) and _main.remaining() > until_contact:
+				shield_rate = until_contact / _main.remaining()
+			else:
+				dt = minf(dt, until_contact)
 		_blend_step(dt)
 		var arrow := action == "arrow"
-		if _off:
+		# 同帧交接先卸下占用双手的物品，再把另一件挂上。
+		if _off and not _off.taking:
 			_step(_off, dt)
-		if _main:
-			_step(_main, dt)
+			if _main:
+				_step(_main, dt)
+		else:
+			if _main:
+				_step(_main, dt)
+			if _off:
+				_step(_off, dt * shield_rate)
 		delta -= dt
 		_plan()
 		if not _main and not _off:

@@ -5,9 +5,9 @@
   python tools/map/build_map_layers.py --preview  # 额外输出两张预览 PNG
 
 输出：
-  game/data/map_color.bin   8192x4096 RGB888
-  game/data/map_shade.bin   8192x4096 灰度（255 = 亮）
-  game/data/map_color_preview.png / map_shade_preview.png（--preview 时）
+  game/data/generated/map_color.bin   8192x4096 RGB888
+  game/data/generated/map_shade.bin   8192x4096 灰度（255 = 亮）
+  FengDi_资料库/预览/map_color_preview.png / map_shade_preview.png（--preview 时）
 """
 import sys
 from pathlib import Path
@@ -27,7 +27,7 @@ DEM_MIN, DEM_MAX = -11000.0, 9000.0
 
 
 def build_contours(out_path, step=2):
-    """从高程提取等高线折线，写成 TLIN 格式（运行时已支持读取）。"""
+    """从高程提取等高线折线，写成供离线分析的 TLIN 格式。"""
     from scipy import ndimage as ndi
     raw = np.fromfile(DEM, dtype='<u2').reshape(DEM_H, DEM_W).astype(np.float32)
     h = raw / 65535.0 * (DEM_MAX - DEM_MIN) + DEM_MIN
@@ -112,7 +112,9 @@ def build_contours(out_path, step=2):
 def main():
     preview = "--preview" in sys.argv
     if "--contours" in sys.argv:
-        build_contours(DATA / "generated" / "map_contour.bin")
+        previews = ROOT.parent / "FengDi_资料库" / "预览"
+        previews.mkdir(parents=True, exist_ok=True)
+        build_contours(previews / "map_contour.bin")
         return
     raw = np.fromfile(DEM, dtype="<u2")
     if raw.size != DEM_W * DEM_H:
@@ -208,9 +210,11 @@ def main():
     print("map_shade.bin", round((DATA / "generated" / "map_shade.bin").stat().st_size / 1048576, 1), "MB")
 
     if preview:
-        Image.fromarray(color).resize((1600, 800), Image.LANCZOS).save(DATA / "map_color_preview.png")
+        previews = ROOT.parent / "FengDi_资料库" / "预览"
+        previews.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(color).resize((1600, 800), Image.LANCZOS).save(previews / "map_color_preview.png")
         g = np.stack([shade] * 3, axis=-1)
-        Image.fromarray(g).resize((1600, 800), Image.LANCZOS).save(DATA / "map_shade_preview.png")
+        Image.fromarray(g).resize((1600, 800), Image.LANCZOS).save(previews / "map_shade_preview.png")
         print("预览：map_color_preview.png / map_shade_preview.png")
 
 

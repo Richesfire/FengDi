@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "generated_by": "tools/test/gen_troops.py",
-  "source": "docs/策划/兵种表.xlsx / 01 兵种表",
+  "generated_by": "tools/config/gen_troops.py",
+  "source": "config/兵种表.xlsx / 01 兵种表",
   "note": "cost / morale 是 ★初值（兵种表无数值列），规则见 rules；不要手改本文件",
   "rules": {
     "cost": "30 + (tier-1)*10",

@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "game" / "data" / "hydro.json"
+ROOT = Path(__file__).resolve().parents[2] / "config" / "geography" / "hydro.json"
 MIN_KM2 = 500.0
 BLACKLIST = {
     "ijsselmeer",          # 1932 年拦海大坝形成

@@ -1,7 +1,7 @@
 extends SceneTree
-## 离线重烘。先运行 tools/build_water_network.py。可指定 -- --network=临时副本。
+## 离线重烘。先运行 tools/water/build_water_network.py。可指定 -- --network=临时副本。
 ## 共用端点只采样一次，按水流方向传播最低水位。保留不同端点的纵坡。
-const TG := preload("res://scripts/world/terrain_gen.gd")
+const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const BIN := "res://data/generated/water_network.bin"
 
 

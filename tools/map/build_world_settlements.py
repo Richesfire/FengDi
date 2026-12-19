@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""生成 game/data/world_settlements.json —— 域外定居点（约前 209 年），三级。
+"""生成 game/data/raw/world_settlements.json —— 域外定居点（约前 209 年），三级。
 
 tier 1 = 城（regional 大城/都城），地图上 1 倍就显示
 tier 2 = 镇（次级城市/港口/要塞），3 倍起显示
@@ -12,7 +12,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "game" / "data" / "world_settlements.json"
+OUT = Path(__file__).resolve().parents[2] / "game" / "data" / "raw" / "world_settlements.json"
 S = []
 
 
@@ -338,7 +338,7 @@ def main():
     for s in S:
         assert -180 <= s["lon"] <= 180 and -85 <= s["lat"] <= 85, s
     data = {
-        "_comment": "域外定居点（约前 209 年）：tier1=城(1倍)/tier2=镇(3倍)/tier3=邑(10倍)。坐标是古代城址的近似值，只做地图层。改完不用重烘，改这个文件或用 tools/build_world_settlements.py 重新生成。",
+        "_comment": "域外定居点（约前 209 年）：tier1=城(1倍)/tier2=镇(3倍)/tier3=邑(10倍)。坐标是古代城址的近似值，只做地图层。改完不用重烘，改这个文件或用 tools/map/build_world_settlements.py 重新生成。",
         "version": 3,
         "settlements": S,
     }
