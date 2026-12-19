@@ -145,7 +145,7 @@ static func _load_settlements() -> Array:
 			"id": str(r.get("id", "")),
 			"name": str(r.get("name", "")),
 			"kind": kind,
-			"faction": str(r.get("faction", "")),
+			"faction": str(r.faction) if r.get("faction") is String else "",
 			"lon": float(r.get("lon", 0.0)),
 			"lat": float(r.get("lat", 0.0)),
 		})
@@ -449,7 +449,9 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	kit2.build(s, x, z, half, h, _near_detail)
 	for i in south_exit.size():
 		south_exit[i].y = kit2._ground_y(south_exit[i].x, south_exit[i].z)
-	platform["routes"] = RecruitRoutes.build(kit2, platform["center"], half, south_exit)
+	platform["shops"] = kit2.quarter.shops
+	platform["wards"] = []
+	platform["routes"] = RecruitRoutes.build(kit2, platform["center"], half, south_exit, platform.wards)
 	return
 func yaw_of(dir: Vector3) -> float:
 	if dir.z > 0.5:
@@ -478,9 +480,9 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 		for sgn in [-1.0, 1.0]:
 			var side_c: Vector3 = base + tangent * (sgn * (gate_w * 0.5 - 4.0 * scale))
 			_add_collider(Vector3(side_c.x, h + wall_h * 0.5, side_c.z),
-					Vector3(8.0 * scale, wall_h, 12.0 * scale))
+					Vector3(8.0 * scale, wall_h, 12.0 * scale), yaw)
 		_add_collider(Vector3(base.x, h + wall_h + 1.5, base.z),
-				Vector3(gate_w, 7.0, 14.0 * scale))
+				Vector3(gate_w, 7.0, 14.0 * scale), yaw)
 	var free := half - (gate_w * 0.5 if has_gate else 0.0)
 	var n := int(free / seg_len)
 	# 碰撞合并：以前每一段墙一个 Box（都城四面合计 2000+ 个碰撞形状，物理 12–15 ms），
@@ -491,7 +493,7 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 		for sgn2: float in [-1.0, 1.0]:
 			var cmid: Vector3 = base + tangent * (sgn2 * (t_begin + t_len * 0.5))
 			_add_collider(Vector3(cmid.x, h + wall_h * 0.5, cmid.z),
-					Vector3(t_len, wall_h, 12.0 * scale))
+					Vector3(t_len, wall_h, 12.0 * scale), yaw)
 	for i in n:
 		var tpos := (gate_w * 0.5 if has_gate else 0.0) + seg_len * (float(i) + 0.5)
 		for sgn in [-1.0, 1.0]:
@@ -606,7 +608,7 @@ func _add_merlons(x: float, z: float, half: float, top_y: float, wall_t: float,
 ## 只加碰撞、不画网格（给已用模型表示的部件用，例如墙段/门墩）
 var _col_n := 0
 
-func _add_collider(pos: Vector3, size: Vector3) -> void:
+func _add_collider(pos: Vector3, size: Vector3, yaw := 0.0) -> void:
 	_col_n += 1
 	if _body == null:
 		return
@@ -615,6 +617,7 @@ func _add_collider(pos: Vector3, size: Vector3) -> void:
 	shape.size = size
 	cs.shape = shape
 	cs.position = pos
+	cs.rotation.y = yaw
 	_body.add_child(cs)
 
 

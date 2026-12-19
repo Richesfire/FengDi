@@ -341,8 +341,10 @@ func tick(dt: float, allow: bool, reading: bool) -> void:
 	elif not _head.is_finite() or (jumped and (not waiting or player.distance_to(_post)>85.0)):
 		waiting = false
 		_field_start(player)
-	elif not reading:
+	elif not reading and not _game.active_battle:
 		_advance(player,dt)
+	elif _game.active_battle:
+		_speed = 0.0
 	_previous = player
 	_car_window(player)
 	_anchor_age += dt

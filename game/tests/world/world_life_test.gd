@@ -84,6 +84,9 @@ func _run() -> void:
 		await process_frame
 	_check(absf(_clock.minute - t - passed / 3.0) < 0.0001, "实时时钟")
 	print("[世界实测] 起点 ", _clock.country, " 场景秒=", passed, " 游戏分钟=", _clock.minute - t)
+	# 正式开局秦赵接壤。此例要检查两跳冻结，显式构造秦 → 测试邻国 → 赵，保留已累计时间。
+	_clock.set_border("秦", "赵",false)
+	var zhao_at_start := _clock.country_minutes("赵")
 	_clock.set_border("秦", "测试邻国")
 	_clock.set_border("测试邻国", "赵")
 	_clock.meet("test_person", 20)
@@ -94,7 +97,7 @@ func _run() -> void:
 	var neighbor := _clock.country_minutes("测试邻国")
 	print("[世界实测] 等待分钟=", _clock.minute - t, " 邻国=", neighbor, " 远国=", _clock.country_minutes("赵"))
 	_check(absf(_clock.minute - t - 360.0) < 0.0000001 and absf(neighbor - 360.0) < 0.0000001, "等待六小时")
-	_check(_clock.country_minutes("赵") == 0 and _clock.person("test_person").ill, "远国冻结和人物事件")
+	_check(_clock.country_minutes("赵") == zhao_at_start and _clock.person("test_person").ill, "远国冻结和人物事件")
 	for v in [0, 1]:
 		var migrated: Dictionary = _world.call("_migrate_save", {"t": 90.0, "x": 19.5}, v)
 		_check(migrated.v == 5 and migrated.armies.groups.player.units.is_empty() and migrated.t == 90.0 and migrated.x == 19.5
@@ -137,11 +140,11 @@ func _run() -> void:
 	await _world.call("_travel_ll", dest)
 	var charged := (_clock.minute - t) / Clock.DAY
 	_check(absf(charged - days) < 0.001 and _clock.country == "赵", "旅行天数和邯郸归属")
-	_check(_clock.country_minutes("赵") < 1 and _clock.person("test_person").history.size() == 2
+	_check(absf(_clock.country_minutes("赵") - zhao_at_start) < 1 and _clock.person("test_person").history.size() == 2
 			and not _clock.person("test_person").ill, "旅行不补远国时间，熟人照常结算")
 	var frozen := _clock.country_minutes("秦")
 	_world.call("_do_wait", 24)
-	_check(_clock.country_minutes("秦") == frozen and absf(_clock.country_minutes("赵") - Clock.DAY) < 1.0, "换国后原地等待")
+	_check(_clock.country_minutes("秦") == frozen and absf(_clock.country_minutes("赵") - zhao_at_start - Clock.DAY) < 1.0, "换国后原地等待")
 	print("[世界实测] 终点 ", _clock.country, " 旅行天数=", charged, " 预期=", days,
 			" 再等一天后赵国累计分钟=", _clock.country_minutes("赵"))
 	print("[世界实测] PASS" if _failures == 0 else "[世界实测] FAIL 共 %d 项" % _failures)

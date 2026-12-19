@@ -119,10 +119,15 @@ static func route(world, e: InputEvent) -> void:
 			var tap: bool = world._short_interact
 			world._short_interact = false
 			if tap and world.player != null and world.player.is_processing_input() and not world._soul and not world.wait_menu.visible:
+				if world.campaign.active_battle:
+					world.player.call("interact_mount")
+					return
 				var ticket: Dictionary = world.recruit_street.candidate() if world.journey != null and world.recruit_street != null else {}
 				if not ticket.is_empty():
 					if not world.player.lmb_held and not world.player.is_holding_cam and world.player.kit_ready() and not world._traveling:
 						world._begin_recruit(ticket)
+				elif world.recruit_street != null and world.journey != null and world.recruit_street.service() != "":
+					world.journey.show_page(world.recruit_street.service())
 				else:
 					var number: int = world.field_column.target() if world.field_column != null and not world._traveling else 0
 					var piece: int = world.ground_items.target() if world.ground_items != null and not world._traveling else 0
@@ -134,7 +139,7 @@ static func route(world, e: InputEvent) -> void:
 							world._save_game()
 							world._update_hud()
 						world.toast(pickup.message)
-					elif not world._traveling:
+					elif not world._traveling and (world.wilds == null or not world.wilds.interact()):
 						world.player.call("interact_mount")
 			return
 		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:

@@ -28,6 +28,7 @@ uniform vec4 world_rect = vec4(-180.0, 90.0, 180.0, -90.0);   // lon0, lat0, lon
 
 // —— 城内道路（纹理绘制，不建几何）——
 uniform int road_count = 0;
+uniform vec4 ward_streets = vec4(0.0);
 uniform vec4 road_city_a[8];   // xz=世界中心, z=城 half, w=路宽
 uniform vec4 road_city_b[8];   // x=方形环路半径, y=环路宽, z=城门外引道长度, w=巷道间距(0=无)
 uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
@@ -272,6 +273,25 @@ void fragment() {
 		m = max(m, lane);
 		m *= 1.0 - blk;
 		road_m = max(road_m, m);
+	}
+	// 县镇主街沿井市、坊门及店面延伸，路缘以碎土过渡，门前保留车辙。
+	if (ward_streets.z > 1.0) {
+		vec2 q = abs(wpos.xz - ward_streets.xy);
+		float r = max(q.x, q.y);
+		if (r < ward_streets.z + 32.0) {
+			float stone_edge = texture(noise_tex, wpos.xz * 0.11).r - 0.5;
+			float plaza = 1.0 - smoothstep(9.0, 11.0, q.x + stone_edge);
+			float street = 1.0 - smoothstep(3.8, 5.5, min(q.x, q.y) + stone_edge);
+			float block = 1.0 - smoothstep(ward_streets.z-1.5, ward_streets.z + 5.0, r + stone_edge * 2.2);
+			float end = 1.0 - smoothstep(ward_streets.z + 1.0, ward_streets.z + 30.0, r);
+			float alley = 1.0 - smoothstep(1.8,3.8,abs(q.y-10.0) + stone_edge);
+			float path = max(max(street * end, plaza * block * 0.81), alley * block * 0.8);
+			vec3 tamp = texture(market_tex, wpos.xz / 4.8).rgb;
+			float tracks = 1.0 - smoothstep(0.075, 0.23, abs(q.x - 0.84 + stone_edge * 0.15));
+			ground = mix(ground, tamp * (0.88 + 0.19 * stone_edge), block * 0.84);
+			road_m = max(road_m, path * (0.92 - 0.29 * tracks));
+			city_mask = max(city_mask,max(block,street * end));
+		}
 	}
 	// 布局烘焙的路网遮罩（御道 + 300 m 主路 + 坊内巷），只在该城范围内采样
 	if (road_mask_rect.z > 1.0) {

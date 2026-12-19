@@ -638,6 +638,8 @@ static func _ensure_towns() -> void:
 			rad = 800.0
 		elif kind == "城":
 			rad = 450.0
+		elif kind == "县治":
+			rad = 42.0
 		else:
 			continue
 		var lon := float(r.get("lon", 0.0))
@@ -648,7 +650,7 @@ static func _ensure_towns() -> void:
 		(_town_cells[key] as Array).append(Vector3(lon, lat, rad))
 
 
-## 该经纬度是否落在某座都/城内（含 10% 余量）
+## 植被和裸岩留出都城、城邑和县治的已建街区（含 10% 余量）。
 static func in_town(lon: float, lat: float) -> bool:
 	_ensure_towns()
 	var key := Vector2i(int(floor(lat / 0.1)), int(floor(lon / 0.1)))

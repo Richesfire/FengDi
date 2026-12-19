@@ -11,8 +11,11 @@ from mathutils import Matrix, Quaternion
 
 def export(folder, dest):
     record = {"rate": 24, "sources": {}, "clips": {}}
-    for index in ("05", "06", "07", "08", "15", "16", "17"):
-        src, = list(folder.glob(index + "_*.blend"))
+    for index in ("05", "06", "07", "08", "14", "15", "16", "17"):
+        matches = list(folder.glob(index + "_*.blend"))
+        if index == "14" and not matches:
+            continue
+        src, = matches
         bpy.ops.wm.open_mainfile(filepath=str(src), load_ui=False, use_scripts=False)
         scene = bpy.context.scene
         arm = bpy.data.objects["ren"]
@@ -30,7 +33,7 @@ def export(folder, dest):
         if record.setdefault("bones", names) != names:
             raise ValueError("指骨不匹配 " + src.name)
         for act in bpy.data.actions:
-            if act.name.startswith("演示_"):
+            if act.name == "switch_shield" or act.name.startswith("演示_"):
                 continue
             if act.name in record["clips"]:
                 raise ValueError("有重名动作 " + act.name)
@@ -54,6 +57,9 @@ def export(folder, dest):
                 if max(abs(x - y) for q in keys for x, y in zip(q, keys[0])) < 0.00002:
                     del keys[1:]
             record["clips"][act.name] = {"n": stop - start + 1, "rotations": rotations}
+    missing = {"switch_down", "switch_up", "switch_left"}.difference(record["clips"])
+    if missing:
+        raise ValueError("缺少武器切换动作 " + ", ".join(sorted(missing)))
     dest.write_text(json.dumps(record, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     print("Finger pose clips:", len(record["clips"]), dest.stat().st_size)
 

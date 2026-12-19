@@ -1,6 +1,6 @@
 """Blender --background --factory-startup --disable-autoexec -P export_refined.py -- source_folder motion.json
 
-Read the evaluated 20-bone animation only. Ignore controllers, editor geometry, finger bones and demo montages. Two pole weapon meshes are exported separately.
+Read evaluated 20-bone clips and calibrated bone-local equipment sockets. Skip demo montages, finger tracks and the separately exported shield clip. Include the two pole weapon meshes.
 The active project supplies the original clip durations when importing the result.
 """
 from pathlib import Path
@@ -41,6 +41,26 @@ def pose(m):
     return [round(x, 8) for x in (*p, q.x, q.y, q.z, q.w)]
 
 
+def record_sockets(result, arm, action):
+    """Read the hand-to-weapon transform from the evaluated idle pose, in bone-local metres."""
+    for ob in bpy.context.scene.objects:
+        if not ob.get("校准骨"):
+            continue
+        item = ob["物品号"]
+        if item == "w_shield_t1" and action != "dsj_idle_weapon":
+            continue
+        if item == "w_bow_t1" and action != "fd_bow_idle_weapon":
+            continue
+        if item == "w_javelin_t1" and action != "fd_throw_idle_weapon":
+            continue
+        bone = ob["基准手"]
+        anchor = arm.matrix_world @ arm.pose.bones[bone].matrix
+        result["sockets"][item] = {
+            "bone": bone, "transform": pose(anchor.inverted() @ ob.matrix_world),
+            "source": result["source"], "control": ob["校准骨"], "action": action,
+        }
+
+
 def sample(src, groups, check=None):
     bpy.ops.wm.open_mainfile(filepath=str(src), load_ui=False, use_scripts=False)
     scene = bpy.context.scene
@@ -61,10 +81,10 @@ def sample(src, groups, check=None):
             for b in bones]
     result = {"bones": BONES, "rest": rest, "source": src.name, "fps": fps,
               "sha256": hashlib.sha256(src.read_bytes()).hexdigest(),
-              "libraries": {k: {} for k in groups}}
+              "libraries": {k: {} for k in groups}, "sockets": {}}
     for action in bpy.data.actions:
         g = group(action.name)
-        if action.name.startswith("演示_"):
+        if action.name == "switch_shield" or action.name.startswith("演示_"):
             continue
         if g and g not in groups:
             raise ValueError("Motion belongs in a different file: " + action.name)
@@ -72,6 +92,9 @@ def sample(src, groups, check=None):
             continue
         ad.action = None
         for pb in arm.pose.bones:
+            # Socket calibration is a file-wide adjustment shared by every action.
+            if pb.name.startswith(("CTRL_挂点.", "CTRL_盾挂点.")):
+                continue
             if pb.name in BONES or pb.name.startswith(("CTRL_", "FK_")):
                 pb.matrix_basis = Matrix.Identity(4)
         ad.action = action
@@ -80,6 +103,8 @@ def sample(src, groups, check=None):
         frames = []
         for f in range(start, end + 1):
             scene.frame_set(f)
+            if f == start and action.name.endswith("_idle_weapon"):
+                record_sockets(result, arm, action.name)
             current = [pose((b.parent.matrix.inverted() if b.parent else y_up) @ b.matrix) for b in bones]
             if check:
                 check(action.name, f - start, [b.matrix.copy() for b in bones], arm)
@@ -104,11 +129,13 @@ def sample(src, groups, check=None):
 
 
 def export(folder, dst, check=None):
-    data = {"libraries": {}, "sources": {}, "weapons": {}}
+    data = {"libraries": {}, "sources": {}, "weapons": {}, "sockets": {}}
     parts = {"05": ["refined"], "06": ["pole"], "07": ["polearm"], "08": ["lance"],
-             "15": ["single"], "16": ["refined"], "17": ["extra"]}
+             "14": ["single"], "15": ["single"], "16": ["refined"], "17": ["extra"]}
     for prefix, groups in parts.items():
         matches = list(folder.glob(prefix + "_*.blend"))
+        if prefix == "14" and not matches:
+            continue  # Older sources kept the three weapon reaches in 15.
         if len(matches) != 1:
             raise ValueError("Expected one " + prefix + "_*.blend in the authoring folder")
         tmp = sample(matches[0], groups, check)
@@ -122,6 +149,8 @@ def export(folder, dst, check=None):
             elif data[key] != tmp[key]:
                 raise ValueError("Incompatible rig or frame rate")
         for g in groups:
+            if not tmp["libraries"][g]:
+                continue
             origin = data["sources"].setdefault(g, {"source": "", "sha256": ""})
             clips = data["libraries"].setdefault(g, {})
             if clips.keys() & tmp["libraries"][g].keys():
@@ -134,6 +163,11 @@ def export(folder, dst, check=None):
             origin["source"] += tmp["source"]
             clips.update(tmp["libraries"][g])
         data["weapons"].update(tmp["weapons"])
+        data["sockets"].update(tmp["sockets"])
+    required = {"switch_down", "switch_up", "switch_left"}
+    missing = required.difference(data["libraries"].get("single", {}))
+    if missing:
+        raise ValueError("Missing weapon changes: " + ", ".join(sorted(missing)))
     if set(data["weapons"]) != {"w_polearm_t1", "w_lance_t1"}:
         raise ValueError("Two separate pole weapon meshes are required")
     dst.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf8")

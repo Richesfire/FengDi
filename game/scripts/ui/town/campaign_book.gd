@@ -783,7 +783,18 @@ func _army() -> void:
 		y += 36
 	if groups.is_empty():
 		_note(_body,"在民坊附近走近士兵按 F 招募。入伍后他们会到城外集合。",385,157,630,110,18)
-	_note(_body,"士兵升阶需要相应军装。请到城镇的铁匠铺打造和换装。",385,356,653,68,17,GOLD)
+	var side := _game.war.allegiance
+	var home: String = city.get("country", "")
+	_rect(_body, 380, 329, 688, 1, LINE)
+	_label(_body, "军籍　" + ("自由身" if side == "" else side) + "　·　声望 %d" % _game.war.renown, 385, 336, 390, 38, 18, GOLD)
+	if not city.is_empty():
+		if side == "":
+			var allowed := home != "" and _game.war.states.has(home) and _game.war.attitude(home) != "敌对"
+			_button(_body,"Enlist","投效" + home if allowed else "此地不受理军籍", 823, 335, 245, 42, _send.bind("serve"), false, not allowed)
+		else:
+			_button(_body,"Resign","解下军籍", 823, 335, 245, 42, _send.bind("leave"))
+	var note := "投效后，该势力交战中的各国会视你为敌。" if side == "" else "交战中　" + ("、".join(_game.war.enemies(side)) if not _game.war.enemies(side).is_empty() else "暂无敌国")
+	_note(_body,note,385,383,679,45,16,MUTED)
 	_message("P 打开部队名册，可调整编组。")
 
 

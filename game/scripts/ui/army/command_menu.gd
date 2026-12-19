@@ -33,7 +33,7 @@ func _allowed() -> bool:
 
 
 func choose(number:int) -> void:
-	counts = _army.division_counts()
+	counts = _world.wilds.line.divisions() if _world.campaign.active_battle else _army.division_counts()
 	if counts.is_empty():
 		hide()
 		_world.toast("没有可指挥的士兵")
@@ -131,7 +131,8 @@ func _enemy(pos:Vector2) -> Vector2:
 
 func _issue(i:int) -> void:
 	var groups := counts.keys() if selected==0 else [selected]
-	var ranks = _world.field_column.ranks
+	var combat: bool = _world.campaign.active_battle
+	var ranks = _world.wilds.line if combat else _world.field_column.ranks
 	var title:String = LISTS[page][i]
 	var heading:Vector2 = _world.field_column._view()
 	var here := Vector2(_world.player.global_position.x,_world.player.global_position.z)
@@ -158,7 +159,8 @@ func _issue(i:int) -> void:
 				if i==3: target = here.move_toward(enemy,20.0)
 				if i==4: target = here-toward*12.0
 				if i==6: target = here-toward*55.0
-				ranks.issue(groups,"move",target,toward)
+				var mode: String = {2:"charge",3:"advance",4:"back",6:"retreat"}[i] if combat else "move"
+				ranks.issue(groups,mode,target,toward)
 	elif page==3 and i<=1:
 		if i==1:
 			var enemy := _enemy(here)
@@ -175,7 +177,7 @@ func _issue(i:int) -> void:
 		var key:String = ["","","blunt","hold_fire","dismount","delegate"][i]
 		var value := not bool(ranks.orders.get(groups[0],{}).get(key,false))
 		ranks.issue(groups,key,value,heading)
-		message = "　已记录，行军中不执行战斗动作"
+		message = "" if combat else "　已记录，行军中不执行战斗动作"
 		title = [["",""],["",""],["正常装备","使用钝器"],["开射","停射"],["上马","下马"],["收回指挥","委派指挥"]][i][int(value)]
 	_world.toast("%s　·　%s%s" % [_army.division_name(selected),title,message])
 	hide()

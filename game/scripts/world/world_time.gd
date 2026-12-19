@@ -15,6 +15,7 @@ var _active_since := START
 var _active := {}
 var _elapsed := {}
 var _borders := {}
+var border_revision := 0
 var _people := {}
 var _pending: Array = []
 
@@ -26,6 +27,10 @@ static func year_text(at_minute: float) -> String:
 
 func active_countries() -> Array:
 	return _active.keys()
+
+
+func neighbors(id: String) -> Array:
+	return _borders.get(id, {}).keys()
 
 
 func country_minutes(id: String) -> float:
@@ -61,6 +66,7 @@ func set_border(a: String, b: String, connected: bool = true) -> void:
 	if a == b or a.is_empty() or b.is_empty():
 		return
 	_settle()
+	border_revision += 1
 	for id in [a, b]:
 		var other: String = b if id == a else a
 		if connected:
@@ -179,6 +185,7 @@ func restore(at_minute: float, data: Dictionary) -> void:
 	_active.clear()
 	_elapsed.clear()
 	_borders.clear()
+	border_revision += 1
 	_people.clear()
 	_pending.clear()
 	country = ""

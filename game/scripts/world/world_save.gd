@@ -20,6 +20,8 @@ func _save_snapshot() -> Dictionary:
 	var armies: WorldArmies = world.armies
 	var recruitment: Recruitment = world.recruitment
 	var campaign: Campaign = world.campaign
+	if campaign.active_battle and world.get("wilds") != null:
+		world.wilds.line.record_wounds()
 	var local: Vector3 = world.player.global_position - world.terrain.global_position
 	return {
 		"v": SAVE_VERSION,

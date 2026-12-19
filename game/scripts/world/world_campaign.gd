@@ -1,5 +1,8 @@
 extends RefCounted
 ## 单机主世界的行军、城镇事务、恢复与成长。场景传入当前实际所在的聚落编号。
+const Battle := preload("res://scripts/world/field_battle.gd")
+const FieldParties := preload("res://scripts/world/field_parties.gd")
+const War := preload("res://scripts/world/faction_war.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const Rules := preload("res://scripts/settlements/recruitment.gd")
@@ -42,6 +45,9 @@ var uniforms := {} # 目标兵种编号 -> 已付清、待配发的军装套数
 var fast := true
 var job := {}
 var deliveries := 0
+var war: War
+var parties: FieldParties
+var battle: Battle
 var active_battle := false
 var revision := 0
 var money: Money
@@ -63,12 +69,17 @@ func _init(clock: Clock, groups: Armies, hires: Rules, places: Regions) -> void:
 	armies = groups
 	rules = hires
 	region = places
+	rules.regions = places
+	war = War.new(clock, places, hires)
+	parties = FieldParties.new(clock, groups, war)
+	battle = Battle.new(clock, groups, parties)
 	money = rules.economy
 
 
 func setup() -> bool:
 	if not gear.setup(money) or not _load_origins():
 		return false
+	war.initialize()
 	if not _clock.advanced.is_connected(_elapsed):
 		_clock.advanced.connect(_elapsed)
 	gear.hero.strength = int(growth.attributes["力"])
@@ -221,6 +232,7 @@ func recovery_rate() -> float:
 
 
 func _elapsed(minutes: float) -> void:
+	war.advance(minutes)
 	if not active_battle:
 		_heal_bank += minutes
 		if _heal_bank >= 60.0:
@@ -366,6 +378,48 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 	if rules.origin.is_empty() and action not in ["wear", "take_off", "pace"]:
 		return _no("请先选择出身")
 	match action:
+		"recruit_captive", "ransom", "exchange":
+			var number := int(battle.captives.get(id, 0))
+			var spec := armies.template(id)
+			if number <= 0 or spec.is_empty() or count <= 0 or count > number:
+				return _no("俘虏名册已经改变")
+			var change := ""
+			if action == "recruit_captive":
+				var expense: int = rules.cost(spec.tier) * count / 2
+				if money.gold < expense or morale < 35 or not armies.add_troops(Armies.PLAYER,id,count):
+					return _no("安置金不足或士气低于 35")
+				money.gold -= expense
+				morale = maxi(0,morale-2)
+				change = "%s归队，花费%d钱" % [spec.name,expense]
+			elif action == "ransom":
+				var received := int(spec.tier) * count * 65
+				if money.gold > Armies.MAX_EXACT - received:
+					return _no("钱袋已满")
+				money.gold += received
+				change = "交付俘虏，得%d钱" % received
+			else:
+				var rescued := battle.exchange(count)
+				if rescued.is_empty():
+					return _no("没有可换回的失陷士兵")
+				change = "换回%s %d 人，已归队" % [rescued,count]
+			if number == count:
+				battle.captives.erase(id)
+			else:
+				battle.captives[id] = number - count
+			war._news("俘虏",region.place(city).country,"",change,region.place(city).name + " · " + change,true)
+			practice("俘虏管理",float(count))
+			return _ok(change)
+		"serve":
+			var lord: String = region.place(city).country
+			if lord == "" or not war.serve(lord):
+				return _no("此地无军籍可投，或你已有所属")
+			armies.set_country(Armies.PLAYER, lord)
+			return _ok("已投效%s，行军时留意敌军" % lord)
+		"leave":
+			if not war.serve(""):
+				return _no("你仍是自由身")
+			armies.set_country(Armies.PLAYER, "")
+			return _ok("已解下军籍，部队仍由你率领")
 		"buy":
 			var price := gear.price(id)
 			if price > money.gold:
@@ -506,6 +560,12 @@ func snapshot() -> Dictionary:
 	var data := {"v": 2, "uniforms":uniforms.duplicate(), "cargo": train.manifest(), "gear": gear.snapshot(), "growth": growth.snapshot(), "morale": morale,
 			"food": food.duplicate(), "carts": carts, "pack": pack, "fast": fast,
 			"job": job.duplicate(), "deliveries": deliveries, "field": _field_minutes, "heal": _heal_bank, "days": _day_count}
+	if not war.states.is_empty():
+		data["war"] = war.snapshot()
+	if not parties.groups.is_empty():
+		data["field_parties"] = parties.snapshot()
+	if not battle.current.is_empty() or battle.victories + battle.defeats > 0 or not battle.captives.is_empty() or not battle.missing.is_empty():
+		data["battle"] = battle.snapshot()
 	if not ground.pieces.is_empty():
 		data["drops"] = ground.pieces.values().duplicate(true)
 	var ammo := train.ammo_manifest()
@@ -553,12 +613,26 @@ func restore(data: Variant) -> bool:
 	var found := Ground.new()
 	if not found.restore(data.get("drops", []), gear):
 		return false
+	var politics := War.new(_clock, region, rules)
+	if not politics.restore(data.get("war")):
+		return false
+	var companies := FieldParties.new(_clock, armies, politics)
+	if not companies.restore(data.get("field_parties")):
+		return false
+	var fighting := Battle.new(_clock, armies, companies)
+	if not fighting.restore(data.get("battle")):
+		return false
 	var learned := Growth.new()
 	if not learned.restore(data.get("growth")) or not gear.restore(data.get("gear")):
 		return false
 	if learned.root == "" and rules.origin != "":
 		learned.select(LEGACY)
 		learned.levels["统御"] = rules.command
+	war = politics
+	parties = companies
+	battle = fighting
+	active_battle = not battle.current.is_empty()
+	war.apply_ownership()
 	growth = learned
 	ground = found
 	uniforms = checked

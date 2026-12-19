@@ -29,7 +29,7 @@ func _run() -> void:
 		return
 	_clock = Clock.new()
 	_army = Armies.new(_clock)
-	if not _army.load_catalog() or _army.catalog_size() != 527:
+	if not _army.load_catalog() or _army.catalog_size() != 527 + 16:
 		print("[军队数据] FAIL 兵种表 ", _army.catalog_size())
 		quit(1)
 		return

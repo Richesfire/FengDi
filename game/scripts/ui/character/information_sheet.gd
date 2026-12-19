@@ -1,5 +1,5 @@
 extends Control
-## 长按 Tab 右划的四类信息。查询实际角色、军队和已结识的人物，不生成第二份状态。
+## 长按 Tab 右划。角色、部队、城镇和世界军情都查询正在运行的世界。
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
 const MID := HORIZONTAL_ALIGNMENT_CENTER
@@ -12,7 +12,11 @@ const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Location := preload("res://scripts/world/world_location.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
-const TABS := {"char":"角色", "troops":"队伍", "people":"故交", "route":"行程"}
+const WorldInfo := preload("res://scripts/ui/character/information_world.gd")
+const TABS := {"char":"角色", "troops":"队伍", "people":"故交", "route":"行程",
+		"town":"城镇", "states":"势力", "field":"野外", "reports":"战报"}
+var directory := WorldInfo.new()
+var captives := preload("res://scripts/ui/character/information_captives.gd").new()
 const SIZE := Vector2(1000, 584)
 const INK := Palace.PAPER
 const GOLD := Palace.GOLD
@@ -98,7 +102,7 @@ func _ready() -> void:
 	_back.pressed.connect(dismissed.emit)
 	for i in TABS.size():
 		var id: String = TABS.keys()[i]
-		var tab := _button("Info_" + id,"",0,157+i*111,158,88)
+		var tab := _button("Info_" + id,"",0,106+i*72,158,67)
 		tab.accessibility_name = TABS[id]
 		UI.open_button(tab)
 		tab.draw.connect(_draw_tab.bind(tab,id))
@@ -117,9 +121,9 @@ func _ready() -> void:
 		_panes[id] = content
 	var roster: Control = _panes.troops
 	var choices: Control = _folds.troops
-	for i in 3:
-		var key: String = ["roster","skills","groups"][i]
-		var b := _button(["TeamRoster","TeamSkills","ManageGroups"][i],["随行名册","队伍技能","管理编组"][i],14,102+42*i,316,40)
+	for i in 4:
+		var key: String = ["roster","skills","groups","captives"][i]
+		var b := _button(["TeamRoster","TeamSkills","ManageGroups","TeamCaptives"][i],["随行名册","队伍技能","管理编组","俘虏"][i],14,97+34*i,316,33)
 		b.reparent(choices,false)
 		UI.open_button(b,false,21)
 		b.draw.connect(_draw_choice.bind(b))
@@ -183,6 +187,8 @@ func _ready() -> void:
 	_division_panel.hide()
 	_party = Party.new()
 	_party.build(roster,choices)
+	captives.build(self,roster,choices)
+	directory.build(self)
 	_party.rest_requested.connect(_party_rest)
 	resized.connect(_fit)
 	_fit()
@@ -214,9 +220,12 @@ func _team(key:String) -> void:
 	_labels.roster_info.visible = not skills
 	_labels.roster_title.text = "部队编组" if groups else "随行名册"
 	_party.set_open(skills)
+	captives.set_open(key=="captives")
 	for id in _subtabs:
 		UI.mark(_subtabs[id],key==id)
-	if groups:
+	if key=="captives":
+		_labels.roster_title.text = "俘虏与失陷"
+	elif groups:
 		_edit_group(_division_group)
 		Palace.show_in(_division_panel,Vector2(10,0),.15)
 	elif skills:
@@ -451,7 +460,7 @@ func _fit() -> void:
 		Palace.at(_subtitle,_wide-834,661,272,39)
 		Palace.at(_strip,_wide-UI.STRIPS,0,UI.STRIPS,720)
 		for i in _tabs.size():
-			Palace.at(_tabs[TABS.keys()[i]],_wide-172,126+i*112,158,88)
+			Palace.at(_tabs[TABS.keys()[i]],_wide-172,106+i*72,158,67)
 		for pane in _panes.values():
 			pane.position=Vector2(roundf((_wide-UI.STRIPS-684.0)*.5),0)
 		_tint()
@@ -482,14 +491,14 @@ func _draw_tab(b:Button,id:String) -> void:
 	var light := picked or b.is_hovered()
 	var ink := GOLD if light else MUTED
 	if light:
-		Palace.wash(b,Rect2(-14,0,180,88),Color("b5834540") if picked else Color("99795429"),.47)
-		Palace.rule(b,Vector2(12,87), Vector2(141,87),.57,false)
+		Palace.wash(b,Rect2(-14,0,180,b.size.y),Color("b5834540") if picked else Color("99795429"),.47)
+		Palace.rule(b,Vector2(12,b.size.y-1), Vector2(141,b.size.y-1),.57,false)
 	if picked:
-		Palace.diamond(b,Vector2(-12,44),6.3,GOLD,true)
-		Palace.diamond(b,Vector2(-12,44),2.9,GOLD)
-	Palace.text(b,TABS[id].left(1)+" "+TABS[id].right(1),Vector2(57,44),25,INK if light else MUTED,"script",MID,94)
+		Palace.diamond(b,Vector2(-12,b.size.y*0.5),6.3,GOLD,true)
+		Palace.diamond(b,Vector2(-12,b.size.y*0.5),2.9,GOLD)
+	Palace.text(b,TABS[id].left(1)+" "+TABS[id].right(1),Vector2(57,b.size.y*0.5),24,INK if light else MUTED,"script",MID,94)
 	# 透雕式小纹样，坐标都相对页签中心。
-	b.draw_set_transform(Vector2(34,44))
+	b.draw_set_transform(Vector2(34,b.size.y*0.5))
 	match id:
 		"char":
 			b.draw_arc(Vector2(0,-5),6.5,0,TAU,24,ink,1.5,true)
@@ -503,6 +512,23 @@ func _draw_tab(b:Button,id:String) -> void:
 			for x in [-7,7]:
 				b.draw_arc(Vector2(x,-5),4.7,0,TAU,20,ink,1.6,true)
 				b.draw_arc(Vector2(x,11),7,PI,TAU,20,ink,1.5,true)
+		"town":
+			b.draw_polyline(PackedVector2Array([Vector2(-15,11),Vector2(-15,-4),Vector2(-6,-4),Vector2(-6,-10),Vector2(6,-10),Vector2(6,-4),Vector2(15,-4),Vector2(15,11),Vector2(-15,11)]),ink,1.5,true)
+			b.draw_polyline(PackedVector2Array([Vector2(-4,11),Vector2(-4,2),Vector2(4,2),Vector2(4,11)]),ink,1.5,true)
+			b.draw_line(Vector2(-10,-13),Vector2(10,-13),ink,1.6,true)
+		"states":
+			b.draw_polyline(PackedVector2Array([Vector2(0,-15),Vector2(12,-9),Vector2(11,6),Vector2(0,15),Vector2(-11,6),Vector2(-12,-9),Vector2(0,-15)]),ink,1.5,true)
+			Palace.diamond(b,Vector2.ZERO,6,ink,true)
+		"field":
+			b.draw_polyline(PackedVector2Array([Vector2(-16,10),Vector2(-4,-12),Vector2(9,10),Vector2(-16,10)]),ink,1.5,true)
+			b.draw_polyline(PackedVector2Array([Vector2(2,-3),Vector2(8,-10),Vector2(16,10),Vector2(8,10)]),ink,1.5,true)
+			b.draw_line(Vector2(-9,-3),Vector2(1,-3),ink,1.4,true)
+		"reports":
+			b.draw_rect(Rect2(-10,-13,20,26),ink,false,1.5)
+			for y in [-7,-1,5]:
+				b.draw_line(Vector2(-6,y),Vector2(6,y),ink,1.5,true)
+			if _game and _game.war.dispatches().any(func(event):return not event.read):
+				Palace.diamond(b,Vector2(14,-13),3.2,GOLD,true)
 		"route":
 			b.draw_arc(Vector2.ZERO,12,0,TAU,36,ink,1.45,true)
 			b.draw_polyline(PackedVector2Array([Vector2(6,-7),Vector2(2,2),Vector2(-6,7),Vector2(-2,-2),Vector2(6,-7)]),ink,1.4,true)
@@ -731,7 +757,7 @@ func select(which:String) -> void:
 	_hint.add_theme_color_override("font_color",MUTED)
 	var previous := page
 	page = which if which in TABS else "char"
-	_sub_caption.text = {"char":"角色概览","troops":"队 伍","people":"故交名录","route":"行 程"}[page]
+	_sub_caption.text = {"char":"角色概览","troops":"队 伍","people":"故交名录","route":"行 程"}.get(page,WorldInfo.PAGE.get(page,""))
 	for key: String in TABS:
 		_folds[key].visible = page==key
 		_tabs[key].show()
@@ -740,6 +766,7 @@ func select(which:String) -> void:
 	_division_panel.hide()
 	_division_list.hide()
 	_party.set_open(false)
+	captives.set_open(false)
 	_labels.roster_title.text = "随行名册"
 	army.visible = page == "troops"
 	status.visible = army.visible
@@ -753,6 +780,8 @@ func select(which:String) -> void:
 	_hint.text = "方向键切换　　Tab 关闭"
 	if page == "troops":
 		_team("roster")
+	elif page == "reports":
+		directory.open_reports(_game)
 	_tint()
 	refresh()
 	if previous != page and previous in TABS:
@@ -772,7 +801,9 @@ func refresh() -> void:
 	match page:
 		"char": _character()
 		"troops":
-			if _party.panel.visible:
+			if captives.panel.visible:
+				captives.refresh()
+			elif _party.panel.visible:
 				_party.refresh(_game,_world.player)
 			else:
 				_refresh_wagon()
@@ -785,6 +816,8 @@ func refresh() -> void:
 			_people()
 			_hint.text = "选择姓名查看近况" if not _known.is_empty() else "方向键切换　　Tab 关闭"
 		"route": _route()
+		"town","states","field","reports":
+			directory.refresh(page)
 
 
 func _character() -> void:

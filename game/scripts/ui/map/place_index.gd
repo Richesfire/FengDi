@@ -8,6 +8,8 @@ var _loaded := false
 var water_sites: Array = []
 var rows: Array = []
 var by_name := {}
+var _by_id := {}
+var _owners := {}
 var _mtime: int = -1
 var SETTLE_CFG: String = GP.d("generated/settlements.json")
 var visibility_zoom := {}
@@ -91,7 +93,13 @@ func refresh() -> void:
 	_mtime = t
 	rows = js.settlements
 	by_name.clear()
+	_by_id.clear()
 	for row in rows:
+		var id := str(row.get("id",""))
+		if id != "":
+			_by_id[id] = row
+			if _owners.has(id):
+				row.faction = _owners[id]
 		by_name[String(row.get("name", ""))] = row
 	# 县治/邑的出现倍数：优先用 data/raw/settle_need.json（按 GeoNames 人口 + 地理分块轮转生成），
 	# 没有该文件时退回哈希分位
@@ -106,3 +114,19 @@ func refresh() -> void:
 	print("[聚落] 出现倍数表 %d 条" % visibility_zoom.size())
 	refreshed.emit()
 	print("[聚落] 配置表 %d 条" % rows.size())
+
+
+## 只覆盖已改变的据点，地图、搜索结果、拾取和出行详情持有同一条记录。
+func apply_owners(posts: Dictionary) -> void:
+	var changed := false
+	for id: String in posts:
+		var g: Dictionary = posts[id]
+		if g.owner == g.home:
+			_owners.erase(id)
+		else:
+			_owners[id] = g.owner
+		if _by_id.has(id) and _by_id[id].get("faction") != g.owner:
+			_by_id[id].faction = g.owner
+			changed = true
+	if changed:
+		refreshed.emit()

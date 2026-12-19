@@ -41,6 +41,13 @@ func place(gear: Gear, id: String, on_body: bool, lon: float, lat: float) -> boo
 	return true
 
 
+func spoils(gear: Gear, id: String, lon: float, lat: float) -> bool:
+	if not gear.table.has_item(id) or not _location(lon, lat):
+		return false
+	_insert({"id":id, "lon":lon, "lat":lat, "dur":55, "left":Gear.FULL})
+	return true
+
+
 func nearby(lon: float, lat: float) -> Array:
 	var cell := _cell(lon, lat)
 	var found := []

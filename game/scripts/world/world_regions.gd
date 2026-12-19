@@ -4,10 +4,13 @@ const GP := preload("res://scripts/core/game_paths.gd")
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const Location := preload("res://scripts/world/world_location.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
-const RADII := {"都": 760.0 * 2.2, "城": 420.0 * 2.2, "县治": 190.0 * 2.2}
+const RADII := {"都": 760.0 * 2.2, "城": 420.0 * 2.2, "县治": 190.0 * 2.2,
+		"游牧营地": 260.0, "关": 165.0, "圣所": 125.0, "陵": 120.0}
 var _cells := {}
 var _places := {}
 var _cities := []
+var starting_wars: Array = []
+var starting_edges: Array = []
 
 
 static func _read(path: String) -> Variant:
@@ -20,11 +23,12 @@ func load_world(clock: Clock, use_starting_borders: bool) -> void:
 	var raw: Variant = _read(GP.d("generated/settlements.json"))
 	var rows: Variant = raw.get("settlements") if raw is Dictionary else raw
 	index(rows if rows is Array else [])
-	# 只有新局和旧版本存档采用开局邻接。存档中的空边表也有效。
-	if use_starting_borders:
-		var borders: Variant = _read(GP.d("world_borders.json"))
-		if borders is Dictionary and borders.get("edges") is Array:
-			clock.add_borders(borders.edges)
+	var borders: Variant = _read(GP.d("world_borders.json"))
+	if borders is Dictionary and borders.get("edges") is Array:
+		starting_edges = borders.edges
+		starting_wars = borders.get("wars", [])
+		if use_starting_borders:
+			clock.add_borders(starting_edges)
 
 
 static func _text(value: Variant) -> String:
@@ -50,6 +54,7 @@ func index(rows: Array) -> void:
 			_cells[key] = []
 		_cells[key].append({"id": _text(row.get("id")), "name": _text(row.get("name")),
 				"kind": row.kind, "country": _text(row.get("faction")), "parent": _text(row.get("parent")),
+				"homeland": _text(row.get("faction")), "language": _text(row.get("language")),
 				"lon": float(row.lon), "lat": float(row.lat), "radius": RADII[row.kind]})
 		var town: Dictionary = _cells[key].back()
 		if town.id != "":
@@ -60,6 +65,55 @@ func index(rows: Array) -> void:
 
 func place(id: String) -> Dictionary:
 	return _places.get(id, {}).duplicate()
+
+
+## 按政权整理驻军据点，只有县的政权保留一个起家地。普通县不逐帧进入战线计算。
+func seats() -> Dictionary:
+	var grouped := {}
+	for row: Dictionary in _places.values():
+		if row.homeland == "":
+			continue
+		if not grouped.has(row.homeland):
+			grouped[row.homeland] = {"towns":0, "fallback":row.id, "seats":[]}
+		var group: Dictionary = grouped[row.homeland]
+		group.towns += 1
+		if row.kind in ["都", "城", "关", "游牧营地"]:
+			group.seats.append(row.id)
+		if row.kind == "游牧营地":
+			group.fallback = row.id
+	for group: Dictionary in grouped.values():
+		if group.seats.is_empty():
+			group.seats.append(group.fallback)
+	return grouped
+
+
+## 只查开局军镇的兵源。无政权记载的县不因借用兵种而成为邻国领地。
+func recruitment_source(id: String) -> String:
+	var place_data: Dictionary = _places.get(id, {})
+	if place_data.is_empty():
+		return ""
+	if place_data.homeland != "":
+		return place_data.homeland
+	if place_data.has("recruits"):
+		return place_data.recruits
+	var nearest := 450000.0
+	var found := ""
+	for other: Dictionary in _cities:
+		if place_data.language != "" and other.language != place_data.language:
+			continue
+		var distance := TG.distance_m(place_data.lon, place_data.lat, other.lon, other.lat)
+		if distance < nearest:
+			nearest = distance
+			found = other.homeland
+	place_data["recruits"] = found
+	return found
+
+
+func change_owner(id: String, owner: String) -> bool:
+	if not _places.has(id) or owner.is_empty():
+		return false
+	_places[id].country = owner
+	return true
 
 
 ## 委托只连接真实聚落。逐城计算只发生在打开驿站时，近海无法落脚的点不进入候选。

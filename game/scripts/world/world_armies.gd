@@ -88,6 +88,13 @@ func load_catalog() -> bool:
 	var src: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not src is Dictionary or not src.get("troops") is Array or src.troops.is_empty():
 		return false
+	if src.has("count") and src.count != src.troops.size():
+		return false
+	# 生成的正兵表保持只读，乡兵与野外兵种单列，仍统一校验编号和升级路径。
+	var field: Variant = JSON.parse_string(FileAccess.get_file_as_string(GP.d("field_troops.json")))
+	if not field is Dictionary or field.get("schema") != 1 or not field.get("troops") is Array:
+		return false
+	src.troops.append_array(field.troops)
 	var table := {}
 	var names := {}
 	for row in src.troops:
@@ -100,8 +107,6 @@ func load_catalog() -> bool:
 			return false
 		table[row.id] = {"division":int(group),"name": row.name, "tier": int(row.tier), "faction": str(row.get("faction", ""))}
 		names[row.name] = int(names.get(row.name, 0)) + 1
-	if src.has("count") and src.count != table.size():
-		return false
 	for group in _groups.values():
 		for id in group.units:
 			if not table.has(id):

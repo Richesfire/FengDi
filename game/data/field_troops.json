@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "troops": [
+    {"id":"levy_t1_01","name":"乡勇","tier":1,"faction":"乡兵","up_from":"","division":1},
+    {"id":"levy_t2_01","name":"乡里戍卒","tier":2,"faction":"乡兵","up_from":"乡勇","division":1},
+    {"id":"levy_t3_01","name":"乡里披甲士","tier":3,"faction":"乡兵","up_from":"乡里戍卒","division":1},
+    {"id":"levy_t4_01","name":"乡里卫长","tier":4,"faction":"乡兵","up_from":"乡里披甲士","division":1},
+    {"id":"outlaw_t1_01","name":"流寇","tier":1,"faction":"山贼","up_from":"","division":1},
+    {"id":"outlaw_t2_01","name":"山贼刀手","tier":2,"faction":"山贼","up_from":"流寇","division":1},
+    {"id":"outlaw_t3_01","name":"山贼弓手","tier":3,"faction":"山贼","up_from":"山贼刀手","division":2},
+    {"id":"outlaw_t4_01","name":"山寨悍卒","tier":4,"faction":"山贼","up_from":"山贼弓手","division":1},
+    {"id":"deserter_t1_01","name":"逃卒","tier":1,"faction":"溃卒","up_from":"","division":1},
+    {"id":"deserter_t2_01","name":"流亡戈手","tier":2,"faction":"溃卒","up_from":"逃卒","division":1},
+    {"id":"deserter_t3_01","name":"流亡弩手","tier":3,"faction":"溃卒","up_from":"流亡戈手","division":2},
+    {"id":"deserter_t4_01","name":"亡命甲士","tier":4,"faction":"溃卒","up_from":"流亡弩手","division":1},
+    {"id":"raider_t1_01","name":"游匪","tier":1,"faction":"劫掠者","up_from":"","division":1},
+    {"id":"raider_t2_01","name":"掠骑","tier":2,"faction":"劫掠者","up_from":"游匪","division":3},
+    {"id":"raider_t3_01","name":"游骑射手","tier":3,"faction":"劫掠者","up_from":"掠骑","division":4},
+    {"id":"raider_t4_01","name":"劫骑头目","tier":4,"faction":"劫掠者","up_from":"游骑射手","division":3}
+  ]
+}

@@ -529,6 +529,17 @@ func update_city_window(pos: Vector2, here: Vector2) -> void:
 
 
 ## 使用布城时已读的同一份聚落表。选最近 8 城，着色仍按场景的固定原点。
+## 流送瓦片共用这一份地表材质。镇街仅传一次中心与范围，无须为六千个县常驻材质。
+func set_town_streets(place: Dictionary) -> void:
+	if _mat_cache == null:
+		return
+	var area := Vector4.ZERO
+	if place.get("kind") == "县治":
+		var c: Vector3 = place.center
+		area = Vector4(c.x,c.z,float(place.half),1.0)
+	_mat_cache.set_shader_parameter("ward_streets",area)
+
+
 func _update_road_uniforms(mat: ShaderMaterial) -> void:
 	var focus := lonlat_of(_road_focus.x, _road_focus.y)
 	var near: Array = []
@@ -704,6 +715,7 @@ func _sync_road_uniforms() -> void:
 
 ## 清掉上一座城留下的路网/城址遮罩（只动「城与道路」这一组，不碰玩家/相机/植被）
 func _reset_road_state() -> void:
+	set_town_streets({})
 	print("[地形] build#%d 清城态（清前 mask=%s rect=%s）"
 			% [build_seq, str(_mask_tex != null), str(_mask_rect)])
 	_mask_tex = null

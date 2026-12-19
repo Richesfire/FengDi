@@ -10,6 +10,7 @@ const RecruitStreet := preload("res://scripts/settlements/recruit_street.gd")
 const CampaignController := preload("res://scripts/ui/town/campaign_controller.gd")
 const FieldColumn := preload("res://scripts/army/field_column.gd")
 const GroundItems := preload("res://scripts/items/ground_items.gd")
+const FieldDirector := preload("res://scripts/army/field_director.gd")
 const CommandMenu := preload("res://scripts/ui/army/command_menu.gd")
 const WorldArmies := preload("res://scripts/world/world_armies.gd")
 const Recruitment := preload("res://scripts/settlements/recruitment.gd")
@@ -126,7 +127,11 @@ func _restore_systems(sv: Dictionary) -> void:
 		push_warning("招募资料或钱款记录无法恢复，本次不覆盖存档。")
 		world.toast("招募记录无法载入，本次游戏暂停保存。")
 	var saved_world: Variant = sv.get("world_time")
-	world.world_regions.load_world(world.world_time, not (saved_world is Dictionary and saved_world.get("edges") is Array))
+	var has_edges := saved_world is Dictionary and saved_world.get("edges") is Array
+	var saved_game: Variant = sv.get("campaign")
+	# 最早的主世界没有开局邻接数据，空边表且无战局时只迁移一次。
+	var legacy_empty: bool = has_edges and saved_world.edges.is_empty() and not (saved_game is Dictionary and saved_game.has("war"))
+	world.world_regions.load_world(world.world_time, not has_edges or legacy_empty)
 	if not world._save_read_only:
 		if _restore_campaign(sv):
 			world.journey = CampaignController.new()
@@ -146,6 +151,10 @@ func _restore_systems(sv: Dictionary) -> void:
 			world.commands = CommandMenu.new()
 			world.ui_layer.add_child(world.commands)
 			world.commands.setup(world)
+			world.wilds = FieldDirector.new()
+			world.wilds.name = "FieldForces"
+			world.add_child(world.wilds)
+			world.wilds.setup(world)
 		else:
 			world._save_read_only = true
 			push_warning("行囊或行军记录无法恢复，本次不覆盖存档。")

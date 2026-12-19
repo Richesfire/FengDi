@@ -37,8 +37,10 @@ const Campaign := preload("res://scripts/world/world_campaign.gd")
 const CampaignController := preload("res://scripts/ui/town/campaign_controller.gd")
 const Recruitment := preload("res://scripts/settlements/recruitment.gd")
 const RecruitStreet := preload("res://scripts/settlements/recruit_street.gd")
+const FieldDirector := preload("res://scripts/army/field_director.gd")
 const CommandMenu := preload("res://scripts/ui/army/command_menu.gd")
 var commands: CommandMenu
+var wilds: FieldDirector
 const GroundItems := preload("res://scripts/items/ground_items.gd")
 const FieldColumn := preload("res://scripts/army/field_column.gd")
 const RecruitDialog := preload("res://scripts/ui/town/recruit_dialog.gd")
@@ -111,6 +113,7 @@ var sheet_panel: InformationSheet
 var sheet_open := false
 var army_sheet: ArmySheet
 var _army_revision := -1
+var _last_owner_revision := -1
 var _army_campaign_revision := -1
 var _army_day := -1
 var _sheet_input_was_enabled := false
@@ -256,6 +259,9 @@ func _ready() -> void:
 
 
 func _enter_soul() -> void:
+	if campaign.active_battle:
+		toast("交战中无法进入观察")
+		return
 	_observer.enter()
 
 
@@ -412,6 +418,8 @@ func _enemies_near() -> bool:
 func _show_defeat() -> void:
 	if not is_instance_valid(player) or not player.is_defeated():
 		return
+	if campaign.active_battle and wilds != null:
+		wilds.finish("defeat")
 	if recruit_dialog.visible:
 		_close_recruit()
 	_cancel_wheel()
@@ -779,7 +787,7 @@ func _map_covered() -> void:
 	# 地图完全遮住画面后停止绘制户外场景。只恢复被这次打开操作藏起来的对象。
 	if not map_open:
 		return
-	for part in [terrain,_stream_tiles,field_column,ground_items]:
+	for part in [terrain,_stream_tiles,field_column,ground_items,wilds]:
 		if part is Node3D and part.visible:
 			_map_world.append(part)
 			part.hide()
@@ -791,6 +799,7 @@ func _open_map() -> void:
 	_short_interact = false
 	if player != null:
 		player.set("world_ui_blocked", true)
+	atlas.places.apply_owners(campaign.war.garrisons)
 	atlas.open(_player_lonlat())
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for part in hud.hide_for_map() + [_army_status]:
@@ -973,15 +982,16 @@ func _process(delta: float) -> void:
 		return
 	hud.update_heading(map_open, false)
 	if not _traveling and boot_layer == null:
-		world_time.advance(delta * WorldTime.RATE)
+		if not (campaign.active_battle and (map_open or sheet_open or tab_held)):
+			world_time.advance(delta * WorldTime.RATE)
 		if recruit_street != null:
-			var allow := not sheet_open and not map_open and not wait_menu.visible and not tab_held \
+			var allow := not campaign.active_battle and not sheet_open and not map_open and not wait_menu.visible and not tab_held \
 					and (journey == null or not journey.town_menu.expanded)
 			recruit_street.tick(delta, allow)
 			if field_column != null:
-				field_column.tick(delta,allow and recruit_street._nearest < 0, sheet_open and sheet_panel.cargo.visible)
+				field_column.tick(delta,allow and recruit_street._nearest < 0 and recruit_street._service < 0, sheet_open and sheet_panel.cargo.visible)
 			if ground_items != null:
-				ground_items.tick(delta, allow and recruit_street._nearest < 0 and (field_column == null or field_column._shown == 0))
+				ground_items.tick(delta, allow and recruit_street._nearest < 0 and recruit_street._service < 0 and (field_column == null or field_column._shown == 0))
 			var inside := recruit_street.inside()
 			hud.show_guide(inside and journey != null, recruit_street.guide if inside else "",
 					inside and campaign.job.get("to") == recruit_street.place.get("id"),
@@ -1005,8 +1015,10 @@ func _refresh_region(force := false, relocated := false) -> void:
 	if player == null or terrain == null:
 		return
 	var pos := Vector2(player.global_position.x, player.global_position.z)
-	if not force and pos.distance_squared_to(_region_last_pos) < 400.0:
+	var changed := campaign.war.ownership_revision != _last_owner_revision
+	if not force and not changed and pos.distance_squared_to(_region_last_pos) < 400.0:
 		return
+	_last_owner_revision = campaign.war.ownership_revision
 	_region_last_pos = pos
 	var here := _player_lonlat()
 	terrain.update_city_window(pos, here)
@@ -1017,6 +1029,8 @@ func _refresh_region(force := false, relocated := false) -> void:
 		field_column.reset()
 	if ground_items != null and relocated:
 		ground_items.reset()
+	if wilds != null and relocated:
+		wilds.reset()
 	hud.set_region(town)
 
 

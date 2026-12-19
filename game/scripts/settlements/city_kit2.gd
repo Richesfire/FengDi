@@ -34,6 +34,8 @@ var audit_yards: Array = []
 var audit_wards: Array = []
 var audit_roads: Array = []
 var _lane_z: Array = []
+const Quarter := preload("res://scripts/settlements/ward_quarter.gd")
+var quarter := {}
 var _drum_at := Vector2(0, 0)
 var audit_fixed: Array = []
 var _clon := 0.0
@@ -58,6 +60,8 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, near_det
 	var road_w := 20.0 if is_du else 14.0
 	var ring_r: float = half * RING_SCALE
 	_far = not near_detail and Vector2(x, z).length() > 1500.0
+
+	quarter = Quarter.build(self, x, z, half >= 1200.0)
 
 	# ---------------- 都城：宫城 / 御道 / 东西市 / 闾里 ----------------
 	if half >= 1200.0:
@@ -120,6 +124,9 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, near_det
 			# 院子外框：半宽 14（28/2）、半深 9（18/2）
 			var fw := YARD_W * 0.5 + 2.0
 			var fd := 18.0 * 0.5 + 2.0
+			# 只给街坊建筑让地，路面仍需穿过市街中央。
+			if dx < 45.0 + fw and dz < 61.0 + fd:
+				continue
 			if dx < road_w * 0.5 + fw:
 				continue
 			if dz < road_w * 0.5 + fd:
@@ -1354,7 +1361,7 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 			# 第一排：2 间铺面（8 m 宽，16 m 间距 → 8 m 缝）
 			for k in 2:
 				var pz1: float = zi - 8.0 + 16.0 * float(k)
-				if _hit_cross(pz1, 4.0, z):
+				if absf(pz1 - z) < 65.0 or _hit_cross(pz1, 4.0, z):
 					continue
 				var px1: float = x + side * (rh + 12.0)
 				_place_ground("cn_shop", px1, pz1, -side * PI * 0.5, 3.5, 4.0)

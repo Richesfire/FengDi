@@ -15,8 +15,13 @@ const REFILL := Clock.DAY
 const BASE_LIMIT := 10
 const PER_COMMAND := 3
 const COST_PER_DAY := 1
-# 聚落使用开局文化，兵种编号与现任统治者无关。未配兵种的地区留空。
+# 聚落用开局兵源，易主时只更换补员时钟。尚无专属兵种树的地区使用独立的乡兵。
+const FREE_TOWN := "@local"
+const PEI := ["chu_t1_04", "chu_t2_04", "chu_t2_05", "chu_t3_06", "chu_t3_07", "chu_t4_06", "chu_t4_07"]
+const JIANGDONG := ["chu_t1_03", "chu_t2_03", "chu_t3_05", "chu_t4_05"]
 const CULTURES := {
+	"匈奴":"xiongnu", "西域诸国":"dawan", "骊山刑徒军":"qin", "羌":"qiang", "滇":"dian",
+	"夜郎":"yelang", "百越":"baiyue", "日本":"wa", "努米底亚":"levy", "纳巴泰":"levy", "玛雅":"levy",
 	"秦":"qin", "齐":"qi", "楚":"chu", "项氏":"chu", "沛":"chu", "韩":"han", "赵":"zhao", "燕":"yan", "魏":"wei",
 	"箕氏朝鲜":"joseon", "南越":"nanyue", "月氏":"yuezhi", "大宛":"dawan", "巴克特里亚":"bactria",
 	"孔雀":"india", "帕提亚":"parthia", "塞琉古":"seleucid", "马其顿":"macedon", "希腊城邦":"greek",
@@ -25,6 +30,8 @@ const CULTURES := {
 var economy := Economy.new()
 var origin := ""
 var command := 0
+const Regions := preload("res://scripts/world/world_regions.gd")
+var regions: Regions
 var _clock: Clock
 var _armies: Armies
 var _units := {}
@@ -114,9 +121,16 @@ func _draw(pool: Dictionary, slot: int, choices: Array) -> Dictionary:
 	var gen := 0 if slot >= pool.slots.size() else int(pool.slots[slot].gen) + 1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_seed, pool.id, slot, gen])
-	# 城心留一位在民坊街口。首位也在两个方向间随机，便于新玩家找到。
+	# 小镇四坊各留一个近点，大城另外从远处的实际坊门抽人。
 	var route := int(choices[rng.randi_range(0, choices.size() - 1)])
-	if slot == 0 and not pool.small and choices.has(0) and choices.has(1):
+	if pool.get("quarters", false) and slot < 4:
+		var near := []
+		for point: int in choices:
+			if (pool.small and point / 2 == slot) or (not pool.small and point < 12 and point % 4 == slot):
+				near.append(point)
+		if not near.is_empty():
+			route = int(near[rng.randi_range(0, near.size() - 1)])
+	elif slot == 0 and not pool.small and choices.has(0) and choices.has(1):
 		route = rng.randi_range(0, 1)
 	choices.erase(route)
 	var weights: Array = TOWN.weights if pool.small else CITY.weights
@@ -128,6 +142,11 @@ func _draw(pool: Dictionary, slot: int, choices: Array) -> Dictionary:
 			break
 		tier += 1
 	var variants: Array = _by_culture[pool.culture][tier]
+	if pool.culture == "chu":
+		match pool.get("source", ""):
+			"沛": variants = variants.filter(func(id): return id in PEI)
+			"项氏": variants = variants.filter(func(id): return id in JIANGDONG)
+			"楚": variants = variants.filter(func(id): return id not in PEI and id not in JIANGDONG)
 	var unit: String = variants[rng.randi_range(0, variants.size() - 1)]
 	return {"unit": unit, "route": route, "gen": gen, "ready": -1.0}
 
@@ -147,14 +166,26 @@ func visit(town: Dictionary) -> Array:
 	var routes: int = town.routes.size()
 	if routes == 0 or id.is_empty():
 		return []
+	var owner: String = town.get("faction", town.get("country", ""))
+	if regions != null:
+		owner = regions.place(id).get("country", owner)
+	if owner.is_empty():
+		owner = FREE_TOWN
 	if not _towns.has(id):
-		var culture := culture_of(town)
+		var source: String = regions.recruitment_source(id) if regions != null else ""
+		if source == "":
+			source = owner
+		var culture: String = CULTURES.get(source, "levy")
 		var small: bool = town.kind == "县治"
 		if not _supported(culture, small):
 			return []
-		_towns[id] = {"id": id, "culture": culture, "small": small, "slots": [], "country": town.faction}
+		_towns[id] = {"id": id, "culture": culture, "source": source, "small": small,
+				"slots": [], "country": owner}
 	var pool: Dictionary = _towns[id]
-	var now := _clock.country_minutes(pool.country)
+	pool["quarters"] = town.get("wards", []).size() == routes and routes >= (8 if pool.small else 12)
+	if pool.country != owner:
+		transfer_clock(id, owner)
+	var now := _now(pool.country)
 	var free := range(routes)
 	for entry: Dictionary in pool.slots:
 		if entry.ready < 0.0:
@@ -176,8 +207,34 @@ func visit(town: Dictionary) -> Array:
 			entry.route = free.pop_back()
 		var unit: Dictionary = _units[entry.unit]
 		available.append({"town": id, "slot": i, "gen": entry.gen, "route": entry.route,
-				"name": unit.name, "tier": unit.tier})
+				"name": unit.name, "tier": unit.tier, "ward": town.wards[entry.route] if pool.quarters else "民坊"})
 	return available
+
+
+func _now(owner: String) -> float:
+	return _clock.minute if owner == FREE_TOWN else _clock.country_minutes(owner)
+
+
+func transfer_clock(id: String, owner: String) -> void:
+	if not _towns.has(id) or owner == "":
+		return
+	var pool: Dictionary = _towns[id]
+	var offset := _now(owner) - _now(pool.country)
+	for row: Dictionary in pool.slots:
+		if row.ready >= 0.0:
+			row.ready = maxf(0.0, row.ready + offset)
+	pool.country = owner
+
+
+func next_refill(id: String) -> int:
+	if not _towns.has(id):
+		return -1
+	var pool: Dictionary = _towns[id]
+	var earliest := INF
+	for row: Dictionary in pool.slots:
+		if row.ready >= 0:
+			earliest = minf(earliest, row.ready)
+	return maxi(0, ceili(earliest - _now(pool.country))) if is_finite(earliest) else -1
 
 
 func _entry(ticket: Dictionary) -> Dictionary:
@@ -216,7 +273,7 @@ func hire(ticket: Dictionary) -> bool:
 	if not _armies.add_troops(Armies.PLAYER, entry.unit, 1):
 		return false
 	economy.gold -= int(offer.cost)
-	entry.ready = _clock.country_minutes(_towns[ticket.town].country) + REFILL
+	entry.ready = _now(_towns[ticket.town].country) + REFILL
 	return true
 
 
@@ -248,6 +305,8 @@ func restore(saved: Variant) -> bool:
 		var p: Variant = towns[id]
 		if not Armies._id(id) or not p is Dictionary or p.get("id") != id or not p.get("small") is bool \
 				or not p.get("slots") is Array or not Armies._id(p.get("country")) or not p.get("culture") is String:
+			return false
+		if p.culture not in CULTURES.values() or not p.get("source", "") is String or not p.get("quarters", false) is bool:
 			return false
 		if not _supported(p.culture, p.small) or p.slots.size() > (TOWN.capacity if p.small else CITY.capacity):
 			return false
