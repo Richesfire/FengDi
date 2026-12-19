@@ -47,7 +47,7 @@ exit /b 0
 if not defined GODOT_EXE if exist "%~1" set "GODOT_EXE=%~1"
 exit /b 0
 :missing
-echo [Play] Godot 4.7 not found. Put the Godot executable beside Play.bat or set GODOT_EXE.
+echo [Play] Godot not found (tested with 4.8). Put the Godot executable beside Play.bat or set GODOT_EXE.
 goto error
 :failed
 echo [Play] Preparation failed. Check game\world_data, free disk space and your Godot version.

@@ -25,6 +25,8 @@ var _tabs := {}
 var _filters := {"town":0,"field":0,"states":0,"reports":0}
 var _scrolls := {}
 var _last_site := ""
+var _report_id := 0
+var _report_steps: Array[Button] = []
 
 
 func build(sheet: Control) -> void:
@@ -51,6 +53,28 @@ func build(sheet: Control) -> void:
 		body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 		body.add_theme_constant_override("line_spacing",6)
 		data["body"] = body
+		if id == "reports":
+			# 战报正文可能同时包含数位英雄和多城援军的伤亡。
+			var scroll := ScrollContainer.new()
+			scroll.name = "ReportText"
+			pane.add_child(scroll)
+			Palace.at(scroll,22,394,635,139)
+			scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			body.reparent(scroll, false)
+			body.clip_text = false
+			body.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+			body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			data["scroll"] = scroll
+			for i in 2:
+				var step: Button = sheet._button("ReportPrev" if i == 0 else "ReportNext",
+						"上一则" if i == 0 else "下一则",19+i*166,552,149,47)
+				step.reparent(pane,false)
+				step.pressed.connect(_step_report.bind(-1 if i == 0 else 1))
+				UI.open_button(step,false,19)
+				UI.accent(step)
+				step.hide()
+				_report_steps.append(step)
 		var action: Button = sheet._button("Track_"+id,"",19,552,290,47)
 		action.reparent(pane,false)
 		action.pressed.connect(_activate)
@@ -96,7 +120,8 @@ func open_reports(game: Campaign) -> void:
 	var latest: Dictionary = events[0]
 	# 亲历事件刚刚发生时直接显示它，手动换页后保持读者选中的条目。
 	_filters.reports = 1 if latest.personal else 0
-	_selected.reports = str(latest.id)
+	_selected.reports = _report_key(latest)
+	_report_id = latest.id
 	_scrolls.reports.scroll_vertical = 0
 
 
@@ -226,11 +251,7 @@ func refresh(id: String) -> void:
 							"ink":RED if group.status=="敌对" else INK,
 							"sub":"%s · %s　%s %d 米" % [group.status,group.mode,group.direction,roundi(group.distance)]})
 		"reports":
-			for event: Dictionary in _game.war.dispatches():
-				if event.personal != alternate:
-					continue
-				rows.append({"key":str(event.id), "title":event.title,"data":event,
-						"sub":("◆  " if not event.read else "")+event.tag+"　·　"+_time(event.at)})
+			rows = _report_rows(alternate)
 	_fill(id,rows)
 	var v: Dictionary = _views[id]
 	v.count.text = "共 %d 条" % rows.size()
@@ -238,7 +259,12 @@ func refresh(id: String) -> void:
 		"town": _town(alternate)
 		"states": _state()
 		"field": _forces()
-		"reports": _report(alternate)
+		"reports":
+			var total := 0
+			for entry: Dictionary in rows:
+				total += entry.events.size()
+			v.count.text = "共 %d 则" % total if alternate else "共 %d 日　·　%d 则" % [rows.size(),total]
+			_report(alternate)
 
 
 func _town(shops: bool) -> void:
@@ -255,7 +281,7 @@ func _town(shops: bool) -> void:
 	var caption := "商户" if shops else "应募者"
 	var clock := "补员还需 %d 时 %02d 分" % [eta/60,eta%60] if eta >= 0 else "当地名额已满"
 	_views.town.count.text = "应募 %d / %d　 ·　%s" % [count,6 if place.kind=="县治" else 12,clock]
-	var guard_text := "无驻防" if guard.is_empty() else str(guard.men) + " 人"
+	var guard_text := "无驻防" if guard.is_empty() else "%d / %d 人" % [guard.men,guard.cap]
 	if _record.is_empty():
 		_detail(region,"暂无" + caption,clock,[["应募",count],["驻军",guard_text]],"离开后仍按当地时间补员。","短按 Tab 进入城镇事务")
 		return
@@ -305,31 +331,114 @@ func _forces() -> void:
 		if active > 0:
 			troop.append("%s × %d" % [_game.armies.template(unit).name, active])
 	var label := "敌对部队会追击弱敌，兵力不足时可能逃跑。" if item.status == "敌对" else "双方没有敌意。遇到共同的敌人时，附近巡军可能赶来增援。"
+	var post := _game.parties.patrol_post(group)
+	if post != "" and _game.war.owner(post) == group.country:
+		var guard: Dictionary = _game.war.garrisons[post]
+		label = "隶属%s驻军，城防共 %d / %d 人，已含本队。" % [_game.region.place(post).name,guard.men,guard.cap]
+	elif group.kind == "vanguard" and group.get("post","") != "":
+		label = "来自%s的机动部队，正在%s一带游弋。" % [group.country,_game.region.place(group.post).get("name","附近")]
 	var track := "取消追踪" if _game.parties.tracking == group.id else "追踪这支队伍"
+	var hint := "敌军会主动攻击　 ·　0 选全军，F1 下令" if item.status == "敌对" else "靠近按 F 交谈"
+	if _game.active_battle:
+		hint = "交战中　 ·　0 选全军，F1 下令"
+		if item.men == 0:
+			track = ""
 	_detail("野外势力　 /　"+item.status,item.name,"%s　·　%s %d 米" % [item.mode,item.direction,roundi(item.distance)],
-			[["兵力","%d 人"%item.men],["士气",group.morale],["行军速度","%.1f 米/秒"%Parties.TYPES[group.kind][3]]],
-			"　　".join(troop)+"\n"+label,"追近按 F 接战　 ·　0 选全军，F1 下令",track,
+			[["兵力","%d 人"%item.men],["士气",group.morale],["基础速度","%.1f 米/秒"%Parties.TYPES[group.kind][3]]],
+			"　　".join(troop)+"\n"+label,hint,track,
 			"胜 %d　　负 %d　　俘虏 %d 人" % [_game.battle.victories,_game.battle.defeats,Parties.count(_game.battle.captives)])
 
 
+static func _hour(minute: float) -> String:
+	return "%02d:%02d" % [int(minute/60)%24, int(minute)%60]
+
+
 static func _time(minute: float) -> String:
-	return "第%d日 %02d:%02d" % [1 + floori(minute/Clock.DAY), int(minute/60)%24, int(minute)%60]
+	return "第%d日 %s" % [1 + floori(minute/Clock.DAY), _hour(minute)]
+
+
+## 军报按游戏日归拢，日志仍逐场显示。每一则保留原始编号、时间和已读状态。
+static func _report_key(event: Dictionary) -> String:
+	return str(event.id) if event.personal else "day_%d" % floori(event.at / Clock.DAY)
+
+
+static func _report_summary(events: Array) -> String:
+	var first: Dictionary = events[0]
+	if events.size() == 1:
+		return ("" if first.read else "◆  ") + first.tag + "　·　" + _time(first.at)
+	var unread := 0
+	for event: Dictionary in events:
+		if not event.read:
+			unread += 1
+	return ("◆ %d 未读" % unread if unread else "已阅") + "　·　最新 " + _hour(first.at)
+
+
+func _report_rows(journal: bool) -> Array:
+	var grouped := {}
+	for event: Dictionary in _game.war.dispatches():
+		if event.personal != journal:
+			continue
+		var key := _report_key(event)
+		if not grouped.has(key):
+			grouped[key] = []
+		grouped[key].append(event)
+	var rows := []
+	for key: String in grouped:
+		var events: Array = grouped[key]
+		var first: Dictionary = events[0]
+		var title: String = first.title if events.size() == 1 else "第%d日军报　·　%d 则" % [1+floori(first.at / Clock.DAY),events.size()]
+		rows.append({"key":key, "title":title, "events":events, "sub":_report_summary(events)})
+	return rows
+
+
+func _step_report(delta: int) -> void:
+	if _tab != "reports" or _record.is_empty():
+		return
+	var index: int = _record.index + delta
+	if index < 0 or index >= _record.events.size():
+		return
+	_report_id = _record.events[index].id
+	_report(false)
 
 
 func _report(journal: bool) -> void:
+	# 时钟定期刷新信息页。按下与松开之间隐藏按钮会取消这次点击。
+	var paging: bool = not _record.is_empty() and _record.events.size() > 1
+	for step: Button in _report_steps:
+		if step.visible != paging:
+			step.visible = paging
 	if _record.is_empty():
-		_detail("行军日志" if journal else "各地军报","尚无记录","军籍与亲历战斗" if journal else "所在国与交战国",[],
+		_detail("行军日志" if journal else "各地军报","尚无记录","军籍与亲历战斗" if journal else "本国、邻国与军籍所在国",[],
 				"投效、解籍以及亲历的战斗会记入日志。" if journal else "有新的宣战、交锋、城池易主或停战消息后，军报会送到这里。","选择记录阅读详情")
 		return
-	var event: Dictionary = _record.data
+	var events: Array = _record.events
+	var index := maxi(0, events.find_custom(func(item): return item.id == _report_id))
+	var event: Dictionary = events[index]
+	_record.index = index
+	_report_id = event.id
+	var v: Dictionary = _views.reports
+	if v.get("event_id",-1) != event.id:
+		v.scroll.scroll_vertical = 0
+		v.event_id = event.id
 	if not event.read:
 		event.read = true
 		_sheet._tabs.reports.queue_redraw()
-		_buttons.reports[_record.key].b.text = _record.sub.trim_prefix("◆  ")
+		var row: Dictionary = _buttons.reports[_record.key]
+		row.b.text = _report_summary(events)
+		row.button.tooltip_text = _record.title + "　" + row.b.text
 	var scope: String = event.a
 	if event.b != "" and event.b != event.a:
 		scope += ("　与　" if scope != "" else "")+event.b
-	_detail("行军日志" if journal else "各地军报",event.title,_time(event.at)+"　·　"+Clock.year_text(event.at),
+	var tag := "行军日志" if journal else "各地军报"
+	if paging:
+		tag += "　 /　当日 %d / %d" % [index+1,events.size()]
+		for i in 2:
+			var step := _report_steps[i]
+			var disabled := index == (0 if i == 0 else events.size()-1)
+			if step.disabled != disabled:
+				step.disabled = disabled
+			step.modulate.a = 0.44 if disabled else 1.0
+	_detail(tag,event.title,_time(event.at)+"　·　"+Clock.year_text(event.at),
 			[["类别",event.tag],["涉及势力",scope if scope != "" else "野外"],["纪事","第%d则"%int(event.id)]],
 			event.body,"选择记录阅读详情","","◆ 为尚未翻阅的消息")
 

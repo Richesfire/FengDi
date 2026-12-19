@@ -76,6 +76,8 @@ func initialize() -> void:
 
 
 func owner(seat: String) -> String:
+	if garrisons.has(seat):
+		return garrisons[seat].owner
 	return _region.place(seat).get("country","")
 
 
@@ -122,8 +124,8 @@ func _news(tag: String, a: String, b: String, title: String, body: String, perso
 
 
 func dispatches() -> Array:
-	var local := enemies(_clock.country)
-	local.append(_clock.country)
+	# 停战不会令刚送达的邻国军报消失。远方只有军籍相关和亲历事件可见。
+	var local := _clock.active_countries()
 	if allegiance != "":
 		local.append(allegiance)
 	var result := []
@@ -325,12 +327,19 @@ func capture(id: String, by: String) -> bool:
 	return true
 
 
-func field_losses(nation: String, count: int) -> void:
-	if states.has(nation) and count > 0:
-		var state: Dictionary = states[nation]
+## 城防巡军已计入驻军。易主前出发的旧部不能扣到新守军名下。
+func field_losses(nation: String, count: int, post := "") -> void:
+	if not states.has(nation) or count <= 0:
+		return
+	var state: Dictionary = states[nation]
+	if garrisons.has(post):
+		var guard: Dictionary = garrisons[post]
+		if guard.owner == nation:
+			guard.men = maxi(0, guard.men - count)
+	else:
 		state.army = maxi(0, state.army - count)
-		state.morale = maxi(0, state.morale - mini(6, count))
-		revision += 1
+	state.morale = maxi(0, state.morale - mini(6, count))
+	revision += 1
 
 
 func snapshot() -> Dictionary:

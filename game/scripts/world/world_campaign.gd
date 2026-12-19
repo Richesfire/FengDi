@@ -232,7 +232,10 @@ func recovery_rate() -> float:
 
 
 func _elapsed(minutes: float) -> void:
+	var before := war.revision
 	war.advance(minutes)
+	if before != war.revision:
+		parties.sync_patrols(battle.current.get("lost", {}))
 	if not active_battle:
 		_heal_bank += minutes
 		if _heal_bank >= 60.0:
@@ -633,6 +636,7 @@ func restore(data: Variant) -> bool:
 	battle = fighting
 	active_battle = not battle.current.is_empty()
 	war.apply_ownership()
+	parties.sync_patrols(battle.current.get("lost", {}))
 	growth = learned
 	ground = found
 	uniforms = checked

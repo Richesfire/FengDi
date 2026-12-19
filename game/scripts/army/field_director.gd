@@ -11,7 +11,10 @@ const Ranks := preload("res://scripts/army/march_ranks.gd")
 const INFO_RADIUS := 1800.0
 const DETAIL := 119.0
 const SIGHT := 72.0
-const REACH := 10.0
+const LOSE_SIGHT := 102.0
+const PATROL_RANGE := 260.0
+const ROAM_RANGE := 440.0
+const TALK_DISTANCE := 10.0
 const COLORS := {"友军":Color("8edebc"),"敌对":Color("f29a7c"),"中立":Color("e5ce99")}
 const DIRS := ["东","东南","南","西南","西","西北","北","东北"]
 var line: Line
@@ -224,8 +227,12 @@ func scan() -> void:
 			_field.ensure(id,row.kind,row.local,row.country,Vector2(row.lon,row.lat))
 		if not row.units.is_empty():
 			nearby[id] = row
-	for id: String in bodies.keys():
+	# 未进入近景的小队也可能留下追逃状态。离开扫描区时一并回收。
+	for id: String in modes.keys():
 		if not nearby.has(id):
+			_unload(id)
+	for id: String in bodies.keys():
+		if not nearby.has(id) or bodies[id].size() != Parties.count(nearby[id].units):
 			_unload(id)
 
 
@@ -266,12 +273,12 @@ func interact() -> bool:
 	if _selected == "" or _game.active_battle or not nearby.has(_selected) or _world.recruit_street.inside():
 		return false
 	var row: Dictionary = nearby[_selected]
-	if point(row).distance_to(_point()) > REACH + 1.0 or row.units.is_empty():
+	var status := _field.status(row)
+	if status == "敌对" or row.units.is_empty() or not _field.is_active(row) \
+			or point(row).distance_to(_point()) > TALK_DISTANCE or not _visible_path(point(row)):
 		return false
-	if _field.status(row) != "敌对":
-		_world.toast("%s · %s　%s" % [_field.label(row),_field.status(row),"出示军籍，继续同行。" if _field.status(row) == "友军" else "双方各自赶路。"])
-		return true
-	return engage(_selected)
+	_world.toast("%s · %s　%s" % [_field.label(row),status,"出示军籍，继续同行。" if status == "友军" else "双方各自赶路。"])
+	return true
 
 
 func engage(id: String) -> bool:
@@ -379,10 +386,22 @@ func _advance_row(row: Dictionary, dt: float, protected: bool) -> void:
 		return
 	var id: String = row.id
 	var intent := "巡行"
-	var goal := _base(row)
+	var base := _base(row)
+	var goal := base
 	var seconds := _tick + posmod(hash(id),99)
 	goal += Vector2.from_angle(seconds * 0.072) * 21.0
-	if not protected and dist < SIGHT and _game._clock.minute >= _game.battle.grace_until:
+	# 已察觉的目标拉开一段距离才脱离。巡军追出辖区后先回防，避免在边缘反复折返。
+	var previous: String = modes.get(id,"")
+	var sight := LOSE_SIGHT if previous in ["追击","避战"] else SIGHT
+	var limit := PATROL_RANGE if row.kind == "patrol" else ROAM_RANGE
+	var returning := at.distance_to(base) > limit * (0.4 if previous == "回防" else 1.0)
+	if row.resume > _field.local_time(row.local):
+		intent = "整队"
+		goal = at
+	elif returning:
+		intent = "回防"
+		goal = base
+	elif not protected and dist < sight and _game._clock.minute >= _game.battle.grace_until:
 		var h: float = _surface.call(at.x,at.y)
 		var slope := absf(h - _hero.global_position.y) / maxf(dist,2.0)
 		intent = _field.approach(row,_game.morale,_danger,slope)
@@ -390,9 +409,7 @@ func _advance_row(row: Dictionary, dt: float, protected: bool) -> void:
 			goal = _here
 		elif intent == "避战":
 			goal = at + _here.direction_to(at) * 36.0
-		elif intent == "整队":
-			goal = at
-	var best := minf(52.0,dist if intent == "追击" else INF)
+	var best := minf(4.0 if returning else 52.0,dist if intent == "追击" else INF)
 	for other: Dictionary in nearby.values():
 		if other.id == id or other.units.is_empty() or not _field.rivals(row,other) \
 				or row.resume > _field.local_time(row.local) or other.resume > _field.local_time(other.local):
@@ -417,11 +434,12 @@ func _advance_row(row: Dictionary, dt: float, protected: bool) -> void:
 	if intent == "巡行":
 		pace *= 0.45
 	var next := at.move_toward(goal,dt * pace)
-	if _outside(next,12.0) and _dry(next):
-		var offset := next - _base(row)
+	if next != at and _outside(next,12.0) and _dry(next):
+		var offset := next - base
 		row.dx = offset.x
 		row.dz = offset.y
-	_directions[id] = at.direction_to(goal)
+	if goal != at:
+		_directions[id] = at.direction_to(goal)
 	modes[id] = intent
 	if dist <= DETAIL and not bodies.has(id) and not _world.recruit_street.inside():
 		_instantiate(row,at)
@@ -432,8 +450,6 @@ func _advance_row(row: Dictionary, dt: float, protected: bool) -> void:
 		for a: Fighter in bodies[id]:
 			if a.hostile != hostile:
 				a.set_hostility(hostile)
-	if not protected and intent == "追击" and dist < 6.2 and _visible_path(at):
-		engage(id)
 
 
 func _visible_path(at: Vector2) -> bool:
@@ -445,7 +461,8 @@ func _visible_path(at: Vector2) -> bool:
 
 
 func _show_units(dt: float, allow: bool) -> void:
-	var best := REACH
+	var best := TALK_DISTANCE
+	var can_attack := allow and _game._clock.minute >= _game.battle.grace_until
 	_selected = ""
 	for id: String in bodies.keys():
 		var row: Dictionary = nearby.get(id,{})
@@ -457,7 +474,10 @@ func _show_units(dt: float, allow: bool) -> void:
 		var dir: Vector2 = _directions.get(id,Vector2.DOWN)
 		var right := Vector2(dir.y,-dir.x)
 		var list: Array = bodies[id]
-		var focus: bool = allow and dist < best and _visible_path(pos)
+		var status := _field.status(row)
+		var focus := allow and status != "敌对" and dist < best and _visible_path(pos)
+		var hostile: bool = can_attack and status == "敌对" and row.resume <= _field.local_time(row.local)
+		var pursuing: bool = modes.get(id,"") == "追击"
 		if focus:
 			_selected = id
 			best = dist
@@ -465,11 +485,12 @@ func _show_units(dt: float, allow: bool) -> void:
 			var a: Fighter = list[i]
 			var offset := Ranks.offset(0,i,list.size())
 			a.march_to(pos+right*offset.x+dir*offset.y,dir,dt,_surface)
+			if hostile and a.can_engage(_hero,pursuing) and engage(id):
+				return
 			if i == 0:
-				var status := _field.status(row)
 				var nameplate := "%s　%d 人 · %s" % [_field.label(row),list.size(),modes.get(id,"巡行")]
 				if focus:
-					nameplate += "\nF　" + ("接战" if status == "敌对" else "交谈")
+					nameplate += "\nF　交谈"
 				a.badge(nameplate,allow and dist < 94.0,COLORS[status])
 
 
@@ -567,6 +588,9 @@ func _physics_process(delta: float) -> void:
 				return
 	if not bodies.is_empty():
 		_show_units(delta,not protected)
+		if _game.active_battle:
+			prompt.hide()
+			return
 	else:
 		_selected = ""
 	_text("" if protected else _guide())

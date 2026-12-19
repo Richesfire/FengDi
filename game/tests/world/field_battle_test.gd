@@ -32,6 +32,7 @@ func _initialize() -> void:
 	regions.load_world(clock, true)
 	clock.set_country("秦")
 	check(army.load_catalog() and rules.setup() and game.setup() and rules.choose("merchant") and game.growth.select("ziwei"), "读取正式配置")
+	_patrols(game)
 	var field := game.parties
 	var battle := game.battle
 	var war := game.war
@@ -52,6 +53,9 @@ func _initialize() -> void:
 	check(battle.fallen("player",UNIT) and battle.fallen("player","hero.test",true) and not battle.fallen("player","hero.test",true), "战亡只登记一次")
 	check(battle.call_reserves().size()==2 and battle.call_reserves().is_empty(), "普通兵递补，存活英雄占位")
 	check(not battle.reinforce("p",5001.0) and battle.reinforce("p",100.0) and not battle.reinforce("p",90.0), "远队不可瞬移，同一友军只增援一次")
+	var initial_guard: int = war.garrisons.xianyang.men
+	var initial_army: int = war.states["秦"].army
+	check(battle.fallen("p",guard.units.keys()[0]),"城防援军独立登记战损")
 	check(not battle.reinforce("s",10.0), "双方都敌视的第三方不能算成队友")
 	check(battle.finish(game,"victory",HERE).is_empty(), "敌军仍有战力不可结算胜利")
 	clock.advance(11.0)
@@ -61,14 +65,9 @@ func _initialize() -> void:
 	var save := game.snapshot()
 	var decoded: Dictionary = JSON.parse_string(JSON.stringify(save,"",true,true))
 	check(game.restore(decoded) and game.active_battle, "战中存档重新加载")
-	# JSON 小数末位有误差。投影后的坐标必须相同，其他项目逐项严格核对。
+	# 城外驻点与队伍偏移已规整，完整快照须保持一致。
 	var restored := game.snapshot()
-	for key: String in save.field_parties.groups:
-		var old: Dictionary = save.field_parties.groups[key]
-		var now: Dictionary = restored.field_parties.groups[key]
-		check(Vector2(old.lon,old.lat)==Vector2(now.lon,now.lat),"驻点回读无漂移 " + key)
-		old.lon = now.lon
-		old.lat = now.lat
+	check(save.field_parties == restored.field_parties, "野外驻点和队列严格回读")
 	check(Vector2(restored.battle.current.lon,restored.battle.current.lat)==HERE,"战场中心无漂移")
 	save.battle.current.lon = restored.battle.current.lon
 	save.battle.current.lat = restored.battle.current.lat
@@ -91,6 +90,7 @@ func _initialize() -> void:
 	check(battle.routed(true,44), "低士气且不足三成触发溃散")
 	var old_money := game.money.gold
 	var result := battle.finish(game,"victory",HERE)
+	check(war.garrisons.xianyang.men == initial_guard-1 and war.states["秦"].army == initial_army and result.detail.contains("咸阳驻军损失1人"), "援军只扣本城驻军，战报列出余数")
 	check(result.won and result.captured==2 and battle.captives.get(BANDIT)==2 and result.lost==1, "俘获一名倒地和一名溃兵")
 	check(not army.profile("hero.test").alive and army.soldier_count()==62 and army.pending_battle("player").is_empty(),"士兵和独立人物分别记账")
 	check(game.money.gold==old_money+result.money and result.dropped and game.ground.pieces.size()==1 and battle.finish(game,"victory",HERE).is_empty(), "只落一次战利品")
@@ -140,3 +140,54 @@ func _initialize() -> void:
 	check(field.groups.size()<=Field.MAX_RECORDS and game.restore(game.snapshot()), "野外记录有上限，无主之地可以存读")
 	print("[遭遇结算] %s　核对%d项，失败%d" % ["PASS" if failures==0 else "FAIL",checks,failures])
 	quit(0 if failures==0 else 1)
+
+
+func _patrols(game: Campaign) -> void:
+	var initial := game.snapshot()
+	var gold := game.money.gold
+	var field := game.parties
+	var war := game.war
+	var guard: Dictionary = war.garrisons.xianyang
+	var army: Dictionary = war.states["秦"]
+	var before: int = army.army
+	guard.men = 3
+	var at := Vector2(108.692779541016,34.33)
+	var a := field.ensure("test.a","patrol","秦","秦",at,"xianyang")
+	var b := field.ensure("test.b","patrol","秦","秦",HERE,"xianyang")
+	check(Field.count(a.units) == 3 and b.units.is_empty(), "同城各门合计不超过现有守军")
+	a.dx = -127.123456789123
+	a.dz = 26.012345678991
+	var start := field.snapshot()
+	check(a.lon == at.x and a.dx == -127.123456789123 and absf(start.groups["test.a"].lon-at.x)<1e-9, "取快照不改运行时位置")
+	var replica := Field.new(game._clock, game.armies, war)
+	var current := start
+	for i in 12:
+		check(replica.restore(JSON.parse_string(JSON.stringify(current,"",true,true))),"野外存档连续回读 %d"%i)
+		current = replica.snapshot()
+	check(current == start and Vector2(current.groups["test.a"].lon,current.groups["test.a"].lat)==at, "连续存读十二次，坐标与米制偏移不漂移")
+	guard.men = 1
+	field.sync_patrols({})
+	check(Field.count(a.units)==1 and guard.men==1 and army.army==before,"战略守军已减员，巡队收拢不二次扣人")
+	var outlaw := field.ensure("test.raid","outlaw","秦","",at)
+	outlaw.units = {BANDIT:10}
+	a.units = {UNIT:1}
+	var clash := field.clash(a,outlaw)
+	check(clash.get("loser") == a.id and guard.men == 0 and army.army==before,"自动遭遇也影响据点，机动兵力不重复扣除")
+	check(not field.settle(a.id,{UNIT:1},true) and guard.men==0,"已清空的巡队不能重复减员")
+	guard.men = 6
+	var c := field.ensure("test.c","patrol","秦","秦",at,"xianyang")
+	c.units = {UNIT:5}
+	check(war.serve("楚") and game.battle.begin(c.id,{},at),"玩家迎战城防巡军")
+	game.active_battle = true
+	for n in 4:
+		check(game.battle.fallen(c.id,UNIT,false,n==0),"登记巡军伤亡 %d"%n)
+	var outcome := game.battle.finish(game,"victory",at)
+	check(outcome.get("captured")==2 and guard.men==1 and army.army==before,"击晕者只扣一次，额外扣一名被俘溃兵")
+	guard.men = 5
+	var d := field.ensure("test.d","patrol","秦","秦",at,"xianyang")
+	var losses: Dictionary = d.units.duplicate()
+	check(war.capture("xianyang","楚") and not field.is_active(d),"易主后旧巡军失效")
+	var after: int = guard.men
+	check(field.settle(d.id,losses,true) and guard.men==after and army.army==before,"旧部战损不扣新守军")
+	game.money.gold = gold
+	check(game.restore(initial) and game.snapshot()==initial,"独立演练还原世界")

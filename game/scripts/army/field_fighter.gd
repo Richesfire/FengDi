@@ -8,6 +8,9 @@ const Outfit := preload("res://scripts/world/world_outfit.gd")
 const SkinTools := preload("res://action/scripts/actor_skin.gd")
 const Blood := preload("res://action/scripts/hit_blood.gd")
 const DIRECTIONS := ["left", "right", "up", "thrust"]
+const CONTACT := 10.0
+const BOW_MIN := 5.5
+const BOW_RANGE := 46.0
 signal downed(actor)
 signal challenged(actor)
 signal released(actor, victim)
@@ -354,6 +357,18 @@ func march_to(destination: Vector2, dir: Vector2, dt: float, ground: Callable) -
 	_walk(destination - point(),dt,ground,true)
 
 
+func _can_shoot(distance: float) -> bool:
+	return archer and arrows > 0 and distance > BOW_MIN and distance < BOW_RANGE
+
+
+## 以实际士兵的位置和视线接敌。追击中的弓手可以先射，避战者被追上也要还击。
+func can_engage(other: CharacterBody3D, pursuing: bool) -> bool:
+	if not hostile or in_battle or is_dead():
+		return false
+	var distance := global_position.distance_to(other.global_position)
+	return (distance <= CONTACT or (pursuing and _can_shoot(distance))) and _sight(other)
+
+
 func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engage: bool, ground: Callable) -> void:
 	if is_dead():
 		return
@@ -366,7 +381,7 @@ func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engag
 		var away := other.global_position - global_position
 		direction = Vector2(away.x, away.z)
 		var dist := direction.length()
-		var release := archer and arrows > 0 and can_fire and dist > 5.5 and dist < 46.0
+		var release := can_fire and _can_shoot(dist)
 		if engage and (dist <= reach() or release):
 			move = Vector2.ZERO
 			if _cool <= 0.0 and _stun <= 0.0 and _swing <= 0.0 and _guard <= 0.0 and _sight(other):

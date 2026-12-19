@@ -41,6 +41,7 @@ func _run() -> void:
 	await _portrait(sheet)
 	await _journey(sheet)
 	await _party(sheet)
+	await _dispatches(sheet)
 	await _layout(sheet)
 	print("[信息] 核对 ", _checks, " 项，失败 ", _errors)
 	quit(0 if _errors==0 else 1)
@@ -188,6 +189,83 @@ func _skills(sheet: Sheet) -> void:
 	await create_timer(.26).timeout
 	await _click("TeamSkills",sheet)
 	check(p._progress.size.x>0.0,"练习后的个人历练条实时更新")
+
+
+func _dispatches(sheet: Sheet) -> void:
+	var war := _game.war
+	var directory := sheet.directory
+	await _click("Info_town",sheet)
+	var g: Dictionary = war.garrisons.xianyang
+	check(directory._views.town.stats[1][1].text == "%d / %d 人" % [g.men,g.cap], "城镇名录的驻军与城防一致")
+	await _click("Info_field",sheet)
+	var patrol := ""
+	for id: String in directory._rows.field:
+		if _game.parties.patrol_post(directory._rows.field[id].data.row) == "xianyang":
+			patrol = id
+			break
+	if check(patrol != "", "咸阳城防有外出巡军"):
+		await _click(str(directory._buttons.field[patrol].button.name),sheet)
+		check(directory._views.field.body.text.contains("咸阳驻军") and directory._views.field.body.text.contains("已含本队"), "野外名录说明所属城防且不双算")
+		check(sheet._hint.text.contains("交谈") and not sheet._hint.text.contains("接战"),"中立巡军只提示交谈")
+		await _shot("GarrisonPatrol")
+		await _click("Filter_field_1",sheet)
+		check(sheet._hint.text.contains("主动攻击") and not sheet._hint.text.contains("按 F"),"敌对队伍主动攻击，无需按键")
+	var earlier := _world.world_time.minute
+	war._news("交锋","秦","楚","咸阳守城","城门守军击退来敌。")
+	var prior: Dictionary = war.reports.front()
+	war._news("行军","秦","","驻留咸阳","队伍在城门外等候。",true)
+	var personal: Dictionary = war.reports.front()
+	war._news("遭遇","秦","","巡军回城","巡军击溃山贼。咸阳驻军尚余七十人。")
+	var latest: Dictionary = war.reports.front()
+	await _click("Info_reports",sheet)
+	await create_timer(.25).timeout
+	var view: Dictionary = directory._views.reports
+	check(view.heading.text == latest.title and latest.read and not prior.read and not personal.read, "只读最新一则，不代读同日军报或日志")
+	check(directory._record.events.size()>=2 and directory._report_steps[0].disabled and not directory._report_steps[1].disabled, "同日军报归栏，先看最新")
+	check(view.count.text.contains("1 日") and view.count.text.contains("2 则"), "分开统计天数与军报条数")
+	await _shot("DailyReports")
+	# 模拟玩家按住翻页按钮时世界时钟触发的刷新，松开仍只翻一页。
+	var next: Button = directory._report_steps[1]
+	var point := next.get_global_transform_with_canvas() * (next.size * 0.5)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	Input.parse_input_event(motion)
+	await _frames(2)
+	for pressed in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.position = point
+		click.global_position = point
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		Input.parse_input_event(click)
+		await _frames(2)
+		if pressed:
+			sheet.refresh()
+			await _frames(2)
+	check(view.heading.text==prior.title and prior.read and not personal.read, "翻到同日上一场战斗")
+	sheet.refresh()
+	check(view.heading.text==prior.title,"刷新保留正在看的军报")
+	await _click("ReportPrev",sheet)
+	check(view.heading.text==latest.title and directory._report_steps[0].visible, "可翻回最新消息")
+	await _click("Filter_reports_1",sheet)
+	check(view.heading.text==personal.title and personal.read and not directory._report_steps[1].visible, "日志不与当日军报混排")
+	await _click("Filter_reports_0",sheet)
+	_world.world_time.advance(Clock.DAY)
+	war._news("停战","秦","楚","两军休战","各军退回原驻地。")
+	directory.open_reports(_game)
+	sheet.refresh()
+	await _frames()
+	check(directory._rows.reports.size()>=2 and view.heading.text=="两军休战" and floori(earlier/Clock.DAY) != floori(war.reports[0].at/Clock.DAY),"跨日分栏，焦点在新军报")
+	var long_body := "援军依次回防，各营按册清点，守军和机动部队分开计数。".repeat(18)
+	war._news("野战","秦","","援军战况",long_body,true)
+	directory.open_reports(_game)
+	sheet.refresh()
+	await _frames(5)
+	check(view.body.text==long_body, "长战报保留全文")
+	check(view.scroll.get_v_scroll_bar().max_value > view.scroll.size.y and view.body.size.x <= view.scroll.size.x,
+			"长战报纵向滚动，正文 %s / 视口 %s" % [view.body.size,view.scroll.size])
+	await _click("Info_troops",sheet)
 
 
 func _layout(sheet: Sheet) -> void:

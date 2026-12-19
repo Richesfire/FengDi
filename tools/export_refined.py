@@ -12,6 +12,20 @@ import sys
 import bpy
 from mathutils import Matrix
 
+# Export against the runtime 20-bone hierarchy. Authoring files may insert non-deform
+# parent controls for gross edits.
+EXPORT_PARENT = {
+    "Spine": "Hips", "Chest": "Spine", "UpperChest": "Chest",
+    "Neck": "UpperChest", "Head": "Neck",
+    "LeftShoulder": "UpperChest", "LeftUpperArm": "LeftShoulder",
+    "LeftLowerArm": "LeftUpperArm", "LeftHand": "LeftLowerArm",
+    "RightShoulder": "UpperChest", "RightUpperArm": "RightShoulder",
+    "RightLowerArm": "RightUpperArm", "RightHand": "RightLowerArm",
+    "LeftUpperLeg": "Hips", "LeftLowerLeg": "LeftUpperLeg",
+    "LeftFoot": "LeftLowerLeg", "RightUpperLeg": "Hips",
+    "RightLowerLeg": "RightUpperLeg", "RightFoot": "RightLowerLeg",
+}
+
 BONES = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
 
 def group(name):
@@ -77,7 +91,8 @@ def sample(src, groups, check=None):
             obj.hide_viewport = True
     y_up = Matrix.Rotation(-math.pi / 2, 4, "X") @ arm.matrix_world
     bones = [arm.pose.bones[key] for key in BONES]
-    rest = [pose((b.parent.bone.matrix_local.inverted() if b.parent else y_up) @ b.bone.matrix_local)
+    rest = [pose((arm.data.bones[EXPORT_PARENT[b.name]].matrix_local.inverted()
+                   if b.name in EXPORT_PARENT else y_up) @ b.bone.matrix_local)
             for b in bones]
     result = {"bones": BONES, "rest": rest, "source": src.name, "fps": fps,
               "sha256": hashlib.sha256(src.read_bytes()).hexdigest(),
@@ -105,7 +120,9 @@ def sample(src, groups, check=None):
             scene.frame_set(f)
             if f == start and action.name.endswith("_idle_weapon"):
                 record_sockets(result, arm, action.name)
-            current = [pose((b.parent.matrix.inverted() if b.parent else y_up) @ b.matrix) for b in bones]
+            current = [pose((arm.pose.bones[EXPORT_PARENT[b.name]].matrix.inverted()
+                              if b.name in EXPORT_PARENT else y_up) @ b.matrix)
+                       for b in bones]
             if check:
                 check(action.name, f - start, [b.matrix.copy() for b in bones], arm)
             frames.append(current)

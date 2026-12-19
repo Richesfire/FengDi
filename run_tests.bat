@@ -1,5 +1,5 @@
 @echo off
-rem One-click self test (needs Godot 4.7). Set GODOT_EXE if not in a default path.
+rem One-click self test (tested with Godot 4.8). Set GODOT_EXE if not in a default path.
 setlocal
 set SCRIPT=%~dp0tools\test\run_tests.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"

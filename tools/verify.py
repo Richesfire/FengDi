@@ -115,7 +115,7 @@ def godot_exe() -> str:
         found = shutil.which(name)
         if found:
             return str(Path(found).resolve())
-    raise FileNotFoundError("找不到 Godot 4.7，请检查 GODOT_EXE")
+    raise FileNotFoundError("找不到 Godot，请检查 GODOT_EXE（本项目已用 4.8 验证）")
 
 
 def resource(game: Path, filename: str) -> str:

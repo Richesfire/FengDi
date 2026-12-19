@@ -114,6 +114,55 @@ func _troop(kind: String, nation: String, tier: int, roll: int) -> String:
 	return id if not _armies.template(id).is_empty() else ("levy_t%d_01" % tier)
 
 
+## 只有本城派出的巡军属于驻军。敌国游军虽以同一城门为目标，兵力来自其本国。
+func patrol_post(row: Dictionary) -> String:
+	var post: String = row.get("post", "")
+	return post if row.kind == "patrol" and _war.garrisons.has(post) else ""
+
+
+func _available_guards(post: String) -> int:
+	var g: Dictionary = _war.garrisons[post]
+	var available: int = g.men
+	for other: Dictionary in groups.values():
+		if other.country == g.owner and patrol_post(other) == post:
+			available -= count(other.units)
+	return maxi(0, available)
+
+
+## 战略交锋可能消耗已在城外巡行的守军。先保留实战中的队伍，其余按固定次序收拢。
+## 调整编制时战略层已经减过员，不能再调用 settle 重扣。
+func sync_patrols(engaged: Dictionary) -> void:
+	var available := {}
+	var ids := []
+	for row: Dictionary in groups.values():
+		if row.kind != "patrol" or row.units.is_empty():
+			continue
+		var post := patrol_post(row)
+		if post == "" or _war.garrisons[post].owner != row.country:
+			continue
+		if not available.has(post):
+			available[post] = int(_war.garrisons[post].men)
+		if engaged.has(row.id):
+			available[post] = maxi(0, available[post] - count(row.units))
+		else:
+			ids.append(row.id)
+	ids.sort()
+	for id: String in ids:
+		var row: Dictionary = groups[id]
+		var left: int = available[row.post]
+		var size := count(row.units)
+		var keep := mini(left, size)
+		available[row.post] = left - keep
+		if keep == size:
+			continue
+		row.units = _take_units(row.units, keep)
+		if keep == 0:
+			row.resume = local_time(row.local) + Clock.DAY
+			if tracking == id:
+				tracking = ""
+		revision += 1
+
+
 func _replace(row: Dictionary) -> void:
 	var cfg: Array = TYPES[row.kind]
 	var rng := RandomNumberGenerator.new()
@@ -121,7 +170,8 @@ func _replace(row: Dictionary) -> void:
 	var n := rng.randi_range(cfg[1],cfg[2])
 	if row.country != "":
 		var state: Dictionary = _war.states[row.country]
-		n = mini(n, state.army)
+		var post := patrol_post(row)
+		n = mini(n, _available_guards(post) if post != "" else int(state.army))
 		if state.seats.is_empty():
 			n = 0
 	row.units = {}
@@ -185,20 +235,22 @@ func ensure(id: String, kind: String, local: String, country: String, anchor: Ve
 	return row
 
 
-func settle(id: String, losses: Dictionary, routed: bool) -> bool:
+func settle(id: String, losses: Dictionary, routed: bool, captured_alive := 0) -> bool:
 	if not groups.has(id):
 		return false
 	var row: Dictionary = groups[id]
 	if row.units.is_empty() or not _armies._within(losses, row.units):
 		return false
 	var removed := count(losses)
+	if captured_alive < 0 or captured_alive > count(row.units) - removed or (captured_alive > 0 and not routed):
+		return false
 	for unit: String in losses:
 		row.units[unit] -= int(losses[unit])
 		if row.units[unit] == 0:
 			row.units.erase(unit)
 	if routed:
 		row.units.clear()
-	_war.field_losses(row.country, removed)
+	_war.field_losses(row.country, removed + captured_alive, patrol_post(row))
 	if row.units.is_empty():
 		row.resume = local_time(row.local) + Clock.DAY * int(TYPES[row.kind][5])
 		if tracking == id:
@@ -211,7 +263,7 @@ func settle(id: String, losses: Dictionary, routed: bool) -> bool:
 	return true
 
 
-func _casualties(stacks: Dictionary, amount: int) -> Dictionary:
+func _take_units(stacks: Dictionary, amount: int) -> Dictionary:
 	var selected := {}
 	for id: String in stacks:
 		if amount <= 0:
@@ -234,15 +286,24 @@ func clash(a: Dictionary, b: Dictionary) -> Dictionary:
 	var lost := count(loser.units)
 	var cost := mini(count(winner.units) - 1, floori(count(winner.units) * minf(left,right) / maxf(left,right) * 0.56))
 	var where: String = winner.country if winner.country != "" else loser.country
-	_war._news("遭遇", where, loser.country, label(winner) + "击溃" + label(loser),
-			"%s折损%d人，%s失去%d人。" % [label(winner), cost, label(loser), lost])
-	settle(winner.id, _casualties(winner.units,cost), false)
+	settle(winner.id, _take_units(winner.units,cost), false)
 	settle(loser.id, loser.units.duplicate(), true)
+	var detail := "%s折损%d人，%s失去%d人。" % [label(winner), cost, label(loser), lost]
+	for side: Dictionary in [winner, loser]:
+		var post := patrol_post(side)
+		if post != "":
+			detail += "%s驻军尚余%d人。" % [_war._region.place(post).name, _war.garrisons[post].men]
+	_war._news("遭遇", where, loser.country, label(winner) + "击溃" + label(loser), detail)
 	return {"winner":winner.id,"loser":loser.id,"loss":cost,"fallen":lost}
 
 
 func snapshot() -> Dictionary:
-	return {"v":1, "groups":groups.duplicate(true), "tracking":tracking, "counter":_counter}
+	# 只规整副本，消除 JSON 十进制往返的末位差。经纬度误差小于 0.06 毫米。
+	var stable := groups.duplicate(true)
+	for row: Dictionary in stable.values():
+		for key in ["lon", "lat", "dx", "dz"]:
+			row[key] = snappedf(row[key], 1e-9)
+	return {"v":1, "groups":stable, "tracking":tracking, "counter":_counter}
 
 
 func restore(data: Variant) -> bool:

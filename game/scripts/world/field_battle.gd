@@ -146,15 +146,18 @@ func routed(foes: bool, morale: int) -> bool:
 	return fraction < 0.30 and morale - 64.0 * (1.0 - fraction) < 15.0
 
 
-func _captured(room: int) -> int:
+func _captured(room: int, captured_alive: Dictionary) -> int:
 	var taken := 0
 	for id: String in current.foes:
 		for unit: String in stacks(id):
 			if taken >= room:
 				return taken
 			var survivors := int(stacks(id)[unit]) - int(current.lost[id].get(unit,0))
-			var n := mini(room - taken, survivors + int(current.stunned.get(id,{}).get(unit,0)))
+			var stunned := int(current.stunned.get(id,{}).get(unit,0))
+			var n := mini(room - taken, survivors + stunned)
 			if n > 0:
+				# 击晕者已登记在倒下人数中，只额外扣走被俘的溃兵。
+				captured_alive[id] = int(captured_alive.get(id,0)) + maxi(0, n - stunned)
 				captives[unit] = int(captives.get(unit,0)) + n
 				taken += n
 	return taken
@@ -203,8 +206,9 @@ func finish(game, outcome: String, at: Vector2) -> Dictionary:
 	var paid := 0
 	var dropped := false
 	var taken := 0
+	var captured_alive := {}
 	if won:
-		taken = _captured(maxi(0, 5 + 3 * game.effective("俘虏管理") - Parties.count(captives)))
+		taken = _captured(maxi(0, 5 + 3 * game.effective("俘虏管理") - Parties.count(captives)), captured_alive)
 		victories += 1
 		paid = mini(Armies.MAX_EXACT-game.money.gold,roundi((before * 34 + 30) * (1.0 + game.effective("掠夺") * 0.05)))
 		game.money.gold += paid
@@ -226,8 +230,17 @@ func finish(game, outcome: String, at: Vector2) -> Dictionary:
 			missing[prisoner] = int(missing.get(prisoner,0)) + 1
 			extra += "一名%s被俘，可回城用俘虏换回。" % _army.template(prisoner).name
 	# 各队仅结算本队的损失，援军不会扣在玩家名下。
+	var posts := {}
 	for id: String in current.foes + current.friends:
-		_field.settle(id, current.lost[id], won and id in current.foes)
+		var post := _field.patrol_post(_field.groups[id])
+		if post != "" and not posts.has(post):
+			posts[post] = game.war.garrisons[post].men
+		_field.settle(id, current.lost[id], won and id in current.foes, captured_alive.get(id,0))
+	for post: String in posts:
+		var left: int = game.war.garrisons[post].men
+		if left < posts[post]:
+			extra += "%s驻军损失%d人，余%d人。" % [game.region.place(post).name, posts[post]-left, left]
+	_field.sync_patrols({})
 	var duration := ceili(maxf(0.0,_clock.minute-current.start))
 	var detail := "对阵%s，历时%d分。敌军%d人，倒下%d人。我军阵亡%d名士兵。" % [title,duration,before,before-foes,loss]
 	if not current.fallen.is_empty():

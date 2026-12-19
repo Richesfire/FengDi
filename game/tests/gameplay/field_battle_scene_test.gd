@@ -6,6 +6,9 @@ func _run() -> void:
 	if not (args.has("--start") and args.has("--fresh") and args.has("--choose-origin")):
 		quit(2)
 		return
+	for arg in args:
+		if arg.begins_with("--book-shots="):
+			_shots = arg.trim_prefix("--book-shots=")
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1280, 720)
 	_world = (load("res://scenes/main.tscn") as PackedScene).instantiate()
@@ -84,16 +87,44 @@ func _run() -> void:
 		quit(1)
 		return
 	var foe: Dictionary = wild.nearby[id]
-	var pos := wild.point(foe) + Vector2(0,5.8)
+	_pursuit(wild,foe)
+	# 战后保护内与敌军贴近也不出现 F 交互。保护结束后静候，完全不发输入。
+	_game.battle.grace_until = _world.world_time.minute + 10.0
+	var pos := wild.point(foe) + Vector2(0,3.5)
 	await _stand(Vector3(pos.x,0,pos.y))
-	for i in 45:
-		if wild._selected == id: break
+	for i in 50:
+		if wild.bodies.has(id): break
 		await physics_frame
-	check(wild._selected == id and not _game.active_battle, "追近劣势敌人，显示接战")
-	await _tap(KEY_F)
-	if not check(_game.active_battle and not wild.line.actors.is_empty(), "F 接战并部署双方"):
+	check(wild.bodies.has(id) and wild._selected != id and not _game.active_battle,"脱战保护有效，敌军不占 F 交互")
+	if wild.bodies.has(id):
+		check(not wild.bodies[id][0]._mark.text.contains("F"),"敌军头顶无按键提示")
+	# 临时碰撞墙只用于测视线。移除前后，玩家和队伍都无需按键。
+	var wall := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(20,10,0.18)
+	collision.shape = box
+	wall.add_child(collision)
+	_world.add_child(wall)
+	wall.global_position = _hero.global_position + Vector3(0,1,-1.25)
+	for i in 3: await physics_frame
+	var hp := float(_hero.health)
+	_game.battle.grace_until = 0.0
+	for i in 5: await physics_frame
+	check(not _game.active_battle and _hero.health == hp,"近处敌兵看不穿墙")
+	wall.queue_free()
+	for i in 45:
+		if _game.active_battle: break
+		await physics_frame
+	if not check(_game.active_battle and _game.battle.current.target == id and wild.line.deployed(id), "不按 F，敌军接近直接交战"):
 		quit(1)
 		return
+	for i in 5 * Engine.physics_ticks_per_second:
+		if _hero.health < hp or not _game.active_battle: break
+		await physics_frame
+	check(_hero.health < hp, "没有操作时敌兵实际出招并打伤主角")
+	print("[野战实测] 无输入接敌　",id,"　生命 ",hp," → ",_hero.health)
+	await _shot("DirectAttack")
 	check(not _game.execute(town.id,"leave").ok, "交战时不可临阵改籍")
 	await _tap(KEY_0)
 	await _tap(KEY_F1)
@@ -156,6 +187,38 @@ func _run() -> void:
 	_world._close_sheet()
 	print("[野战实测] %s　核对%d项，失败%d" % ["PASS" if _errors == 0 else "FAIL",_checks,_errors])
 	quit(0 if _errors==0 else 1)
+
+
+func _pursuit(wild, foe: Dictionary) -> void:
+	var neighbors: Dictionary = wild.nearby
+	var saved := foe.duplicate(true)
+	var danger: float = wild._danger
+	var here: Vector2 = wild._here
+	wild.nearby = {foe.id:foe}
+	wild._danger = 0.1
+	wild.modes.erase(foe.id)
+	for sample in [[70,"追击"],[80,"追击"],[110,"巡行"],[80,"巡行"]]:
+		wild._here = wild.point(foe) + Vector2(sample[0],0)
+		wild._advance_row(foe,0.32,false)
+		check(wild.modes[foe.id] == sample[1], "追逃距离 %d 米，预期%s" % sample)
+	foe.dx = 450.0
+	wild._here = wild.point(foe) + Vector2(50,0)
+	wild._advance_row(foe,0.32,false)
+	check(wild.modes[foe.id]=="回防","不能把野外小队无限引离驻点")
+	foe.dx = 310.0
+	wild._here = wild.point(foe) + Vector2(50,0)
+	wild._advance_row(foe,0.32,false)
+	check(wild.modes[foe.id]=="回防","越界后先回到巡行范围内")
+	foe.resume = _game.parties.local_time(foe.local) + 60
+	var position: Vector2 = wild.point(foe)
+	wild._advance_row(foe,0.32,false)
+	check(wild.modes[foe.id]=="整队" and wild.point(foe)==position,"整队不再追击或回防")
+	foe.merge(saved,true)
+	wild.nearby = neighbors
+	wild._danger = danger
+	wild._here = here
+	wild.modes.erase(foe.id)
+	wild._directions.erase(foe.id)
 
 
 func _stand(p: Vector3) -> void:
