@@ -20,7 +20,7 @@ desktop.ini
 docs/截图/
 # 截图/导出等输出物
 artifacts/
-# 大型二进制（游戏用，但不进 git；见 DATA.md 重新生成）
+# 运行时栅格由 game/world_data 离线分卷恢复，勿重复提交解压件。
 game/data/raw/*.bin
 game/data/generated/*.bin
 game/data/raw/*.png
@@ -41,3 +41,10 @@ dist/
 # 河网源包存放在同级资料库，防止解压副本重新进入仓库。
 game/data/raw/HydroRIVERS_v10_shp/
 game/data/raw/HydroRIVERS_v10_shp.zip
+
+# Local Godot executable for Play.bat
+/[Gg]odot*.exe
+
+# Images extracted from embedded character / mount glTF textures by Godot.
+game/action/assets/models/character_FD_Ren_*.png
+game/action/assets/models/horse_FD_Ma_*.png

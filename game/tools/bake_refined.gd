@@ -1,5 +1,5 @@
 extends SceneTree
-## 将 05 动作台采样结果写到指定暂存目录。通过全部检查才生成六套动作和两件兵器。
+## 将 IAS 各组采样结果写到指定暂存目录。通过全部检查才生成六套动作和两件兵器。
 ## godot --headless --path game --script res://tools/bake_refined.gd -- INPUT.json STAGING
 const BASE := preload("res://action/assets/models/character.glb")
 const SOURCES := {
@@ -7,7 +7,7 @@ const SOURCES := {
 	"extra": preload("res://action/animations/ias_extra.res"),
 	"pole": preload("res://action/animations/ias_pole.res"),
 }
-const PATCH_COUNT := 12
+const BASE_COUNT := 54
 const NEW_SETS := {"polearm": 41, "lance": 23}
 var _errors := 0
 
@@ -48,7 +48,7 @@ func _initialize() -> void:
 		var lib := AnimationLibrary.new()
 		lib.set_meta("source_sha256", data.sources[key].sha256)
 		lib.set_meta("source_file", data.sources[key].source)
-		var count: int = NEW_SETS[key] if generated else (PATCH_COUNT if from_glb else original.get_animation_list().size())
+		var count: int = NEW_SETS[key] if generated else (BASE_COUNT if from_glb else original.get_animation_list().size())
 		_check(source.size() == count, "片段数不符 " + key)
 		for label: String in source:
 			if generated:
@@ -149,4 +149,3 @@ func _model(id: String, data: Dictionary) -> ArrayMesh:
 	st.set_material(mat)
 	st.commit(result)
 	return result
-

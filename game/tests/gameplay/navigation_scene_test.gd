@@ -44,11 +44,45 @@ func _wheel(index: int, heading := "") -> void:
 	check(not _world.tab_held and not _hero.riding and not _hero.is_mounting, "松手收轮盘，不误交互")
 
 
+func _tab_boundaries() -> void:
+	var gesture := preload("res://scripts/input/tab_gesture.gd").new()
+	var results: Array = []
+	gesture.tapped.connect(func(): results.append("town"))
+	gesture.opened.connect(func(): results.append("wheel"))
+	gesture.closed.connect(func(choice: int): results.append(choice))
+	var release := InputEventKey.new()
+	release.keycode = KEY_TAB
+	gesture.press(0)
+	gesture.tick(229, true)
+	check(gesture.handle(release, 229) and results == ["town"], "229 毫秒只短按一次")
+	gesture.press(300)
+	gesture.tick(530, true)
+	check(gesture.active and results == ["town", "wheel"], "230 毫秒打开轮盘")
+	var move := InputEventMouseMotion.new()
+	move.relative = Vector2(4, 0)
+	gesture.handle(move, 531)
+	check(gesture.selected == -1, "轻微抖动不选中")
+	move.relative = Vector2(0, -80)
+	gesture.handle(move, 532)
+	move.relative = Vector2(60, -16)
+	gesture.handle(move, 533)
+	check(gesture.selected == 0, "对角线不改变选择")
+	gesture.handle(release, 534)
+	check(not gesture.active and gesture.selected == -1 and results == ["town", "wheel", 0], "一次手势只有一个落点")
+	gesture.press(600)
+	gesture.tick(601, false)
+	check(not gesture.handle(release, 602) and results.size() == 3, "按住时界面切换会取消")
+	gesture.press(700)
+	gesture.handle(release, 940)
+	check(not gesture.pending and results.size() == 3, "掉帧越过长按阈值不误开城务")
+
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not (args.has("--start") and args.has("--fresh") and args.has("--choose-origin")):
 		quit(2)
 		return
+	_tab_boundaries()
 	for arg in args:
 		if arg.begins_with("--book-shots="):
 			_shots = arg.trim_prefix("--book-shots=")
@@ -136,6 +170,12 @@ func _run() -> void:
 	await _press_mouse(MOUSE_BUTTON_RIGHT,false)
 	await _key(KEY_TAB,false)
 	check(not _world.tab_held and not _hero.is_blocking and not _hero.riding, "右键取消")
+	await _key(KEY_TAB,true)
+	await create_timer(0.34).timeout
+	await _move(Vector2.LEFT * 80)
+	_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _key(KEY_TAB,false)
+	check(not _world.tab_held and not _hero.world_ui_blocked and not _book.visible and not _world.look_locked, "失焦取消轮盘并归还操作")
 	await _hold_checks()
 	await _town_checks()
 	await _town_layout_checks()
@@ -344,7 +384,7 @@ func _town_checks() -> void:
 	check(town.expanded and not _book.visible and not _hero.is_processing_input() and not paused, "城务展开保留街景")
 	for person in _world.recruit_street.people.values():
 		check(not person.label.visible,"菜单内不重现街头标签")
-	check(not _world.city_hint.visible and town._tip.text.contains("按 F 交谈"), "城务内只给一处募兵指引")
+	check(not _world.hud.city_hint.visible and town._tip.text.contains("按 F 交谈"), "城务内只给一处募兵指引")
 	check(town._choices.get_global_rect().end.y <= root.size.y and town.position.x == 0, "菜单完整落在屏内")
 	check(town.OPTIONS.size() == 5 and not town.has_node("Town_supplies") and not "supplies" in _book.TOWN, "城镇没有辎重")
 	await _tap(KEY_6)

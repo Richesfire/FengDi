@@ -35,7 +35,7 @@ func _ready() -> void:
 	_title.add_theme_color_override("font_shadow_color",Color("090a08b5"))
 	_title.add_theme_constant_override("shadow_offset_x",2)
 	_title.add_theme_constant_override("shadow_offset_y",5)
-	_place = Ink.label(_lettering, "天下之兵　｜　渭水之北，关中咸阳", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
+	_place = Ink.label(_lettering, "天下之兵　｜　关中咸阳，渭水之北", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
 	nav = Choices.new()
 	_lettering.add_child(nav)
 	nav.populate(["开始游戏", "设　　置", "演武预览", "退出游戏"], [start_requested.emit, _settings, _preview, quit_requested.emit])

@@ -14,13 +14,6 @@ from mathutils import Matrix
 
 BONES = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
 
-BASE_PATCH = {"s_attack_combo_raise_thrust_to_thrust", "s_attack_right_raise",
-              "s_attack_left_raise", "s_attack_up_raise"}
-BASE_PATCH.update(prefix + gait + direction + suffix for prefix, suffix in
-                  (("", "_empty"), ("s_", "_weapon")) for gait in
-                  ("walk_", "run_") for direction in ("back", "forward"))
-
-
 def group(name):
     if name.startswith(("dsj_", "dun_block_", "switch_")):
         return "single"
@@ -32,7 +25,11 @@ def group(name):
         return "pole"
     if name.startswith(("fd_bow_", "fd_fist_", "fd_throw_")):
         return "extra"
-    if name in BASE_PATCH:
+    if name.startswith("s_") or name in {
+        "death", "hit_empty", "idle_empty", "jump", "mount_left", "mount_right",
+        "ride_gallop", "ride_trot", "ride_walk", "run_back_empty", "run_forward_empty",
+        "walk_back_empty", "walk_forward_empty",
+    }:
         return "refined"
     return None
 
@@ -108,8 +105,8 @@ def sample(src, groups, check=None):
 
 def export(folder, dst, check=None):
     data = {"libraries": {}, "sources": {}, "weapons": {}}
-    parts = {"05": ["single", "extra", "refined"], "06": ["pole"],
-             "07": ["polearm"], "08": ["lance"]}
+    parts = {"05": ["refined"], "06": ["pole"], "07": ["polearm"], "08": ["lance"],
+             "15": ["single"], "16": ["refined"], "17": ["extra"]}
     for prefix, groups in parts.items():
         matches = list(folder.glob(prefix + "_*.blend"))
         if len(matches) != 1:
@@ -125,8 +122,17 @@ def export(folder, dst, check=None):
             elif data[key] != tmp[key]:
                 raise ValueError("Incompatible rig or frame rate")
         for g in groups:
-            data["sources"][g] = {k: tmp[k] for k in ("source", "sha256")}
-        data["libraries"].update(tmp["libraries"])
+            origin = data["sources"].setdefault(g, {"source": "", "sha256": ""})
+            clips = data["libraries"].setdefault(g, {})
+            if clips.keys() & tmp["libraries"][g].keys():
+                raise ValueError("Duplicate clip in " + tmp["source"])
+            if origin["source"]:
+                origin["source"] += " + "
+                origin["sha256"] = hashlib.sha256((origin["sha256"] + tmp["sha256"]).encode()).hexdigest()
+            else:
+                origin["sha256"] = tmp["sha256"]
+            origin["source"] += tmp["source"]
+            clips.update(tmp["libraries"][g])
         data["weapons"].update(tmp["weapons"])
     if set(data["weapons"]) != {"w_polearm_t1", "w_lance_t1"}:
         raise ValueError("Two separate pole weapon meshes are required")

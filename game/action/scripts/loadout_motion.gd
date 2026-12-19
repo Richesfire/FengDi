@@ -5,6 +5,7 @@ const POLE_SET: AnimationLibrary = preload("res://action/animations/ias_pole.res
 const POLEARM_SET: AnimationLibrary = preload("res://action/animations/ias_polearm.res")
 const LANCE_SET: AnimationLibrary = preload("res://action/animations/ias_lance.res")
 const POLE_LIBRARIES := {"pole": POLE_SET, "polearm": POLEARM_SET, "lance": LANCE_SET}
+const CharacterMotion := preload("res://action/scripts/character_motion.gd")
 const Ranged := preload("res://action/scripts/ranged_motion.gd")
 const Rig := preload("res://action/scripts/carry_rig.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
@@ -111,7 +112,7 @@ var _upper: Array[int] = []
 var _chest: int
 
 
-func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree) -> void:
+func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree, combo_ratio: float) -> void:
 	_actor = actor
 	_sk = skeleton
 	_chest = _sk.find_bone(Rig.CHEST)
@@ -123,11 +124,8 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree) ->
 	_moves = tree.tree_root.get_node("move_state")
 	_attacks = tree.tree_root.get_node("attack_state")
 	var library := _ap.get_animation_library(&"")
+	CharacterMotion.add_style(library, SET, "dsj", combo_ratio)
 	for label in SET.get_animation_list():
-		if not library.has_animation(label):
-			library.add_animation(label, SET.get_animation(label))
-		if String(label).begins_with("dsj_attack_combo_"):
-			actor.call("_make_mid_animation", String(label) + "_mid")
 		if String(label).begins_with("switch_"):
 			_tracks[label] = []
 			for key: String in ARM:
@@ -141,17 +139,8 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree) ->
 	_face_track = SHIELD_CLIP.find_track(^"Shield", Animation.TYPE_ROTATION_3D)
 	_pivot_track = SHIELD_CLIP.find_track(^"Shield", Animation.TYPE_POSITION_3D)
 	for style: String in POLE_LIBRARIES:
-		var motions: AnimationLibrary = POLE_LIBRARIES[style]
-		for label in motions.get_animation_list():
-			if not library.has_animation(label):
-				library.add_animation(label, motions.get_animation(label))
-			if String(label).begins_with("fd_" + style + "_attack_combo_"):
-				actor.call("_make_mid_animation", String(label) + "_mid")
-	for label in Ranged.LIB.get_animation_list():
-		if not library.has_animation(label):
-			library.add_animation(label, Ranged.LIB.get_animation(label))
-		if String(label).begins_with("fd_fist_attack_combo_"):
-			actor.call("_make_mid_animation", String(label) + "_mid")
+		CharacterMotion.add_style(library, POLE_LIBRARIES[style], "fd_" + style, combo_ratio)
+	CharacterMotion.add_style(library, Ranged.LIB, "fd_fist", combo_ratio)
 	for label in library.get_animation_list():
 		var clip := String(label)
 		if not clip.begins_with("dsj_"):
@@ -169,7 +158,7 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree) ->
 	for dir in ["up","down","left","right"]:
 		var key := "dun_block_" + str(dir)
 		if not library.has_animation(key + "_recover"):
-			var reverse: Animation = actor.call("_make_reversed", library.get_animation(key))
+			var reverse: Animation = CharacterMotion.reversed_clip(library.get_animation(key))
 			library.add_animation(key + "_recover", reverse)
 	rig.setup(_sk)
 	ranged.setup(actor, _sk, rig)

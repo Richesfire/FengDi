@@ -66,6 +66,7 @@ GROUPS = {
     ],
     "world": [
         ("world_time_test", FRESH, "世界时钟"),
+        ("world_view_test", FRESH, "世界显示"),
         ("world_armies_test", FRESH, "军队数据"),
         ("recruitment_test", FRESH, "招募数据"),
         ("recruit_routes_test", FRESH, "募兵路线"),
@@ -126,6 +127,10 @@ def checks(args, game: Path):
     if args.gate:
         selected.extend(Check(name, ("--max-fps", "120", "--quit-after", "15000", "--", *START, "--" + name), marker)
                         for name, marker in GATE_TESTS.items())
+    if args.stream and (not args.only or "bakebench" in args.only):
+        # 独立进程从空的地貌缓存起步，必须读入高程并完成所有分块。
+        selected.append(Check("bakebench", ("--", *FRESH, "--bakebench", "--nocache"),
+                              r"(?s)\[地形\] 真源就绪：底图 [1-9]\d* 字节.*\[bench\] [^\n]*tiles=([1-9]\d*)/\1\b"))
     for group, cases in GROUPS.items():
         if not getattr(args, group):
             continue
@@ -174,6 +179,9 @@ def isolated(game: Path, base=None, *, bake_landform=False):
     base = Path(base or os.environ.get("FENGDI_VERIFY_TMP") or tempfile.gettempdir()).resolve()
     if game == base or game in base.parents:
         raise ValueError("验证工作目录必须位于游戏工程之外")
+    if (game / "world_data" / "manifest.json").is_file():
+        from world_data import restore
+        restore(game)
     for rel in ("project.godot", "scenes/main.tscn", "scripts/core/main.gd", "data/raw/dem2k.bin"):
         if not (game / rel).is_file():
             raise FileNotFoundError("缺少关键文件 game/" + rel)
@@ -195,7 +203,7 @@ def isolated(game: Path, base=None, *, bake_landform=False):
             skip = {".godot", ".import", ".git", "__pycache__"}
             skip.update(name for name in names if name.endswith(".import"))
             if Path(path) == game:
-                skip.add("data")
+                skip.update(("data", "world_data"))
             return skip.intersection(names)
 
         shutil.copytree(game, dest, ignore=ignore)

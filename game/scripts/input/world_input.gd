@@ -11,24 +11,7 @@ static func route(world, e: InputEvent) -> void:
 			world.sheet_panel._division_name.release_focus()
 			world.get_viewport().set_input_as_handled()
 		return
-	if world._tab_since >= 0 and not world.tab_held:
-		if e is InputEventKey and e.keycode == KEY_TAB:
-			if not e.pressed:
-				var elapsed: int = Time.get_ticks_msec() - world._tab_since
-				world._tab_since = -1
-				if elapsed < world.TAB_HOLD_MS and world._can_wheel() and not world.journey.town().is_empty():
-					world.journey.open_town()
-			world.get_viewport().set_input_as_handled()
-			return
-		if e is InputEventKey and e.pressed and not e.echo:
-			world._tab_since = -1
-			if e.keycode == KEY_ESCAPE:
-				world.get_viewport().set_input_as_handled()
-				return
-		elif e is InputEventMouseButton and e.pressed:
-			world._tab_since = -1
-	if world.tab_held:
-		world._wheel_input(e)
+	if (world.tab.pending or world.tab.active) and world.tab.handle(e, Time.get_ticks_msec()):
 		world.get_viewport().set_input_as_handled()
 		return
 	if world.journey != null and world.journey.town_menu.expanded:
@@ -41,7 +24,7 @@ static func route(world, e: InputEvent) -> void:
 				return
 			if e.keycode == KEY_TAB and world._can_wheel():
 				world._short_interact = false
-				world._tab_since = Time.get_ticks_msec()
+				world.tab.press(Time.get_ticks_msec())
 				world.get_viewport().set_input_as_handled()
 				return
 			if e.keycode in [KEY_I, KEY_J, KEY_C, KEY_B] and world.journey != null:

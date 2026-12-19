@@ -1,16 +1,18 @@
 extends Control
-## 原地等待（上古卷轴式滑杆）：按 T 打开，天 + 小时两根滑杆，确认后跳到未来。
-## 打开时天默认 0；0 天 + 12 小时 = 12 小时之后。
-## 只是"跳到未来"，不改位置；由 main 负责推进世界时间与更新日月。
-
+## 原地等待只预览时间与活动。由主场景在收到一次确认后结算。
 signal wait_requested(hours: int)
 signal closed
 
+const Ink := preload("res://scripts/ui/common/palace_ui.gd")
+const Field := preload("res://scripts/ui/common/field_ink.gd")
+const Calendar := preload("res://scripts/ui/common/world_calendar.gd")
 const MAX_DAYS := 7
 const MAX_HOURS := 23
-
-var _dim: ColorRect
-var _panel: PanelContainer
+const ACTIVITIES := ["休整", "养伤", "操练", "读书", "烹饪"]
+const NOTES := ["按正常速度恢复生命", "生命恢复量增加一半，同时研习医术", "带队操练，锻炼统御与力量", "研读典籍，增长智力", "使用现有食材练习厨艺"]
+const LOCKED := ["", "未受伤", "尚无部队", "", "没有食材"]
+var _panel: Control
+var _dial: Control
 var _info: Label
 var _value_label: Label
 var _target_label: Label
@@ -19,185 +21,219 @@ var _hours_slider: HSlider
 var _days_label: Label
 var _hours_label: Label
 var _activity: OptionButton
+var _modes: Array[Button] = []
+var _description: Label
 var _ok: Button
 var _base_min := 0.0
+var _last_mode := -1
+var _target := 0.0
 
 
 func _ready() -> void:
-	_build()
-
-
-func _build() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	Ink.fill(self)
+	mouse_filter = MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	visible = false
-
-	_dim = ColorRect.new()
-	_dim.color = Color(0.02, 0.015, 0.01, 0.62)
-	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-
-	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(460, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.10, 0.085, 0.065, 0.985)
-	sb.border_color = Color(0.50, 0.40, 0.24)
-	sb.set_border_width_all(2)
-	sb.content_margin_left = 24
-	sb.content_margin_right = 24
-	sb.content_margin_top = 18
-	sb.content_margin_bottom = 18
-	_panel.add_theme_stylebox_override("panel", sb)
-	center.add_child(_panel)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	_panel.add_child(v)
-
-	var t := Label.new()
-	t.text = "等　待"
-	t.add_theme_font_size_override("font_size", 30)
-	t.add_theme_color_override("font_color", Color(0.95, 0.87, 0.66))
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-
-	_info = Label.new()
-	_info.add_theme_font_size_override("font_size", 15)
-	_info.add_theme_color_override("font_color", Color(0.72, 0.66, 0.52))
-	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_info)
-
-	var line := ColorRect.new()
-	line.color = Color(0.50, 0.40, 0.24, 0.85)
-	line.custom_minimum_size = Vector2(0, 2)
-	v.add_child(line)
-
-	# 天数行
-	var drow := HBoxContainer.new()
-	drow.add_theme_constant_override("separation", 12)
-	v.add_child(drow)
-	var dl := Label.new()
-	dl.text = "天数"
-	dl.add_theme_font_size_override("font_size", 16)
-	dl.add_theme_color_override("font_color", Color(0.80, 0.73, 0.56))
-	dl.custom_minimum_size = Vector2(56, 0)
-	drow.add_child(dl)
-	_days_slider = HSlider.new()
-	_days_slider.min_value = 0
-	_days_slider.max_value = MAX_DAYS
-	_days_slider.step = 1
-	_days_slider.value = 0
-	_days_slider.custom_minimum_size = Vector2(300, 32)
-	_days_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_days_slider.value_changed.connect(func(_v): _refresh())
-	drow.add_child(_days_slider)
-	_days_label = Label.new()
-	_days_label.add_theme_font_size_override("font_size", 16)
-	_days_label.add_theme_color_override("font_color", Color(0.93, 0.85, 0.64))
-	_days_label.custom_minimum_size = Vector2(56, 0)
-	_days_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	drow.add_child(_days_label)
-
-	# 小时行
-	var hrow := HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 12)
-	v.add_child(hrow)
-	var hl := Label.new()
-	hl.text = "小时"
-	hl.add_theme_font_size_override("font_size", 16)
-	hl.add_theme_color_override("font_color", Color(0.80, 0.73, 0.56))
-	hl.custom_minimum_size = Vector2(56, 0)
-	hrow.add_child(hl)
-	_hours_slider = HSlider.new()
-	_hours_slider.min_value = 0
-	_hours_slider.max_value = MAX_HOURS
-	_hours_slider.step = 1
-	_hours_slider.value = 3
-	_hours_slider.custom_minimum_size = Vector2(300, 32)
-	_hours_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hours_slider.value_changed.connect(func(_v): _refresh())
-	hrow.add_child(_hours_slider)
-	_hours_label = Label.new()
-	_hours_label.add_theme_font_size_override("font_size", 16)
-	_hours_label.add_theme_color_override("font_color", Color(0.93, 0.85, 0.64))
-	_hours_label.custom_minimum_size = Vector2(56, 0)
-	_hours_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hrow.add_child(_hours_label)
-
-	_value_label = Label.new()
-	_value_label.add_theme_font_size_override("font_size", 20)
-	_value_label.add_theme_color_override("font_color", Color(0.93, 0.85, 0.64))
-	_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_value_label)
-
-	_target_label = Label.new()
-	_target_label.add_theme_font_size_override("font_size", 16)
-	_target_label.add_theme_color_override("font_color", Color(0.70, 0.78, 0.88))
-	_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_target_label)
+	z_index = 50
+	hide()
+	_panel = Control.new()
+	add_child(_panel)
+	_panel.size = Vector2(984,558)
+	_panel.draw.connect(_ornament)
+	_dial = Control.new()
+	_dial.mouse_filter = MOUSE_FILTER_IGNORE
+	_panel.add_child(_dial)
+	Ink.at(_dial,18,103,384,384)
+	_dial.draw.connect(_draw_dial)
+	var title := Ink.label(_panel,"原地等待",43,Ink.PAPER,"script")
+	Ink.at(title,70,9,320,64)
+	_info = Ink.label(_panel,"",18,Ink.TEXT,"serif",HORIZONTAL_ALIGNMENT_RIGHT)
+	Ink.at(_info,405,16,547,52)
+	_value_label = Ink.label(_panel,"",27,Ink.PAPER,"script",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(_value_label,14,311,392,47)
+	_target_label = Ink.label(_panel,"",17,Ink.GOLD,"serif",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(_target_label,0,480,420,38)
+	for i in 2:
+		var y := 116.0 + i*80
+		var name_label := Ink.label(_panel,"天数" if i == 0 else "小时",22,Ink.TEXT,"script")
+		Ink.at(name_label,468,y,68,46)
+		var value := Ink.label(_panel,"",20,Ink.GOLD,"serif",HORIZONTAL_ALIGNMENT_RIGHT)
+		Ink.at(value,854,y,92,46)
+		var bar := _slider(MAX_DAYS if i == 0 else MAX_HOURS)
+		Ink.at(bar,542,y+4,310,38)
+		if i == 0:
+			_days_slider = bar
+			_days_label = value
+		else:
+			_hours_slider = bar
+			_hours_label = value
+	# 信息页仍可通过 Activity 预选养伤。五个可见按钮与它共用同一个选中值。
 	_activity = OptionButton.new()
 	_activity.name = "Activity"
-	_activity.custom_minimum_size = Vector2(0, 37)
-	for label in ["休整　按正常速度恢复", "养伤　额外恢复一半", "操练　带队练统御和力量", "读书　研习增长智力", "烹饪　用现有食材练厨艺"]:
-		_activity.add_item(label)
-	v.add_child(_activity)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	v.add_child(row)
-
-	_ok = Button.new()
-	_ok.text = "确　认"
-	_ok.custom_minimum_size = Vector2(0, 44)
-	_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ok.add_theme_font_size_override("font_size", 19)
-	_style(_ok)
+	_activity.hide()
+	_panel.add_child(_activity)
+	for i in ACTIVITIES.size():
+		_activity.add_item(ACTIVITIES[i])
+		var mode := Ink.button(_panel,ACTIVITIES[i],23,"script")
+		mode.name = "Mode%d" % i
+		Ink.at(mode,457+i*101,296,92,50)
+		mode.pressed.connect(_choose.bind(i))
+		mode.mouse_entered.connect(_explain.bind(i))
+		mode.mouse_exited.connect(_explain.bind(-1))
+		mode.draw.connect(_mode_mark.bind(i))
+		_modes.append(mode)
+	_description = Ink.label(_panel,"",16,Ink.MUTED)
+	Ink.at(_description,468,353,480,36)
+	var cancel := Field.action(_panel,"取　消",false)
+	Ink.at(cancel,468,414,178,52)
+	cancel.pressed.connect(_cancel)
+	_ok = Field.action(_panel,"开始等待")
+	Ink.at(_ok,663,414,282,52)
 	_ok.pressed.connect(_confirm)
-	row.add_child(_ok)
-
-	var cancel := Button.new()
-	cancel.text = "取　消"
-	cancel.custom_minimum_size = Vector2(0, 44)
-	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cancel.add_theme_font_size_override("font_size", 19)
-	_style(cancel)
-	cancel.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
-	row.add_child(cancel)
-
-	var hint := Label.new()
-	hint.text = "← → 调当前滑杆　·　T 取消　·　附近有敌人时不能等"
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(hint)
+	var help := Ink.label(_panel,"← →  调整时间　　　　T / Esc  返回",15,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(help,459,490,495,30)
+	resized.connect(_layout)
+	visibility_changed.connect(_visibility)
+	_layout()
+	_visibility()
 
 
-func _style(b: Button) -> void:
-	var n := StyleBoxFlat.new()
-	n.bg_color = Color(0.20, 0.16, 0.11, 0.96)
-	n.border_color = Color(0.46, 0.37, 0.22)
-	n.set_border_width_all(1)
-	b.add_theme_stylebox_override("normal", n)
-	var hov := n.duplicate() as StyleBoxFlat
-	hov.bg_color = Color(0.42, 0.24, 0.15, 0.98)
-	hov.border_color = Color(0.72, 0.58, 0.32)
-	b.add_theme_stylebox_override("hover", hov)
-	b.add_theme_stylebox_override("pressed", hov)
-	b.add_theme_color_override("font_color", Color(0.92, 0.86, 0.70))
+func _slider(limit: int) -> HSlider:
+	var bar := HSlider.new()
+	bar.max_value = limit
+	bar.step = 1
+	bar.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	_panel.add_child(bar)
+	for slot in ["slider","grabber_area","grabber_area_highlight","focus"]:
+		bar.add_theme_stylebox_override(slot,StyleBoxEmpty.new())
+	var blank := ImageTexture.create_from_image(Image.create(14,14,false,Image.FORMAT_RGBA8))
+	for slot in ["grabber","grabber_highlight","grabber_disabled"]:
+		bar.add_theme_icon_override(slot,blank)
+	bar.draw.connect(_track.bind(bar))
+	bar.value_changed.connect(func(_value: float): _refresh())
+	bar.focus_entered.connect(bar.queue_redraw)
+	bar.focus_exited.connect(bar.queue_redraw)
+	return bar
 
 
-## now_min：当前游戏内分钟（连续）；打开时天数归 0、小时回 3。
+func _track(bar: HSlider) -> void:
+	var a := Vector2(7,bar.size.y*.5)
+	var span := bar.size.x-14
+	var point := a + Vector2(span*bar.ratio,0)
+	bar.draw_line(a,a+Vector2(span,0),Color("756c55"),1.5,true)
+	bar.draw_line(a,point,Ink.GOLD,2.0,true)
+	for n in int(bar.max_value)+1:
+		var pos := a + Vector2(span*n/bar.max_value,0)
+		var h := 4.0 if bar.max_value<10 or n%3==0 else 2.0
+		bar.draw_line(pos-Vector2(0,h),pos+Vector2(0,h),Ink.BRASS,1.0)
+	Ink.diamond(bar,point,9,Field.NIGHT)
+	Ink.diamond(bar,point,9,Ink.GOLD,true)
+	Ink.diamond(bar,point,5,Ink.PAPER if bar.has_focus() else Ink.GOLD)
+	if bar.has_focus():
+		Ink.diamond(bar,point,13,Color(Ink.GOLD,.56),true)
+
+
+func _layout() -> void:
+	Ink.cancel(_panel)
+	var k := minf(size.x/1070.0,size.y/630.0)
+	_panel.scale = Vector2.ONE*k
+	_panel.position = ((size-_panel.size*k)*.5).round()
+	queue_redraw()
+
+
+func _visibility() -> void:
+	set_process(visible)
+	if not visible:
+		Ink.cancel(_panel)
+
+
+func _process(_delta: float) -> void:
+	if _last_mode != _activity.selected:
+		_sync_activity()
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color("090e10a6"))
+	var mid := size.y*.5
+	var half := _panel.scale.y * 295
+	Field.fade(self,Rect2(0,mid-half-64,size.x,64),Color("10171500"),Color("101715fc"),true)
+	draw_rect(Rect2(0,mid-half,size.x,2*half),Color("101715fc"))
+	Field.fade(self,Rect2(0,mid+half,size.x,64),Color("101715fc"),Color("10171500"),true)
+	for y in [mid-half,mid+half]:
+		draw_line(Vector2(0,y),Vector2(size.x,y),Color("ae966567"),1)
+
+
+func _ornament() -> void:
+	Field.seal(_panel,Vector2(23,18),"行止",1)
+	Ink.rule(_panel,Vector2(24,87),Vector2(951,87))
+	Ink.rule(_panel,Vector2(427,122),Vector2(427,506),.62)
+	Ink.rule(_panel,Vector2(469,270),Vector2(945,270),.62,false)
+
+
+func _draw_dial() -> void:
+	var c := Vector2(192,192)
+	var north := -PI*.5
+	var start := north + fposmod(_base_min,1440.0)/1440.0*TAU
+	var finish := north + fposmod(_target,1440.0)/1440.0*TAU
+	_dial.draw_circle(c,165,Color("111d1c"))
+	_dial.draw_arc(c,166,0,TAU,128,Color("ba9d7088"),1.3,true)
+	_dial.draw_arc(c,158,0,TAU,128,Color("665941"),1,true)
+	_dial.draw_arc(c,113,0,TAU,128,Color("726343"),1,true)
+	_dial.draw_arc(c,119,0,PI,64,Color("c09756"),2,true)
+	_dial.draw_arc(c,119,PI,TAU,64,Field.JADE,2,true)
+	for i in 96:
+		var f := Vector2.from_angle(north+TAU*i/96.0)
+		_dial.draw_line(c+f*151,c+f*(144 if i%4==0 else 148),Ink.BRASS if i%4==0 else Color("605845"),1.2,true)
+	for i in 12:
+		var p := c + Vector2.from_angle(north+TAU*i/12.0)*133
+		Ink.text(_dial,Calendar.SHICHEN[i],p-Vector2(16,0),19,Ink.TEXT,"script",HORIZONTAL_ALIGNMENT_CENTER,32)
+	var span := mini(_total_hours(),24)/24.0*TAU
+	if span>0:
+		_dial.draw_arc(c,160,start,start+span,108,Ink.GOLD,3,true)
+	Ink.diamond(_dial,c+Vector2.from_angle(start)*160,6,Field.JADE)
+	var tip := c+Vector2.from_angle(finish)*160
+	Ink.diamond(_dial,tip,10,Field.NIGHT)
+	Ink.diamond(_dial,tip,9,Ink.GOLD,true)
+	Ink.diamond(_dial,tip,4.5,Ink.PAPER)
+	Ink.text(_dial,"结束时刻",c+Vector2(-96,-57),17,Ink.MUTED,"serif",HORIZONTAL_ALIGNMENT_CENTER,192)
+	var minute := floori(fposmod(_target,1440.0))
+	Ink.text(_dial,"%02d:%02d" % [minute/60,minute%60],c-Vector2(99,10),48,Ink.PAPER,"serif",HORIZONTAL_ALIGNMENT_CENTER,198)
+	Field.divider(_dial,c+Vector2(0,19),72,1)
+
+
+func _mode_mark(i: int) -> void:
+	if i == _activity.selected:
+		var b := _modes[i]
+		Ink.rule(b,Vector2(9,45),Vector2(b.size.x-9,45),.96)
+	elif _modes[i].has_focus():
+		Ink.diamond(_modes[i],Vector2(46,44),3,Ink.GOLD)
+
+
+func _choose(i: int) -> void:
+	if not _activity.is_item_disabled(i):
+		_activity.select(i)
+		_sync_activity()
+
+
+func _explain(i: int) -> void:
+	if i >= 0 and _activity.is_item_disabled(i):
+		_description.text = ACTIVITIES[i]+"　·　"+LOCKED[i]
+	else:
+		_description.text = NOTES[_activity.selected]
+
+
+func _sync_activity() -> void:
+	_last_mode = _activity.selected
+	for i in _modes.size():
+		var b := _modes[i]
+		b.disabled = _activity.is_item_disabled(i)
+		b.tooltip_text = LOCKED[i] if b.disabled else ""
+		b.add_theme_color_override("font_color",Ink.GOLD if i==_last_mode else Ink.TEXT)
+		b.queue_redraw()
+	_explain(-1)
+
+
 func activity() -> String:
-	return ["休整", "养伤", "操练", "读书", "烹饪"][_activity.selected]
+	return ACTIVITIES[_activity.selected]
 
 
 func set_options(has_army: bool, has_food: bool, hurt: bool) -> void:
@@ -205,6 +241,7 @@ func set_options(has_army: bool, has_food: bool, hurt: bool) -> void:
 	_activity.set_item_disabled(1, not hurt)
 	_activity.set_item_disabled(2, not has_army)
 	_activity.set_item_disabled(4, not has_food)
+	_sync_activity()
 
 
 func open(now_min: float, info: String) -> void:
@@ -213,59 +250,54 @@ func open(now_min: float, info: String) -> void:
 	_days_slider.value = 0
 	_hours_slider.value = 3
 	_refresh()
-	visible = true
+	_sync_activity()
+	# 城务签与本页同层，暂停后城务控制器不会再更新可见性。
+	move_to_front()
+	show()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_hours_slider.grab_focus()
+	Ink.show_in(_panel,Vector2.ZERO,.19)
 
 
 func _total_hours() -> int:
-	return int(round(_days_slider.value)) * 24 + int(round(_hours_slider.value))
+	return roundi(_days_slider.value)*24+roundi(_hours_slider.value)
 
 
 func _refresh() -> void:
-	var d := int(round(_days_slider.value))
-	var h := int(round(_hours_slider.value))
 	var total := _total_hours()
-	_days_label.text = "%d 天" % d
-	_hours_label.text = "%d 小时" % h
-	if total <= 0:
-		_value_label.text = "等待 0 小时"
-		_target_label.text = "→ 不会推进时间"
-	else:
-		_value_label.text = ("等待 %d 天 %d 小时" % [d, h]) if d > 0 else ("等待 %d 小时" % h)
-		_target_label.text = "→ " + _fmt_time(_base_min + float(total) * 60.0)
+	_target = _base_min + total*60.0
+	_days_label.text = "%d 天" % roundi(_days_slider.value)
+	_hours_label.text = "%d 小时" % roundi(_hours_slider.value)
+	Field.size_text(_value_label,27 if total < 24 else 23)
+	_value_label.text = "等待 %d 小时" % total
+	if total >= 24:
+		_value_label.text = "等待 %d 天" % (total/24)
+		if total%24 != 0:
+			_value_label.text += " %d 小时" % (total%24)
+	_target_label.text = Calendar.clock_text(_target) if total>0 else "请选择等待时长"
 	_ok.disabled = total <= 0
+	_dial.queue_redraw()
 
 
 func _confirm() -> void:
-	var total := _total_hours()
-	if total <= 0:
+	if not visible or _total_hours() <= 0 or _activity.is_item_disabled(_activity.selected):
 		return
-	visible = false
-	wait_requested.emit(total)
+	hide()
+	wait_requested.emit(_total_hours())
 
 
-## 把"游戏内连续分钟"格式化成「N 天后 HH:MM」。
-func _fmt_time(total_min: float) -> String:
-	var m0 := maxf(_base_min, 0.0)
-	var day0 := int(floor(m0 / 1440.0))
-	var day1 := int(floor(maxf(total_min, 0.0) / 1440.0))
-	var hour := int(fmod(maxf(total_min, 0.0), 1440.0) / 60.0)
-	var minute := int(fmod(maxf(total_min, 0.0), 60.0))
-	var day_txt := "今天"
-	if day1 == day0 + 1:
-		day_txt = "次日"
-	elif day1 > day0 + 1:
-		day_txt = "%d 天后" % (day1 - day0)
-	return "%s %02d:%02d" % [day_txt, hour, minute]
+func _cancel() -> void:
+	if visible:
+		hide()
+		closed.emit()
 
 
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event is InputEventKey and (event as InputEventKey).pressed \
-			and not (event as InputEventKey).echo \
-			and (event as InputEventKey).keycode in [KEY_T, KEY_ESCAPE]:
-		visible = false
-		closed.emit()
+	if event.keycode in [KEY_T, KEY_ESCAPE]:
+		_cancel()
+		get_viewport().set_input_as_handled()
+	elif event.keycode in [KEY_ENTER, KEY_KP_ENTER] and (_hours_slider.has_focus() or _days_slider.has_focus()):
+		_confirm()
 		get_viewport().set_input_as_handled()

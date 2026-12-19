@@ -1,6 +1,7 @@
 extends Control
 ## 全屏设置共用一份状态。鼠标、键盘和手柄均可操作，退出时写入原配置。
 signal closed
+const WorldSky := preload("res://scripts/world/world_sky.gd")
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
 const OptionRow := preload("res://scripts/ui/common/palace_option.gd")
@@ -381,17 +382,7 @@ func _apply_auto_exposure() -> void:
 			cam = c
 	if cam == null:
 		return
-	if not auto_exposure:
-		cam.attributes = null
-		return
-	var ca := CameraAttributesPractical.new()
-	ca.auto_exposure_enabled = true
-	# 和 main.gd 的默认值保持一致：ISO 25..3200、scale 0.4（详见 main.gd 那段注释）
-	ca.auto_exposure_min_sensitivity = 25.0
-	ca.auto_exposure_max_sensitivity = 3200.0
-	ca.auto_exposure_scale = 0.5
-	ca.auto_exposure_speed = 0.5
-	cam.attributes = ca
+	WorldSky.apply_exposure(cam, auto_exposure, OS.get_cmdline_user_args())
 
 
 func _apply_gameplay() -> void:

@@ -1,5 +1,6 @@
 extends Node
 ## 仅由显式调试参数创建。测试从宿主读取实际节点，不另建游戏状态。
+const WorldTravel := preload("res://scripts/world/world_travel.gd")
 const CityScript := preload("res://scripts/settlements/city.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
@@ -540,7 +541,7 @@ func _world_stats() -> void:
 		var par := String(w.get("parent", ""))
 		var extra := ""
 		if is_wet:
-			var sn: Vector2 = world._snap_to_land(ll)
+			var sn: Vector2 = WorldTravel.snap_to_land(ll)
 			extra = "  ← 落水，旅行会吸附到 %.3f,%.3f（%s）" % [
 					sn.x, sn.y, "已上岸" if not TG.is_water(sn.x, sn.y) else "仍是水"]
 		print("  T%d %-10s %8.2f,%7.2f h=%5.0f %-6s %-5s%s%s"
@@ -582,19 +583,19 @@ func open_map_probes() -> void:
 	if world._flags.has("--pickcenter"):
 		# 调试：打印"屏幕中心点到了什么"，用来校验 _poi_pick 的优先级和半径
 		atlas._pick_probe()
-	if world._debug_citypanel != "":
-		var idx := int(world._debug_citypanel)
+	if world.options.citypanel != "":
+		var idx := int(world.options.citypanel)
 		var cs := TG.cities()
 		if idx >= 0 and idx < cs.size():
 			atlas.destination.open_city(cs[idx])
-	if world._debug_sitepanel != "":
-		var si := int(world._debug_sitepanel)
+	if world.options.sitepanel != "":
+		var si := int(world.options.sitepanel)
 		var ss := TG.sites()
 		if si >= 0 and si < ss.size():
 			atlas.destination.open_site({"ll": Vector2(float(ss[si]["lon"]), float(ss[si]["lat"])),
 					"site": ss[si]})
-	if world._debug_countypanel != "":
-		var ci := int(world._debug_countypanel)
+	if world.options.countypanel != "":
+		var ci := int(world.options.countypanel)
 		var cl := TG.counties()
 		if ci >= 0 and ci < cl.size():
 			atlas.destination.open_county({"ll": cl[ci]["ll"], "county": cl[ci]})

@@ -5,6 +5,8 @@ signal message_requested(text: String)
 signal changed
 
 const Ink := preload("res://scripts/ui/map/map_ink.gd")
+const Palace := preload("res://scripts/ui/common/palace_ui.gd")
+const Field := preload("res://scripts/ui/common/field_ink.gd")
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const PlaceIndex := preload("res://scripts/ui/map/place_index.gd")
 var _last_panel := ""      # 上一次点开的聚落名（持久化到 user://）
@@ -16,6 +18,8 @@ var _debug_fresh := false
 var _point := Vector2.INF
 var _name := ""
 var _city_radius := -1.0
+var origin := Vector2.INF
+var _last_size := Vector2.ZERO
 
 
 func build(layer: CanvasLayer, index: PlaceIndex, fresh: bool) -> void:
@@ -23,126 +27,135 @@ func build(layer: CanvasLayer, index: PlaceIndex, fresh: bool) -> void:
 	_debug_fresh = fresh
 	ui_layer = layer
 	city_panel = Control.new()
-	# 贴右上角（不随地图缩放移动）
-	city_panel.anchor_left = 1.0
-	city_panel.anchor_top = 0.0
-	city_panel.anchor_right = 1.0
-	city_panel.anchor_bottom = 0.0
-	city_panel.offset_left = -316.0
-	city_panel.offset_top = 8.0
-	city_panel.offset_right = -16.0
-	city_panel.offset_bottom = 438.0
+	city_panel.name = "Destination"
+	city_panel.hide()
 	city_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	city_panel.visible = false
+	city_panel.mouse_force_pass_scroll_events = false
 	ui_layer.add_child(city_panel)
-	var cp_bg := Panel.new()
-	cp_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var cp_st := StyleBoxFlat.new()
-	cp_st.bg_color = Color(0.12, 0.10, 0.07, 0.97)
-	cp_st.border_color = Color(0.62, 0.50, 0.28)
-	cp_st.set_border_width_all(2)
-	cp_st.set_corner_radius_all(3)
-	cp_bg.add_theme_stylebox_override("panel", cp_st)
-	city_panel.add_child(cp_bg)
-	var cp_title := Label.new()
-	cp_title.name = "Title"
-	cp_title.position = Vector2(0, 12)
-	cp_title.size = Vector2(300, 34)
-	cp_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cp_title.add_theme_font_size_override("font_size", 22)
-	cp_title.add_theme_color_override("font_color", Color(0.94, 0.84, 0.58))
-	city_panel.add_child(cp_title)
-	# 副标题：关城/邑的类别与年代（城市与村庄留空）
-	var cp_sub := Label.new()
-	cp_sub.name = "Sub"
-	# 展示图（定居点详情页的图，之后按配置表的 image 字段换）
-	var cp_pic := TextureRect.new()
-	cp_pic.name = "Pic"
-	cp_pic.position = Vector2(16, 64)
-	cp_pic.size = Vector2(268, 146)
-	cp_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	cp_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	cp_pic.texture = Ink.icon("city")
-	city_panel.add_child(cp_pic)
-	cp_sub.position = Vector2(0, 46)
-	cp_sub.size = Vector2(300, 16)
-	cp_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cp_sub.clip_text = true
-	cp_sub.add_theme_font_size_override("font_size", 12)
-	cp_sub.add_theme_color_override("font_color", Color(0.74, 0.66, 0.50))
-	city_panel.add_child(cp_sub)
-	var cp_desc := Label.new()
-	cp_desc.name = "Desc"
-	cp_desc.position = Vector2(18, 220)
-	cp_desc.size = Vector2(264, 78)
-	cp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cp_desc.add_theme_font_size_override("font_size", 14)
-	cp_desc.add_theme_color_override("font_color", Color(0.80, 0.73, 0.58))
-	city_panel.add_child(cp_desc)
-	for i in 2:
-		var b := Button.new()
-		b.name = "Opt%d" % i
-		b.position = Vector2(24, 244 + i * 50)
-		b.size = Vector2(252, 38)
-		b.add_theme_font_size_override("font_size", 17)
-		b.add_theme_color_override("font_color", Color(0.90, 0.82, 0.60))
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color(0.20, 0.16, 0.11, 0.95)
-		bs.border_color = Color(0.46, 0.37, 0.22)
-		bs.set_border_width_all(1)
-		b.add_theme_stylebox_override("normal", bs)
-		var bh := bs.duplicate() as StyleBoxFlat
-		bh.bg_color = Color(0.42, 0.24, 0.15, 0.98)
-		bh.border_color = Color(0.72, 0.58, 0.32)
-		b.add_theme_stylebox_override("hover", bh)
-		b.add_theme_stylebox_override("pressed", bh)
-		city_panel.add_child(b)
-	city_panel.get_node("Opt0").text = "快速前往"
-	city_panel.get_node("Opt1").text = "查看详情"
-	city_panel.get_node("Opt0").pressed.connect(func() -> void: _city_go("street"))
-	city_panel.get_node("Opt1").pressed.connect(func() -> void: _city_go("yamen"))
-	city_panel.visible = false
+	city_panel.draw.connect(_paint)
+	_caption("Title",40,Palace.PAPER,"script")
+	_caption("Sub",17,Palace.GOLD,"serif")
+	var pic := TextureRect.new()
+	pic.name = "Pic"
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	city_panel.add_child(pic)
+	var desc := _caption("Desc",18,Palace.TEXT,"serif")
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	desc.add_theme_constant_override("line_spacing",6)
+	desc.max_lines_visible = 3
+	_caption("Distance",22,Palace.GOLD,"serif")
+	_caption("Coordinates",15,Palace.MUTED,"body")
+	var street := Field.action(city_panel,"前往街道")
+	street.name = "Opt0"
+	street.pressed.connect(_city_go.bind("street"))
+	var yamen := Field.action(city_panel,"前往府衙",false)
+	yamen.name = "Opt1"
+	yamen.pressed.connect(_city_go.bind("yamen"))
+	var fold := Palace.button(city_panel,"收起  ›",17,"body")
+	fold.name = "Fold"
+	fold.pressed.connect(_fold)
+
+
+func _fold() -> void:
+	city_panel.hide()
+	changed.emit()
+
+
+func _caption(id: String, px: int, tint: Color, font: String) -> Label:
+	var label := Palace.label(city_panel,"",px,tint,font)
+	label.name = id
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	return label
 
 
 func position_panel(vs: Vector2) -> void:
-	if city_panel == null or not city_panel.visible:
+	if city_panel == null or not city_panel.visible or vs == _last_size or vs.y <= 1:
 		return
-	var sz := city_panel.size
-	# 贴地图内容区右上角
-	var p := Vector2(vs.x - sz.x - 16.0, 16.0)
-	p.x = clampf(p.x, 8.0, maxf(8.0, vs.x - sz.x - 8.0))
-	p.y = clampf(p.y, 8.0, maxf(8.0, vs.y - sz.y - 8.0))
-	city_panel.position = p
+	_last_size = vs
+	# 固定阅读宽度，按视口等比缩放。4:3、宽屏和小窗口都为底图留出空间。
+	var k := minf(vs.x / 1320.0, vs.y / 810.0)
+	var h := vs.y/k
+	city_panel.size = Vector2(362,h)
+	city_panel.scale = Vector2.ONE*k
+	city_panel.position = Vector2(vs.x-362*k,0).round()
+	Palace.at(city_panel.get_node("Fold"),258,23,84,38)
+	Palace.at(city_panel.get_node("Title"),31,84,302,62)
+	Palace.at(city_panel.get_node("Sub"),33,149,302,32)
+	Palace.at(city_panel.get_node("Pic"),32,203,300,175)
+	Palace.at(city_panel.get_node("Desc"),33,408,298,97)
+	Palace.at(city_panel.get_node("Distance"),33,h-269,300,41)
+	Palace.at(city_panel.get_node("Coordinates"),33,h-221,300,30)
+	Palace.at(city_panel.get_node("Opt0"),32,h-149,300,54)
+	Palace.at(city_panel.get_node("Opt1"),32,h-81,300,50)
+	city_panel.queue_redraw()
+
+
+func _paint() -> void:
+	var h := city_panel.size.y
+	Field.fade(city_panel,Rect2(-22,0,22,h),Color("0b141300"),Color("0b14135e"))
+	Field.fade(city_panel,Rect2(0,0,362,h),Color("172522fa"),Color("0d1514fd"),true)
+	city_panel.draw_line(Vector2(1,0),Vector2(1,h),Palace.BRASS,1.5)
+	Field.seal(city_panel,Vector2(33,20),"地志",.94)
+	Palace.rule(city_panel,Vector2(78,43),Vector2(248,43),.72,false)
+	Palace.rule(city_panel,Vector2(33,h-291),Vector2(331,h-291),.7)
+	city_panel.draw_rect(Rect2(29,200,306,181),Color(Palace.BRASS,.64),false,1)
+	Palace.rule(city_panel,Vector2(32,h-170),Vector2(331,h-170),.54,false)
+
+
+func _set_text(id: String, value: String) -> void:
+	var label := city_panel.get_node(id) as Label
+	label.text = value
+	label.tooltip_text = value if value.length()>14 else ""
+
+
+static func distance_text(a: Vector2, b: Vector2) -> String:
+	var metres := TG.distance_m(a.x,a.y,b.x,b.y)
+	if metres < 1000:
+		return "%d 米" % roundi(metres)
+	return "%.1f 公里" % (metres/1000.0) if metres<100000 else "%d 公里" % roundi(metres/1000.0)
+
+
+static func coordinates(point: Vector2) -> String:
+	return "%s %.3f°　%s %.3f°" % ["西经" if point.x<0 else "东经",absf(point.x),
+			"南纬" if point.y<0 else "北纬",absf(point.y)]
 
 
 func _select(title: String, point: Vector2, action: String, subtitle := "", radius := -1.0) -> void:
 	_name = title
 	_point = point
 	_city_radius = radius
-	(city_panel.get_node("Title") as Label).text = title
-	(city_panel.get_node("Sub") as Label).text = subtitle
-	(city_panel.get_node("Desc") as Label).text = ""
+	_set_text("Title",title)
+	_set_text("Sub",subtitle)
+	_set_text("Desc","")
+	_set_text("Distance","距此  "+distance_text(origin,point) if origin.is_finite() else "所在方位")
+	_set_text("Coordinates",coordinates(point))
 	var pic := city_panel.get_node("Pic") as TextureRect
-	pic.texture = null
-	pic.hide()
+	pic.texture = Ink.icon("default")
+	pic.visible = pic.texture != null
 	(city_panel.get_node("Opt0") as Button).text = action
 	(city_panel.get_node("Opt1") as Button).visible = radius >= 0.0
 	ui_layer.move_child(city_panel, ui_layer.get_child_count() - 1)
-	city_panel.offset_bottom = 356.0
 	city_panel.show()
+	position_panel(ui_layer.get_viewport().get_visible_rect().size)
+	Palace.show_in(pic)
 	changed.emit()
 
 
 func open_city(c: Dictionary) -> void:
 	var nm := str(c["name"])
-	_select(nm, Vector2(float(c["lon"]), float(c["lat"])), "快速前往", "", float(c["radius"]))
+	_select(nm, Vector2(float(c["lon"]), float(c["lat"])), "前往街道", "城", float(c["radius"]))
 	_save_last_panel(nm)
 	places.refresh()
 	_settle_fill_panel_row(places.by_name.get(nm, {}))
 
 
 func open_village(v: Dictionary) -> void:
-	_select(str(v["name"]), v["ll"], "进村")
+	_select(str(v["name"]), v["ll"], "进村", "村落")
 
 
 func open_place(title: String, subtitle: String, ll: Vector2) -> void:
@@ -218,39 +231,21 @@ func _settle_fill_panel_row(row: Dictionary) -> void:
 	if img_name.ends_with(".png"):
 		img_name = img_name.substr(0, img_name.length() - 4)
 	var pic := city_panel.get_node("Pic") as TextureRect
-	if pic != null:
-		var tex := Ink.icon(img_name)
+	var tex := Ink.icon(img_name)
+	if tex != null:
 		pic.texture = tex
-		pic.visible = tex != null
-	var par := str(row.get("parent", ""))
-	var reg := str(row.get("region", ""))
-	var desc := city_panel.get_node("Desc") as Label
-	if desc != null:
-		var note := str(row.get("note", ""))
-		if note == "<null>":
-			note = ""
-		desc.text = note
-	var sub := city_panel.get_node("Sub") as Label
-	if sub != null:
-		# 外文名放最前（中文名下面一行小字的效果），再接 势力 · 类型 · 答法
-		var fac := str(row.get("faction", ""))
-		var ans := str(row.get("answer", ""))
-		var orig := str(row.get("name_orig", ""))
-		var bits: Array = []
-		if orig != "" and orig != "<null>":
-			bits.append(orig)
-		if fac != "" and fac != "<null>":
-			bits.append(fac)
-		var kd_show := _kind_label(row)
-		if kd_show != "" and kd_show != "<null>":
-			bits.append(kd_show)
-		if ans != "" and ans != "<null>" and ans != "—":
-			bits.append("答法「%s」" % ans)
-		if par != "" and par != "<null>":
-			bits.append(par)
-		if reg != "" and reg != "<null>":
-			bits.append(reg)
-		sub.text = " · ".join(bits)
+		pic.show()
+	var tags := PackedStringArray()
+	for value in [row.get("faction"), _kind_label(row), row.get("parent"), row.get("region")]:
+		if value != null and str(value) not in ["","—",_name] and not tags.has(str(value)):
+			tags.append(str(value))
+	_set_text("Sub"," · ".join(tags))
+	# 不将策划备注、答法和内部评级放进地志。
+	var lines := PackedStringArray()
+	for value in [row.get("name_orig"),row.get("role")]:
+		if value != null and str(value) not in ["","—",_name]:
+			lines.append(str(value))
+	_set_text("Desc","\n".join(lines))
 
 
 ## kind → 详情图（settle_images/<ascii>.png）。表里 image 有值时以表为准。

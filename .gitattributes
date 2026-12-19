@@ -18,3 +18,6 @@
 *.xlsx binary
 *.ttf binary
 *.otf binary
+*.gz binary
+*.res binary
+*.scn binary

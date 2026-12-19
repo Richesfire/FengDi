@@ -140,6 +140,7 @@ func _run() -> void:
 			total += 1
 			_check(node.animation == _kit.clip_for(state), "应用 " + state)
 	_check(total >= 57, "步行、待机、攻击、剑挡、连招和中段衔接")
+	_check_mount_copy()
 	_check_midpoints()
 	await _shot("SwordShield")
 	await _shot("Carried", Vector3(1.9, 1.5, 3.7))
@@ -359,14 +360,30 @@ func _exercise_hit(label: String) -> void:
 	_check(_hero.kit_ready() and _hero.weapon_hitbox.disabled, label + "真实接触后回到可切换状态")
 
 
+func _check_mount_copy() -> void:
+	var source := Animation.new()
+	source.loop_mode = Animation.LOOP_LINEAR
+	var library := AnimationLibrary.new()
+	library.add_animation(&"mount", source)
+	Motion.CharacterMotion.prepare_mount(library, &"mount")
+	_check(source.loop_mode == Animation.LOOP_LINEAR, "上马处理不改共享原件")
+	_check(library.get_animation(&"mount").loop_mode == Animation.LOOP_NONE and library.has_animation(&"mount_rev"), "上下马各播放一次")
+
+
 func _check_midpoints() -> void:
-	for key: String in _kit.SET.get_animation_list():
-		if not key.begins_with("dsj_attack_combo_raise_"):
+	var library := _kit._ap.get_animation_library(&"")
+	var groups := {}
+	for key: String in library.get_animation_list():
+		if not key.contains("_attack_combo_raise_") or key.ends_with("_mid"):
 			continue
-		var src := _kit.SET.get_animation(key)
-		var clip := _kit._ap.get_animation(key + "_mid")
+		groups[key.get_slice("_attack_combo_raise_", 0)] = true
+		if not library.has_animation(key + "_mid"):
+			_check(false, "缺少连招中段 " + key)
+			continue
+		var src := library.get_animation(key)
+		var clip := library.get_animation(key + "_mid")
 		var t := float(_hero.combo_mid_start_ratio) * src.length
-		var ok := clip.get_track_count() == src.get_track_count()
+		var ok := clip.get_track_count() == src.get_track_count() and is_equal_approx(clip.length, src.length - t)
 		for track in clip.get_track_count():
 			if clip.track_get_key_count(track) == 0 or clip.track_get_key_time(track,0) > 0.0001:
 				ok = false
@@ -375,7 +392,9 @@ func _check_midpoints() -> void:
 				ok = ok and clip.position_track_interpolate(track,0).distance_to(src.position_track_interpolate(track,t)) < 0.0001
 			else:
 				ok = ok and absf(clip.rotation_track_interpolate(track,0).dot(src.rotation_track_interpolate(track,t))) > 0.99999
-		_check(ok, "中段每条轨道有准确的起始姿态 " + key)
+		_check(ok, "中段时长和各轨起始姿态正确 " + key)
+	for style in ["s", "dsj", "fd_pole", "fd_polearm", "fd_lance", "fd_fist"]:
+		_check(groups.has(style), "已检查连招动作组 " + style)
 
 
 func _exercise_guard(guard: String, matched: bool) -> void:

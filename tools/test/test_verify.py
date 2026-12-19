@@ -80,7 +80,22 @@ class VerificationTests(unittest.TestCase):
             self.assertTrue(cases)
             for check in cases:
                 self.assertIn("--fresh", check.args)
-                self.assertTrue(check.args[1].startswith("res://tests/"))
+                if check.name == "bakebench":
+                    self.assertEqual(group, "stream")
+                    self.assertEqual(check.args, ("--", "--fresh", "--bakebench", "--nocache"))
+                else:
+                    self.assertTrue(check.args[1].startswith("res://tests/"))
+
+    def test_bakebench_requires_loaded_elevation_and_all_tiles(self):
+        args = verify.parse_args(["--stream", "--only", "bakebench"])
+        check, = verify.checks(args, self.game)
+        height = "[地形] 真源就绪：底图 268435456 字节，山体特征 80 条\n"
+        full = "[bench] bake_ms=12450  texel/s=42120  tiles=2088/2088"
+        self.assertTrue(verify.passed(check, 0, height + full))
+        self.assertFalse(verify.passed(check, 0, full))
+        self.assertFalse(verify.passed(check, 0, height.replace("268435456", "0") + full))
+        self.assertFalse(verify.passed(check, 0, height + full.replace("2088/", "208/")))
+        self.assertFalse(verify.passed(check, 0, height + full.replace("2088", "0")))
 
 
 if __name__ == "__main__":

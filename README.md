@@ -4,7 +4,9 @@
 
 ## 开始游戏
 
-Windows 双击根目录的 `Play.bat`。也可用 Godot 4.7.2 打开 `game/project.godot`。首次运行前按 [数据说明](DATA.md) 核对大文件。若自动查找不到引擎，设置 `GODOT_EXE` 指向可执行文件。`Play.bat --check` 只显示解析到的位置。
+Windows 安装 Godot 4.7.2 后双击根目录的 `Play.bat`。首次启动自动从 `game/world_data` 校验并还原地形、地图，再在后台导入资源，完成后直接进游戏。后续启动复用本机缓存。也可以把 Godot 可执行文件放在 `Play.bat` 旁，或设置 `GODOT_EXE`。脚本还可查找 PATH 和常用 Steam 目录。
+
+`Play.bat --check` 检查路径，`Play.bat --prepare` 单独准备资源并刷新导入。维护工程时可直接打开 `game/project.godot`，主场景首次运行也会补齐缺失的世界数据。详见[数据说明](DATA.md)。
 
 首页右侧的菱形选择关中、漠北、爱琴或尼罗。左侧菜单区画面静止，鼠标移到右侧后，近景向左移动最多，远景移动最少。开启减弱动效可关闭平移与渐变。切换风景只影响首页画面。
 
@@ -97,7 +99,7 @@ python tools/verify.py --stream
 | `python tools/verify.py --stream` | 全球地貌、近地网格、河网、草岩、远飞及读档定位 |
 | `python tools/verify.py --smoke` | 九名人物与栗马外观、动作场八项操作 |
 | `python tools/verify.py --gameplay` | 装备、招式、界面、城务与随军场景 |
-| `python tools/verify.py --world` | 时间、军队、招募与战败恢复 |
+| `python tools/verify.py --world` | 时间、昼夜与世界界面、旅行、军队、招募与战败恢复 |
 | `python tools/verify.py --stream --only ground_detail_test,terrain_grid_test` | 只复查指定项目 |
 | `python -m unittest discover -s tools/test` | 资源路径、源包读取、验证与发布工具 |
 | `python tools/check_export_data.py --strict` | 外置文件、资源清单与导出预设 |

@@ -289,7 +289,7 @@ func enable_loadout() -> void:
 	if loadout != null:
 		return
 	loadout = Loadout.new()
-	loadout.setup(self, skeleton, animation_tree)
+	loadout.setup(self, skeleton, animation_tree, combo_mid_start_ratio)
 
 
 func apply_equipment(incoming: float, outgoing: float, stride: float) -> void:
@@ -318,7 +318,7 @@ func _ready():
 	if animation_tree:
 		# 树的动作节点会随本角色的战斗姿态切换，不能改到 PackedScene 或另一位角色。
 		animation_tree.tree_root = animation_tree.tree_root.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
-		CharacterMotion.install(animation_tree.get_node(animation_tree.anim_player))
+		var library := CharacterMotion.install(animation_tree.get_node(animation_tree.anim_player))
 		move_sm = animation_tree.get("parameters/move_state/playback")
 		attack_sm = animation_tree.get("parameters/attack_state/playback")
 		# 用 tree_root 可靠获取 body_blend(Blend2) 节点（parameters/body_blend 方式可能返回 null）
@@ -331,7 +331,7 @@ func _ready():
 				tree.connect_node("rebound", 0, "attack_state")
 				tree.connect_node("body_blend", 1, "rebound")
 			# 运行时给 move 状态机加上马/下马状态，并生成倒放的 mount_rev（不改 .tscn）
-			_ensure_mount_states(tree.get_node("move_state"))
+			_ensure_mount_states(tree.get_node("move_state"), library)
 			if tree.has_node("attack_state"):
 				_attack_sm_node = tree.get_node("attack_state") as AnimationNodeStateMachine
 				var empty_hit := AnimationNodeAnimation.new()
@@ -353,7 +353,7 @@ func _ready():
 						trans.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
 						_attack_sm_node.add_transition(from_state, to_state, trans)
 						_combo_recover_transitions.append(trans)
-				_setup_combo_raises()
+				_setup_combo_raises(library)
 				_disable_block_auto_transitions()
 				_setup_ride_attack_anims(tree.get_node("attack_state"))
 		print("[player] body_blend 节点 = ", blend_node)
@@ -881,7 +881,7 @@ func _add_combo_transition(from_state: StringName, to_state: StringName, fade: f
 	_attack_sm_node.add_transition(from_state, to_state, trans)
 	_combo_raise_transitions.append(trans)
 
-func _setup_combo_raises() -> void:
+func _setup_combo_raises(library: AnimationLibrary) -> void:
 	var dirs: Array[String] = ["left", "right", "up", "thrust"]
 	var fade: float = 0.15
 	var idx: int = 0
@@ -900,11 +900,10 @@ func _setup_combo_raises() -> void:
 			_add_combo_transition(combo_state, &"hit_empty", 0.15)
 			_add_combo_transition(combo_state, &"death", 0.15)
 			_add_combo_transition(combo_state, &"idle_weapon", 0.15)
-			var mid_anim_name: String = "s_attack_combo_raise_%s_to_%s_mid" % [from_dir, to_dir]
 			var mid_state: StringName = StringName("attack_combo_raise_%s_to_%s_mid" % [from_dir, to_dir])
-			if _make_mid_animation(mid_anim_name):
+			if CharacterMotion.ensure_mid(library, node.animation, combo_mid_start_ratio):
 				var mid_node := AnimationNodeAnimation.new()
-				mid_node.animation = StringName(mid_anim_name)
+				mid_node.animation = StringName(String(node.animation) + "_mid")
 				_attack_sm_node.add_node(mid_state, mid_node, Vector2(1500, 900 + idx * 110))
 				_add_combo_transition(StringName("attack_" + from_dir + "_recover"), mid_state, 0.15)
 				_add_combo_transition(mid_state, StringName("attack_" + to_dir + "_swing"), 0.15)
@@ -915,46 +914,6 @@ func _setup_combo_raises() -> void:
 				_add_combo_transition(mid_state, &"death", 0.15)
 				_add_combo_transition(mid_state, &"idle_weapon", 0.15)
 			idx += 1
-
-func _make_mid_animation(anim_name: String) -> bool:
-	if animation_tree == null or animation_tree.anim_player == NodePath(""):
-		return false
-	var ap: AnimationPlayer = animation_tree.get_node_or_null(animation_tree.anim_player) as AnimationPlayer
-	if ap == null:
-		return false
-	if ap.has_animation(anim_name):
-		return true
-	var src_name: String = anim_name.trim_suffix("_mid")
-	if not ap.has_animation(src_name):
-		return false
-	var src: Animation = ap.get_animation(src_name)
-	if src == null:
-		return false
-	var mid: float = src.length * clampf(combo_mid_start_ratio, 0.0, 0.95)
-	var out: Animation = src.duplicate(true)
-	for t in out.get_track_count():
-		var count: int = out.track_get_key_count(t)
-		if count == 0:
-			continue
-		# 裁切点不一定是关键帧。先采样原轨，保留仅一个键的位移或缩放，避免切入时复位。
-		var first: Variant = null
-		match src.track_get_type(t):
-			Animation.TYPE_POSITION_3D: first = src.position_track_interpolate(t, mid)
-			Animation.TYPE_ROTATION_3D: first = src.rotation_track_interpolate(t, mid)
-			Animation.TYPE_SCALE_3D: first = src.scale_track_interpolate(t, mid)
-		for k in range(count - 1, -1, -1):
-			if out.track_get_key_time(t, k) < mid:
-				out.track_remove_key(t, k)
-		for k in out.track_get_key_count(t):
-			out.track_set_key_time(t, k, out.track_get_key_time(t, k) - mid)
-		if first != null:
-			out.track_insert_key(t, 0.0, first)
-	out.length = maxf(src.length - mid, 0.001)
-	var libs: Array[StringName] = ap.get_animation_library_list()
-	if libs.is_empty():
-		return false
-	ap.get_animation_library(libs[0]).add_animation(anim_name, out)
-	return true
 
 func _disable_block_auto_transitions() -> void:
 	if _attack_sm_node == null:
@@ -991,27 +950,17 @@ func _set_ride_attack_anims(use_ride: bool) -> void:
 				anim = ride_anim
 		node.animation = anim
 
-func _ensure_mount_states(machine) -> void:
-	# 运行时给 move 状态机加上马/下马状态；并生成倒放的 mount_rev（不改 .tscn）
-	var ap: AnimationPlayer = null
-	if animation_tree.anim_player != NodePath(""):
-		ap = animation_tree.get_node_or_null(animation_tree.anim_player) as AnimationPlayer
+func _ensure_mount_states(machine, library: AnimationLibrary) -> void:
 	# 上马基础动画：新资源有 mount_left/right；旧资源回退 mount
 	var mount_bases: Array[StringName] = []
-	if ap:
-		if ap.has_animation("mount_left"):
-			mount_bases.append(&"mount_left")
-			if ap.has_animation("mount_right"):
-				mount_bases.append(&"mount_right")
-		elif ap.has_animation("mount"):
-			mount_bases.append(&"mount")
-		for base in mount_bases:
-			ap.get_animation(base).loop_mode = Animation.LOOP_NONE
-			var rev_name: StringName = StringName(String(base) + "_rev")
-			if not ap.has_animation(rev_name):
-				var libs := ap.get_animation_library_list()
-				if libs.size() > 0:
-					ap.get_animation_library(libs[0]).add_animation(String(rev_name), _make_reversed(ap.get_animation(base)))
+	if library.has_animation("mount_left"):
+		mount_bases.append(&"mount_left")
+		if library.has_animation("mount_right"):
+			mount_bases.append(&"mount_right")
+	elif library.has_animation("mount"):
+		mount_bases.append(&"mount")
+	for base in mount_bases:
+		CharacterMotion.prepare_mount(library, base)
 	if machine == null:
 		return
 	var state_names: Array[String] = []
@@ -1035,12 +984,9 @@ func _ensure_mount_states(machine) -> void:
 			var node := machine.get_node(s) as AnimationNodeAnimation
 			if node:
 				_ride_state_nodes[s] = node
-		if ap and ap.has_animation(s):
-			var right_name: StringName = StringName(s + "_right")
-			if not ap.has_animation(right_name):
-				var libs := ap.get_animation_library_list()
-				if libs.size() > 0:
-					ap.get_animation_library(libs[0]).add_animation(String(right_name), _make_right_ride(ap.get_animation(s)))
+		var right_name := StringName(s + "_right")
+		if library.has_animation(s) and not library.has_animation(right_name):
+			library.add_animation(right_name, CharacterMotion.right_ride(library.get_animation(s)))
 	# 4 个骑乘态之间加交叉淡化转场（0.3s）→ travel 切换时渐变
 	var ride_states := ["ride_walk", "ride_trot", "ride_gallop"]
 	for from_name in ride_states:
@@ -1078,34 +1024,6 @@ func _ensure_mount_states(machine) -> void:
 				t3.xfade_time = 0.2
 				t3.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
 				machine.add_transition(rev, to_name, t3)
-
-func _make_reversed(src: Animation) -> Animation:
-	var rev := Animation.new()
-	rev.length = src.length
-	rev.loop_mode = Animation.LOOP_NONE
-	for t in src.get_track_count():
-		var idx: int = rev.add_track(src.track_get_type(t))
-		rev.track_set_path(idx, src.track_get_path(t))
-		var kc: int = src.track_get_key_count(t)
-		for k in kc:
-			var sk: int = kc - 1 - k                      # 倒序取源键 → 插入时间递增，避免乱序
-			var nt: float = src.length - src.track_get_key_time(t, sk)
-			rev.track_insert_key(idx, nt, src.track_get_key_value(t, sk))
-	return rev
-
-func _make_right_ride(src: Animation) -> Animation:
-	# 右侧骑乘：镜像 Hips 的横向位置，匹配 SeatRight 上的右侧上马末帧
-	var out: Animation = src.duplicate(true)
-	for t in out.get_track_count():
-		if not String(out.track_get_path(t)).ends_with("Skeleton3D:Hips"):
-			continue
-		if out.track_get_type(t) != Animation.TYPE_POSITION_3D:
-			continue
-		for k in out.track_get_key_count(t):
-			var v: Vector3 = out.track_get_key_value(t, k)
-			v.x = -v.x
-			out.track_set_key_value(t, k, v)
-	return out
 
 func _set_ride_anim_side(side: int) -> void:
 	for s in _ride_state_nodes.keys():

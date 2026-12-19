@@ -2,7 +2,9 @@
 
 ## 本地恢复
 
-游戏在 `game/data/` 直接读取运行数据。仓库保留代码、配置、模型和贴图，但部分大型高程、地图及河网文件不随 Git 分发。迁移机器时先恢复与当前版本匹配的完整数据副本，再执行 `python tools/check_export_data.py --strict` 核对文件、图集、地貌表和导出预设。
+完整检出后用 `Play.bat` 直接启动，或运行 `Play.bat --prepare` 只准备数据和导入资源。首次启动读取 `game/world_data/manifest.json` 和 20 个 gzip 分卷，将十份高程、掩膜、地貌与地图栅格还原到 `game/data`。分卷约 330 MiB。每卷和整份文件都检查 SHA-256。缺卷或校验失败时停止，已有本地文件不会被静默覆盖。河网 `generated/water_network.bin` 本身随 Git 保存。运行游戏不需要 Python、Blender、model 仓库或原始地理源包。
+
+手动恢复可运行 `python tools/world_data.py`。`--verify` 会逐卷解压、校验并核对本地内容。修改地形数据后，先核对原件，再执行 `python tools/world_data.py --pack`，检查清单和分卷变化。改过的栅格与随包数据不一致时，先备份自己的修改，移走需要重建的那一份再恢复。发布版继续使用可执行文件旁的 data，离线分卷不随正式游戏打包。
 
 | 位置 | 内容 |
 | --- | --- |

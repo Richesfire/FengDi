@@ -1037,21 +1037,21 @@ const LF_NAMES := LandformDb.NAMES
 const LF_SLOPE_DD := 0.0135
 
 
-## 线程本地缓存：工作线程各算各的，不共享、不加锁（GDScript 容器非线程安全）
+## 只有按线程查找或注册缓存时才加锁。锁在脚本初始化时建好，避免首批并行采样各自换锁。
 static var _tl_caches := {}
-static var _tl_mutex: Mutex = null
+static var _tl_mutex := Mutex.new()
+
 
 static func _tl(name: String) -> Dictionary:
-	if _tl_mutex == null:
-		_tl_mutex = Mutex.new()
-	_tl_mutex.lock()
 	var tid := OS.get_thread_caller_id()
 	var key := "%s@%d" % [name, tid]
+	_tl_mutex.lock()
 	if not _tl_caches.has(key):
 		_tl_caches[key] = {}
 	var d: Dictionary = _tl_caches[key]
 	_tl_mutex.unlock()
 	return d
+
 
 static func landform_kind(lon: float, lat: float, h: float) -> int:
 	# 按 0.005°（约 500 m）格子缓存：地貌类型在公里尺度上才变，

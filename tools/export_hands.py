@@ -1,4 +1,4 @@
-"""从 05 至 08 的变形指骨读取局部旋转，供 50 骨演武预览读取。主场景 20 骨动作无须附加指骨轨道。
+"""从 IAS 动作源 的变形指骨读取局部旋转，供 50 骨演武预览读取。主场景 20 骨动作无须附加指骨轨道。
 Blender -b --factory-startup --disable-autoexec -P export_hands.py -- SOURCE_FOLDER hands.json
 """
 import sys
@@ -11,7 +11,7 @@ from mathutils import Matrix, Quaternion
 
 def export(folder, dest):
     record = {"rate": 24, "sources": {}, "clips": {}}
-    for index in ("05", "06", "07", "08"):
+    for index in ("05", "06", "07", "08", "15", "16", "17"):
         src, = list(folder.glob(index + "_*.blend"))
         bpy.ops.wm.open_mainfile(filepath=str(src), load_ui=False, use_scripts=False)
         scene = bpy.context.scene

@@ -14,7 +14,6 @@ const ROPE := Color("c5a268")
 static var _frame: ArrayMesh
 static var _rim: ArrayMesh
 static var _parcels: ArrayMesh
-static var _coat: ArrayMesh
 var number := 0
 var _wheels: Array[MeshInstance3D] = []
 var _horse: Node3D
@@ -51,10 +50,7 @@ func setup(index: int) -> void:
 	_clip.add_animation_library(&"",library)
 	_clip.play(&"idle")
 	_clip.advance(0.0)
-	var coat := _horse.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
-	if _coat == null or _coat.get_surface_count() == 0:
-		_coat = _horse_mesh(coat.mesh)
-	coat.mesh = _coat
+	preload("res://action/scripts/actor_skin.gd").configure_horse(_horse.get_node("ma/Skeleton3D"))
 	# 车厢和拉车马分别挡路。牵引马不提供上马交互，也不能隔着马头打开车厢。
 	collision_layer = 1
 	collision_mask = 0
@@ -125,27 +121,6 @@ func _material() -> StandardMaterial3D:
 	m.vertex_color_is_srgb = true
 	m.roughness = 0.86
 	return m
-
-
-func _horse_mesh(base: Mesh) -> ArrayMesh:
-	var res := ArrayMesh.new()
-	for s in base.get_surface_count():
-		var data := base.surface_get_arrays(s)
-		var positions: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
-		var tint := PackedColorArray()
-		for p in positions:
-			var color := Color("916346") if p.y > 0.7 else Color("604434")
-			if p.y<0.19 or p.z< -1.025 or (p.y>1.47 and absf(p.x)<0.052 and p.z<0.8):
-				color = Color("302620")
-			elif p.z>1.27 and p.y<1.75:
-				color = Color("4e3b32")
-			elif p.z>1.0 and absf(p.x)<0.035:
-				color = Color("d8c7a5")
-			tint.append(color)
-		data[Mesh.ARRAY_COLOR] = tint
-		res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
-		res.surface_set_material(s,_material())
-	return res
 
 
 func _begin() -> void:

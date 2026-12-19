@@ -1,0 +1,162 @@
+{
+  "raw/dem.bin": {
+    "bytes": 16777216,
+    "sha256": "c84f86e0ace6e6aa4d8d11f2a1b4b4af82ee1a9d277463650331eca313b05de8",
+    "parts": [
+      {
+        "file": "dem.00.gz",
+        "bytes": 16777216,
+        "sha256": "c84f86e0ace6e6aa4d8d11f2a1b4b4af82ee1a9d277463650331eca313b05de8"
+      }
+    ]
+  },
+  "raw/dem2k.bin": {
+    "bytes": 268435456,
+    "sha256": "8d02115d2dbe337234ab1edee84ada4afd7ec4d781dbe6c24f8537b8c4e7f438",
+    "parts": [
+      {
+        "file": "dem2k.00.gz",
+        "bytes": 33554432,
+        "sha256": "263a604da02e379ea243f2e75a45f8f8b24db74512acc1b51eeea4c267cefea4"
+      },
+      {
+        "file": "dem2k.01.gz",
+        "bytes": 33554432,
+        "sha256": "56ad372a54521433adf227d0e9c55c380cc5b8c111fa8022f997053ba87b9848"
+      },
+      {
+        "file": "dem2k.02.gz",
+        "bytes": 33554432,
+        "sha256": "34fb2baa735bbd4cdd83f7bbdbddb53abbf45ecdc5caaddcef58803c4ef6bebb"
+      },
+      {
+        "file": "dem2k.03.gz",
+        "bytes": 33554432,
+        "sha256": "d180a09a5d42986320584caade4fe13c3ed320fb4d185f264f11aab87c649188"
+      },
+      {
+        "file": "dem2k.04.gz",
+        "bytes": 33554432,
+        "sha256": "f03c0afc638e88b2ba1b54b8fc9d82540df3912dda4f3e7d0e8ba5ce72b95a24"
+      },
+      {
+        "file": "dem2k.05.gz",
+        "bytes": 33554432,
+        "sha256": "d871f921375fb8d7737e9daafd69033310aae529cb36e7b404ce69f24bc6de64"
+      },
+      {
+        "file": "dem2k.06.gz",
+        "bytes": 33554432,
+        "sha256": "a87af92c4918f466420f2707fb13158406b57936efddf488dfebb64b0e4973ed"
+      },
+      {
+        "file": "dem2k.07.gz",
+        "bytes": 33554432,
+        "sha256": "b657e9d11b9af98c66b438603b90a7f35364a2ecec1481c46fce8bcb5daf1d02"
+      }
+    ]
+  },
+  "raw/dem_map.bin": {
+    "bytes": 67108864,
+    "sha256": "d9aa790a47ee52c980a9d66a87fcb2ee3112da3d9490ccbf765eb6973bdd8915",
+    "parts": [
+      {
+        "file": "dem_map.00.gz",
+        "bytes": 33554432,
+        "sha256": "b9a5ad8575cf5fe9f92977db37963bdc65415d9b08039954c1d67acaabac01ac"
+      },
+      {
+        "file": "dem_map.01.gz",
+        "bytes": 33554432,
+        "sha256": "10a4feb45e1487bddc6b938a7e93ed6515957f0e7e76eee48d69e7c6686fa2fa"
+      }
+    ]
+  },
+  "raw/dem_map_lo.bin": {
+    "bytes": 16777216,
+    "sha256": "3b43306c9d40a57de6af4afd1db0bbdc7db43d6d3a259507f8cac41677364fa9",
+    "parts": [
+      {
+        "file": "dem_map_lo.00.gz",
+        "bytes": 16777216,
+        "sha256": "3b43306c9d40a57de6af4afd1db0bbdc7db43d6d3a259507f8cac41677364fa9"
+      }
+    ]
+  },
+  "raw/land_mask.bin": {
+    "bytes": 8388608,
+    "sha256": "db3b3d8f163d48a3d6d7a72595475348a8e869ff8b4512a4a6f0dc973ccc68a4",
+    "parts": [
+      {
+        "file": "land_mask.00.gz",
+        "bytes": 8388608,
+        "sha256": "db3b3d8f163d48a3d6d7a72595475348a8e869ff8b4512a4a6f0dc973ccc68a4"
+      }
+    ]
+  },
+  "generated/landform_id.bin": {
+    "bytes": 33554432,
+    "sha256": "330a4c4923d1e4ca4a980e086bd890c11f76aa152fb96c0b0c2172ef7eb496cd",
+    "parts": [
+      {
+        "file": "landform_id.00.gz",
+        "bytes": 33554432,
+        "sha256": "330a4c4923d1e4ca4a980e086bd890c11f76aa152fb96c0b0c2172ef7eb496cd"
+      }
+    ]
+  },
+  "generated/map_color.bin": {
+    "bytes": 100663296,
+    "sha256": "5bfae44e5c6c51390d16de385b702f263859d943e591de91e5bce2ba9f1a27ca",
+    "parts": [
+      {
+        "file": "map_color.00.gz",
+        "bytes": 33554432,
+        "sha256": "3cb627730bc3a68da8b0f3e8da86f13c640895d30453e7631afb22f055feb0d8"
+      },
+      {
+        "file": "map_color.01.gz",
+        "bytes": 33554432,
+        "sha256": "f28754d86f2a652166d8d2714fc5280903fa678ebcb95ddded91df825f79bce7"
+      },
+      {
+        "file": "map_color.02.gz",
+        "bytes": 33554432,
+        "sha256": "cfcf82de5bf9598e608d3eb4a411a6509ac1597c691138dcf1262bb6712b8edf"
+      }
+    ]
+  },
+  "generated/map_shade.bin": {
+    "bytes": 33554432,
+    "sha256": "540fc7e272b0c91497af7d412e55955322f67c40b8ac54d2cb4c3241efac3c43",
+    "parts": [
+      {
+        "file": "map_shade.00.gz",
+        "bytes": 33554432,
+        "sha256": "540fc7e272b0c91497af7d412e55955322f67c40b8ac54d2cb4c3241efac3c43"
+      }
+    ]
+  },
+  "generated/region_guanzhong_300m.bin": {
+    "bytes": 12288000,
+    "sha256": "f576888ff064ff6cf9f561323bde0eec93f81456c1318bbc45cdea1f32faebc1",
+    "parts": [
+      {
+        "file": "region_guanzhong_300m.00.gz",
+        "bytes": 12288000,
+        "sha256": "f576888ff064ff6cf9f561323bde0eec93f81456c1318bbc45cdea1f32faebc1"
+      }
+    ]
+  },
+  "generated/region_taihang_300m.bin": {
+    "bytes": 6525356,
+    "sha256": "74986b95851874ce98112a73804289e2d671c2af680acece41dd1579c7813681",
+    "parts": [
+      {
+        "file": "region_taihang_300m.00.gz",
+        "bytes": 6525356,
+        "sha256": "74986b95851874ce98112a73804289e2d671c2af680acece41dd1579c7813681"
+      }
+    ]
+  }
+}

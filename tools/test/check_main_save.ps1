@@ -1,9 +1,15 @@
-﻿# 静态检查主存档。用 -Source 可在内存中检查变体，正常运行时只读 main.gd。
+﻿# 静态检查主存档。用 -Source 可在内存中检查变体，正常运行时检查 world_save.gd 及主场景入口。
 param([AllowEmptyString()][string] $Source)
 
 $ErrorActionPreference = 'Stop'
 if (-not $PSBoundParameters.ContainsKey('Source')) {
-    $Source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\game\scripts\core\main.gd') -Raw -Encoding UTF8
+    $main = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\game\scripts\core\main.gd') -Raw -Encoding UTF8
+    if ($main -cnotmatch '(?m)^func _save_game\(\) -> void:\s+_saves\._save_game\(\)' -or
+        $main -cnotmatch 'const WorldSave := preload\("res://scripts/world/world_save.gd"\)' -or
+        $main -cnotmatch 'var _saves := WorldSave.new\(self\)') {
+        throw '主场景未接入主存档写入'
+    }
+    $Source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\game\scripts\world\world_save.gd') -Raw -Encoding UTF8
 }
 $expectedVersion = 5
 if ($Source -cnotmatch ('(?m)^const\s+SAVE_VERSION\s*:?=\s*{0}[ \t]*(?:#.*)?\r?$' -f $expectedVersion)) {

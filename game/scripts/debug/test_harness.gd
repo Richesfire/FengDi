@@ -570,7 +570,7 @@ func _bug_test() -> void:
 	ok = ok and b1
 	print("[回归] 关图后恢复角色操作 → ", "OK" if b1 else "FAIL")
 	# 无档演练也走一次正式的初装选择，避免第一次打开行囊时弹出出身页。
-	if m._debug_fresh and m.recruitment.origin == "" and m.journey != null:
+	if m.options.fresh and m.recruitment.origin == "" and m.journey != null:
 		if not m.campaign.choose_origin("military", "taiwei"):
 			print("[回归] FAIL 无法选择演练出身")
 			ok = false
@@ -737,9 +737,9 @@ func _bug_test() -> void:
 	m.player.global_position.x += 60.0
 	await get_tree().create_timer(0.6).timeout
 	var mp := Vector2(m.player.global_position.x, m.player.global_position.z)
-	var b1e: bool = m._mini_pos.distance_to(mp) < 1.0
+	var b1e: bool = m.hud.minimap_position.distance_to(mp) < 1.0
 	ok = ok and b1e
-	print("[回归] 小地图跟随：记录点距玩家 %.1f m → %s" % [m._mini_pos.distance_to(mp), "OK" if b1e else "FAIL"])
+	print("[回归] 小地图跟随：记录点距玩家 %.1f m → %s" % [m.hud.minimap_position.distance_to(mp), "OK" if b1e else "FAIL"])
 
 	# 1d) 旅行到陆地：落点在地面、不穿地
 	var l0: float = m.terrain.center_lon + 0.3

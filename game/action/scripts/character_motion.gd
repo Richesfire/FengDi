@@ -7,9 +7,9 @@ const CLIPS = {
 	&"hit_weapon": preload("res://action/animations/hit_weapon.tres"),
 }
 
-static func install(ap: AnimationPlayer) -> void:
+static func install(ap: AnimationPlayer) -> AnimationLibrary:
 	var library := ap.get_animation_library(&"").duplicate(false) as AnimationLibrary
-	# 动画库已按角色复制。只覆盖修过的步态和起手，受击仍使用独立的动态副本。
+	# 动画库已按角色复制。从动作源载入完整步态、骑乘和双手剑，受击仍使用独立的动态副本。
 	for clip in REFINED.get_animation_list():
 		if library.has_animation(clip):
 			library.remove_animation(clip)
@@ -23,6 +23,89 @@ static func install(ap: AnimationPlayer) -> void:
 		library.add_animation(clip, local)
 	ap.remove_animation_library(&"")
 	ap.add_animation_library(&"", library)
+	return library
+
+
+## 只改当前角色的动画库。衔接从收势中途开始，首帧必须采到原片段的实际姿势。
+static func ensure_mid(library: AnimationLibrary, source: StringName, ratio: float) -> bool:
+	var name := StringName(String(source) + "_mid")
+	if library.has_animation(name):
+		return true
+	if not library.has_animation(source):
+		return false
+	var src := library.get_animation(source)
+	var mid: float = src.length * clampf(ratio, 0.0, 0.95)
+	var out: Animation = src.duplicate(true)
+	for t in out.get_track_count():
+		var count: int = out.track_get_key_count(t)
+		if count == 0:
+			continue
+		# 裁切点不一定是关键帧。先采样原轨，保留仅一个键的位移或缩放，避免切入时复位。
+		var first: Variant = null
+		match src.track_get_type(t):
+			Animation.TYPE_POSITION_3D: first = src.position_track_interpolate(t, mid)
+			Animation.TYPE_ROTATION_3D: first = src.rotation_track_interpolate(t, mid)
+			Animation.TYPE_SCALE_3D: first = src.scale_track_interpolate(t, mid)
+		for k in range(count - 1, -1, -1):
+			if out.track_get_key_time(t, k) < mid:
+				out.track_remove_key(t, k)
+		for k in out.track_get_key_count(t):
+			out.track_set_key_time(t, k, out.track_get_key_time(t, k) - mid)
+		if first != null:
+			out.track_insert_key(t, 0.0, first)
+	out.length = maxf(src.length - mid, 0.001)
+	return library.add_animation(name, out) == OK
+
+
+static func add_style(library: AnimationLibrary, clips: AnimationLibrary, prefix: String, ratio: float) -> void:
+	for label in clips.get_animation_list():
+		if not library.has_animation(label):
+			library.add_animation(label, clips.get_animation(label))
+		if String(label).begins_with(prefix + "_attack_combo_"):
+			ensure_mid(library, label, ratio)
+
+
+static func reversed_clip(src: Animation) -> Animation:
+	var rev := Animation.new()
+	rev.length = src.length
+	rev.loop_mode = Animation.LOOP_NONE
+	for t in src.get_track_count():
+		var idx: int = rev.add_track(src.track_get_type(t))
+		rev.track_set_path(idx, src.track_get_path(t))
+		var kc: int = src.track_get_key_count(t)
+		for k in kc:
+			var sk: int = kc - 1 - k                      # 倒序取源键 → 插入时间递增，避免乱序
+			var nt: float = src.length - src.track_get_key_time(t, sk)
+			rev.track_insert_key(idx, nt, src.track_get_key_value(t, sk))
+	return rev
+
+
+static func prepare_mount(library: AnimationLibrary, base: StringName) -> void:
+	var clip := library.get_animation(base)
+	# 库按角色独立，未改动的片段仍共享。仅在需要取消循环时复制。
+	if clip.loop_mode != Animation.LOOP_NONE:
+		clip = clip.duplicate() as Animation
+		clip.loop_mode = Animation.LOOP_NONE
+		library.remove_animation(base)
+		library.add_animation(base, clip)
+	var reverse := StringName(String(base) + "_rev")
+	if not library.has_animation(reverse):
+		library.add_animation(reverse, reversed_clip(clip))
+
+
+static func right_ride(src: Animation) -> Animation:
+	# 右侧骑乘：镜像 Hips 的横向位置，匹配 SeatRight 上的右侧上马末帧
+	var out: Animation = src.duplicate(true)
+	for t in out.get_track_count():
+		if not String(out.track_get_path(t)).ends_with("Skeleton3D:Hips"):
+			continue
+		if out.track_get_type(t) != Animation.TYPE_POSITION_3D:
+			continue
+		for k in out.track_get_key_count(t):
+			var v: Vector3 = out.track_get_key_value(t, k)
+			v.x = -v.x
+			out.track_set_key_value(t, k, v)
+	return out
 
 # Keep the original flinch, then match the equipped idle pose before layer release.
 static func _blend_back_to_guard(anim: Animation, idle: Animation) -> void:
@@ -74,4 +157,3 @@ static func capture(ap: AnimationPlayer, sk: Skeleton3D, clip: StringName, idle 
 				anim.track_set_key_value(track, key, q.slerp(original.track_get_key_value(track, key), weight))
 			else:
 				anim.track_set_key_value(track, key, current)
-

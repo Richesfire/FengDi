@@ -14,7 +14,7 @@ const THREADS := 6        # 烘焙线程数：16 逻辑核里留 10 给游戏/�
 const TEX_MIN_GAP := 100  # 两次纹理上传的最小间隔（ms）：以前每合一块就整张重传
 const APRON := 8          # 阴影差分需要的四周余量（texel）
 
-## 调试开关：main 启动时按命令行参数设一次（别在每个块里调 OS.get_cmdline_user_args）
+## 调试开关由 world_diagnostics.gd 在测速前统一设置。
 static var dbg_state := false
 static var dbg_bakelog := false
 ## 整张画布缓存：地形固定后，同一倍率+同一区域第二次打开直接读盘。
@@ -240,7 +240,7 @@ func cancel() -> void:
 
 ## 退出前等后台任务落地
 func wait() -> void:
-	if _gid != -1 and not WorkerThreadPool.is_group_task_completed(_gid):
+	if _gid != -1:
 		WorkerThreadPool.wait_for_group_task_completion(_gid)
 	_gid = -1
 
@@ -252,6 +252,8 @@ func start_full() -> void:
 
 
 func _start_full() -> void:
+	# 独立测速不会经过世界开局。提交并行采样前在主线程装入高程与海陆掩膜。
+	TG.ensure_loaded()
 	var n := 9
 	var cw := int(ceil(float(px_w) / float(n)))
 	var ch := int(ceil(float(px_h) / float(n)))

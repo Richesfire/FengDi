@@ -1,73 +1,101 @@
 extends CanvasLayer
-## 新局和快速旅行共用的遮罩。主场景只负责在工作开始和结束时挂载、释放。
+## 共享现有风物图。只显示主场景报告的阶段与进度，不模拟倒计时。
+const Ink := preload("res://scripts/ui/common/palace_ui.gd")
+const Field := preload("res://scripts/ui/common/field_ink.gd")
+const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
 var boot_label: Label
 var boot_bar: Control
+var _page: Control
+var _veil: Control
 var _boot_progress := 0.0
-var _boot_spin := 0.0
+var _phase := 0.0
+var _travel := false
+var _k := 1.0
 
 
 func _init() -> void:
 	layer = 200
-	var bg := ColorRect.new()
-	bg.color = Color(0.055, 0.048, 0.040)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-
-	boot_label = Label.new()
-	boot_label.add_theme_font_size_override("font_size", 24)
-	boot_label.add_theme_color_override("font_color", Color(0.88, 0.80, 0.62))
-	boot_label.set_anchors_preset(Control.PRESET_CENTER)
-	boot_label.position = Vector2(-220, 40)
-	boot_label.size = Vector2(440, 40)
-	boot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(boot_label)
-
+	_page = Control.new()
+	add_child(_page)
+	Ink.fill(_page)
+	_page.mouse_filter = Control.MOUSE_FILTER_STOP
+	var land := Scape.new()
+	land.quiet = true
+	_page.add_child(land)
+	_veil = Control.new()
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(_veil)
+	Ink.fill(_veil)
+	_veil.draw.connect(_paint.bind(_veil))
 	boot_bar = Control.new()
-	boot_bar.set_anchors_preset(Control.PRESET_CENTER)
-	boot_bar.position = Vector2(-220, -40)
-	boot_bar.size = Vector2(440, 60)
 	boot_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(boot_bar)
-	boot_bar.draw.connect(_draw_boot)
-
-	# 标题
-	var ttl := Label.new()
-	ttl.text = "秦末乱世"
-	ttl.add_theme_font_size_override("font_size", 40)
-	ttl.add_theme_color_override("font_color", Color(0.90, 0.82, 0.62))
-	ttl.set_anchors_preset(Control.PRESET_CENTER)
-	ttl.position = Vector2(-200, -170)
-	ttl.size = Vector2(400, 56)
-	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(ttl)
+	_page.add_child(boot_bar)
+	boot_bar.draw.connect(_progress)
+	boot_label = Ink.label(_page,"",18,Ink.TEXT,"serif")
+	boot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_page.resized.connect(_layout)
 
 
-func _process(delta: float) -> void:
-	_boot_spin += delta * 3.4
+func _ready() -> void:
+	_layout()
+	set_process(not Ink.reduced_motion)
+
+
+func _layout() -> void:
+	var vs := _page.size
+	_k = clampf(minf(vs.x/1340.0,vs.y/820.0),.54,2.6)
+	var left := vs.x*.073
+	var span := vs.x-2.0*left
+	Ink.at(boot_bar,left,vs.y-94*_k,span,30*_k)
+	Field.size_text(boot_label,20*_k,14)
+	Ink.at(boot_label,left,vs.y-163*_k,span-90*_k,63*_k)
 	boot_bar.queue_redraw()
 
 
-func _draw_boot() -> void:
-	if boot_bar == null:
+func _paint(c: Control) -> void:
+	var s := c.size
+	var k := _k
+	var x := s.x*.073
+	var y := s.y*.385
+	Field.fade(c,Rect2(0,0,s.x*.7,s.y),Color("0a1514c9"),Color("09131000"))
+	Field.fade(c,Rect2(0,s.y*.52,s.x,s.y*.48),Color("0f161500"),Color("080e0efa"),true)
+	var title := "行旅" if _travel else "锋镝"
+	Ink.text(c,title,Vector2(x-3*k,y),116*k,Color("f6e4c3"),"title")
+	Field.seal(c,Vector2(x+244*k,y-29*k),"在途" if _travel else "秦末",k)
+	Ink.rule(c,Vector2(x,y+80*k),Vector2(x+270*k,y+80*k))
+	Ink.text(c,"山河舆图" if not _travel else "山川驿路",Vector2(x,y+112*k),22*k,Ink.GOLD,"script")
+
+
+func _process(delta: float) -> void:
+	if Ink.reduced_motion:
+		set_process(false)
 		return
-	var w := 380.0
-	var x := (440.0 - w) * 0.5
-	var y := 34.0
-	# 进度条
-	boot_bar.draw_rect(Rect2(x, y, w, 8.0), Color(0.16, 0.13, 0.09, 0.95))
-	boot_bar.draw_rect(Rect2(x + 1, y + 1, (w - 2) * clampf(_boot_progress, 0.0, 1.0), 6.0),
-			Color(0.78, 0.62, 0.32))
-	boot_bar.draw_rect(Rect2(x, y, w, 8.0), Color(0.52, 0.42, 0.25, 0.9), false, 1.0)
-	# 转圈
-	var c := Vector2(220.0, 8.0)
-	boot_bar.draw_arc(c, 14.0, _boot_spin, _boot_spin + 2.2, 24, Color(0.85, 0.72, 0.45), 3.0)
-	boot_bar.draw_arc(c, 14.0, 0.0, TAU, 32, Color(0.42, 0.24, 0.16), 1.5)
+	_phase = fmod(_phase + delta * 2.3,TAU)
+	boot_bar.queue_redraw()
+
+
+func _progress() -> void:
+	var w := boot_bar.size.x
+	var y := boot_bar.size.y*.5
+	var pointer := Vector2(w*_boot_progress,y)
+	boot_bar.draw_line(Vector2(0,y),Vector2(w,y),Color("b599704d"),2)
+	boot_bar.draw_line(Vector2(0,y),pointer,Ink.GOLD,2)
+	for i in 5:
+		var pt := Vector2(w*i/4.0,y)
+		Ink.diamond(boot_bar,pt,3*_k,Ink.GOLD if pt.x<=pointer.x else Ink.BRASS)
+	Ink.diamond(boot_bar,pointer,(8+sin(_phase))*_k,Ink.GOLD,true)
+	Ink.diamond(boot_bar,pointer,4*_k,Ink.PAPER)
+	var status := "%d%%" % roundi(100*_boot_progress) if _boot_progress > 0 else ""
+	Ink.text(boot_bar,status,Vector2(0,-34*_k),22*_k,Ink.GOLD,"serif",HORIZONTAL_ALIGNMENT_RIGHT,w)
 
 
 func set_message(text: String) -> void:
-	boot_label.text = text
+	if text.begins_with("正在前往") and not _travel:
+		_travel = true
+		_veil.queue_redraw()
+	boot_label.text = text.replace("正在烘焙世界地图……","正在绘制舆图……").replace("正在生成地形……","正在铺展山河……")
 
 
 func set_progress(value: float) -> void:
-	_boot_progress = clampf(value, 0.0, 1.0)
+	_boot_progress = clampf(value,0,1)
 	boot_bar.queue_redraw()

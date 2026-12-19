@@ -1,83 +1,86 @@
 extends CanvasLayer
-## 战败只暂停本次单机世界。复用原主角与场景，不重载存档。
+## 只暂停当前世界，保留原来的苏醒流程。
 signal wake_requested
+const Ink := preload("res://scripts/ui/common/palace_ui.gd")
+const Field := preload("res://scripts/ui/common/field_ink.gd")
 var _date: Label
 var _wake: Button
+var _page: Control
+var _panel: Control
 
 
 func _ready() -> void:
 	layer = 90
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	visible = false
-	var dim := ColorRect.new()
-	dim.color = Color(0.025, 0.017, 0.012, 0.74)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.add_child(center)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 16)
-	center.add_child(column)
-	_date = _line(column, "", 16, Color("d0b989"))
-	_line(column, "战　败", 46, Color("f7e7bd"))
-	var divider := ColorRect.new()
-	divider.custom_minimum_size = Vector2(280, 1)
-	divider.color = Color("aa844a")
-	column.add_child(divider)
-	_line(column, "你在战斗中失去了意识。", 18, Color("efdfc5"))
-	var wrap := CenterContainer.new()
-	column.add_child(wrap)
-	_wake = Button.new()
+	hide()
+	_page = Control.new()
+	add_child(_page)
+	Ink.fill(_page)
+	_page.draw.connect(_veil)
+	_panel = Control.new()
+	_page.add_child(_panel)
+	_panel.size = Vector2(600,360)
+	_panel.draw.connect(_rule)
+	_date = Ink.label(_panel,"",18,Ink.MUTED,"serif",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(_date,0,0,600,40)
+	var heading := Ink.label(_panel,"战　败",70,Ink.PAPER,"script",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(heading,0,43,600,100)
+	var line := Ink.label(_panel,"你在战斗中失去了意识。",21,Ink.TEXT,"serif",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(line,0,178,600,42)
+	_wake = Field.action(_panel,"苏　醒")
 	_wake.name = "Wake"
-	_wake.custom_minimum_size = Vector2(196, 48)
-	_wake.text = "苏　醒"
-	_wake.add_theme_font_size_override("font_size", 20)
-	_wake.add_theme_color_override("font_color", Color("ffe8b5"))
-	_wake.add_theme_color_override("font_focus_color", Color("ffe8b5"))
-	for key in ["normal", "hover", "pressed", "focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("392a19") if key == "normal" else Color("60472c")
-		style.border_color = Color("c6a569")
-		style.set_border_width_all(1)
-		style.draw_center = key != "focus"
-		_wake.add_theme_stylebox_override(key, style)
-	_wake.pressed.connect(func(): wake_requested.emit())
-	wrap.add_child(_wake)
-	_line(column, "按回车键或点击苏醒", 14, Color("cebea6"))
+	Ink.at(_wake,180,247,240,55)
+	_wake.pressed.connect(_request)
+	var help := Ink.label(_panel,"回车　苏醒",15,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(help,0,315,600,37)
+	_page.resized.connect(_arrange)
+	_arrange()
 
 
-func _line(parent: Control, text: String, size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", tint)
-	parent.add_child(label)
-	return label
+func _arrange() -> void:
+	var k := minf(_page.size.x/900.0,_page.size.y/760.0)
+	_panel.scale = Vector2.ONE*k
+	_panel.position = ((_page.size-_panel.size*k)*.5).round()
+	_page.queue_redraw()
+
+
+func _veil() -> void:
+	var vs := _page.size
+	_page.draw_rect(Rect2(Vector2.ZERO,vs),Color("100f0ee0"))
+	Ink.wash(_page,Rect2(Vector2.ZERO,vs),Color("471d1977"),.5)
+	Field.fade(_page,Rect2(0,vs.y*.44,vs.x,vs.y*.56),Color("10141400"),Color("080a09ea"),true)
+
+
+func _rule() -> void:
+	Field.divider(_panel,Vector2(300,156),211,1)
+
+
+func _request() -> void:
+	if visible:
+		wake_requested.emit()
 
 
 func open(date: String) -> void:
 	if visible:
 		return
 	_date.text = date
-	visible = true
+	show()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_wake.grab_focus()
+	Ink.show_in(_panel,Vector2(0,10),.24)
 
 
 func close() -> void:
 	if not visible:
 		return
-	visible = false
+	Ink.cancel(_panel)
+	hide()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _input(event: InputEvent) -> void:
-	if not visible:
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+	if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		get_viewport().set_input_as_handled()
-		wake_requested.emit()
+		_request()
