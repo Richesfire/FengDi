@@ -328,6 +328,9 @@ func _deploy() -> void:
 			at = hero.move_toward(at,50.0)
 		line.deploy(id,at,at.direction_to(hero),id in c.foes,bodies.get(id,[]))
 		bodies.erase(id)
+	if c.has("layout"):
+		line.resume_layout(c.layout)
+		c.erase("layout")
 	_selected = ""
 	_next_help = 0.0
 	_world.field_column.clear_prompt()

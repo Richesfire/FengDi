@@ -16,12 +16,8 @@ from typing import Dict, List, Set
 GAME = Path(__file__).resolve().parents[1] / "game"
 # 可选的本地覆盖数据。
 OPTIONAL = {"raw/overlay.json"}
-RETIRED = {
-    "generated/terrain_contours.bin", "generated/map_contour.bin", "raw/hydro.json",
-    "generated/river_carve.bin", "generated/river_water.bin", "generated/river_levels.bin",
-    "generated/rivers.bin", "generated/terrain_lines.bin", "generated/test_taihang_1200m.bin",
-    "generated/test_taihang_1200m.bin.json",
-}
+# Godot 编辑器和独立发布检查共用一份过滤规则。
+RULES = json.loads((GAME / "addons/fengdi_export/data_rules.json").read_text(encoding="utf-8-sig"))
 DATA_PATH = re.compile(r'''(?:\.d\(\s*["']|["']res://data/)([^"'\n]+?\.(?:bin|json|png|tres))["']''')
 PACKED_PATH = re.compile(r'''(?:preload|load)\(\s*["']res://((?:assets|shaders|action)/[^"'%\n]+\.(?:gdshader|res|tres|glb|gltf))["']''')
 MANIFESTS = {
@@ -35,13 +31,11 @@ def excluded(rel: str) -> bool:
     parts = rel.replace("\\", "/").lower().split("/")
     name = parts[-1]
     return (
-        "/".join(parts) in RETIRED
-        or "hydrorivers_v10_shp" in parts
-        or name == "hydrorivers_v10_shp.zip"
-        or name.endswith((".import", ".bak", ".tmp"))
-        or ".bak." in name
-        or name.endswith(("_preview.png", "_preview.jpg", "_preview.jpeg", "_preview.webp"))
-        or "__pycache__" in parts
+        "/".join(parts) in RULES["retired"]
+        or any(part in RULES["directories"] for part in parts)
+        or name in RULES["files"]
+        or name.endswith(tuple(RULES["suffixes"]))
+        or any(marker in name for marker in RULES["infixes"])
     )
 
 

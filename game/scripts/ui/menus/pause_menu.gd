@@ -1,6 +1,8 @@
 extends Control
 ## 游戏内暂停。保持原来的世界暂停和鼠标收放顺序。
 signal resume_requested
+signal save_requested
+signal load_requested
 signal settings_requested
 signal menu_requested
 signal quit_requested
@@ -24,7 +26,8 @@ func _ready() -> void:
 	_heading=Ink.label(_panel, "暂　停", 51, Ink.PAPER, "script", HORIZONTAL_ALIGNMENT_CENTER)
 	nav=Choices.new()
 	_panel.add_child(nav)
-	nav.populate(["继续游戏", "设　　置", "返回主菜单", "退出游戏"],[resume_requested.emit,settings_requested.emit,menu_requested.emit,quit_requested.emit])
+	nav.populate(["继续游戏", "保存游戏", "载入游戏", "设　　置", "返回主菜单", "退出游戏"],
+			[resume_requested.emit, save_requested.emit, load_requested.emit, settings_requested.emit, menu_requested.emit, quit_requested.emit])
 	_hint=Ink.label(_panel, "Esc　返回游戏", 16, Ink.MUTED, "body", HORIZONTAL_ALIGNMENT_CENTER)
 	resized.connect(_arrange)
 	visibility_changed.connect(_wake)
@@ -35,14 +38,14 @@ func _arrange() -> void:
 	Ink.cancel(_panel)
 	_k = clampf(minf(size.x/780.0, size.y/830.0), .55, 2.1)
 	var w := minf(452*_k, size.x*.94)
-	var h := 490*_k
+	var h := 593*_k
 	Ink.at(_panel,(size.x-w)*.5,(size.y-h)*.5,w,h)
 	_heading.add_theme_font_size_override("font_size",roundi(51*_k))
 	_hint.add_theme_font_size_override("font_size",maxi(13,roundi(16*_k)))
 	Ink.at(_heading,0,12*_k,w,77*_k)
 	Ink.at(nav,0,130*_k,w,261*_k)
-	nav.layout(63*_k,roundi(29*_k))
-	Ink.at(_hint,0,432*_k,w,39*_k)
+	nav.layout(56*_k,roundi(29*_k))
+	Ink.at(_hint,0,517*_k,w,39*_k)
 	_panel.queue_redraw()
 	queue_redraw()
 
@@ -54,7 +57,7 @@ func _draw() -> void:
 
 func _adorn() -> void:
 	var w:=_panel.size.x
-	for y in [103.,407.]:
+	for y in [103.,492.]:
 		var pos:=Vector2(w*.5,y*_k)
 		var reach:=Vector2(w*.405,0)
 		for sg in [-1,1]:

@@ -3,6 +3,7 @@ extends RefCounted
 const Fighter := preload("res://scripts/army/field_fighter.gd")
 const Ranks := preload("res://scripts/army/march_ranks.gd")
 const Rig := preload("res://action/scripts/carry_rig.gd")
+const Flight := preload("res://action/scripts/carry_flight.gd")
 const Battle := preload("res://scripts/world/field_battle.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const PLAYER := Battle.PLAYER
@@ -224,51 +225,113 @@ func _down(a: Fighter) -> void:
 	_revision += 1
 
 
-func record_wounds() -> void:
+func record_wounds(with_positions := false) -> void:
 	if _game.battle.current.is_empty() or not _ready:
 		return
 	var c := _game.battle.current
 	var index := {}
+	var here := Vector2(_hero.global_position.x, _hero.global_position.z)
+	var layout := {}
+	if with_positions:
+		layout = {"actors":{}, "orders":{}}
+		for number: int in orders:
+			var command: Dictionary = orders[number].duplicate()
+			var offset: Vector2 = command.anchor - here
+			command.anchor = [roundi(offset.x * 100), roundi(offset.y * 100)]
+			command.face = [roundi(command.face.x * 10000), roundi(command.face.y * 10000)]
+			layout.orders[str(number)] = command
+		c.layout = layout
+	else:
+		c.erase("layout")
 	c.wounds.clear()
 	for a in actors:
 		if a.is_dead():
 			continue
 		var label := a.company + ":" + a.unit
 		var next := int(index.get(label,c.lost[a.company].get(a.unit,0)))
+		var tag := "%s:%d" % [label, next]
 		if a.health < a.maximum:
-			c.wounds["%s:%d" % [label,next]] = a.health
+			c.wounds[tag] = a.health
+		if with_positions:
+			# 仅在本次交战内沿用伤员序号。保存相对玩家的厘米坐标，跨地块重定位时不漂移。
+			var offset := a.point() - here
+			layout.actors[tag] = {"x":roundi(offset.x * 100), "z":roundi(offset.y * 100),
+					"yaw":roundi(wrapf(a.rotation.y, -PI, PI) * 10000), "arrows":a.arrows,
+					"loaded":a._shot.loaded, "ranged":a._order == "ranged",
+					"rest":roundi(maxf(0.0, a._cool) * 1000), "stun":roundi(a._stun * 1000)}
 		index[label] = next + 1
+
+
+func resume_layout(layout: Dictionary) -> void:
+	if layout.is_empty():
+		return
+	var here := Vector2(_hero.global_position.x, _hero.global_position.z)
+	orders.clear()
+	for group: String in layout.orders:
+		var command: Dictionary = layout.orders[group].duplicate()
+		var offset: Array = command.anchor
+		var dir: Array = command.face
+		command.anchor = here + Vector2(offset[0], offset[1]) / 100.0
+		command.face = Vector2(dir[0], dir[1]).normalized()
+		command.shape = int(command.shape)
+		orders[int(group)] = command
+	for a in actors:
+		var row: Dictionary = layout.actors.get(a.key, {})
+		if row.is_empty():
+			continue
+		if a.company == PLAYER:
+			_apply(a, orders.get(a.line, {}))
+		var point := here + Vector2(row.x, row.z) / 100.0
+		var height: float = _ground.call(point.x, point.y)
+		if is_finite(height):
+			a.global_position = Vector3(point.x, height, point.y)
+		a.rotation.y = row.yaw / 10000.0
+		a.heading = Vector2(sin(a.rotation.y), cos(a.rotation.y))
+		a._cool = row.rest / 1000.0
+		a._stun = row.stun / 1000.0
+		a.arrows = mini(a.arrows, int(row.arrows))
+		if a.archer:
+			a._shot.loaded = a.ranged_id if row.loaded == a.ranged_id and a.arrows > 0 and a.ranged_kind == "crossbow" else ""
+			a._equip(row.ranged)
+			a._play("idle_weapon", 0.0)
 
 
 func _shoot(a: Fighter, victim: CharacterBody3D) -> void:
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = Rig.ARROW
+	mesh.mesh = Rig.mesh_for(a.ranged_id) if a.ranged_kind == "throw" else Rig.ARROW
 	_root.add_child(mesh)
-	var start := a.global_position + Vector3.UP * (1.94 if a.mounted else 1.38)
+	var start := a.projectile_start()
 	var goal := victim.global_position + Vector3.UP * (1.5 if victim is Fighter and victim.mounted else 1.06)
-	var duration := start.distance_to(goal) / 39.0
-	var v := (goal - start) / maxf(0.04,duration) + Vector3.UP * 4.9 * duration
+	var travel: float = start.distance_to(goal) / Flight.SPEED[a.ranged_kind]
+	goal += Fighter.Trace.motion(victim).limit_length(7.5) * minf(0.6, travel * 0.8)
+	var v := Flight.velocity_for(start, goal, a.ranged_kind, true)
+	var amount: float = (11.0 + a.rank * 3.5) * Fighter.Profile.power(a.ranged_id) * Flight.POWER[a.ranged_kind]
 	mesh.global_position = start
-	mesh.global_basis = Basis(Quaternion(Vector3.RIGHT,v.normalized()))
-	bolts.append({"mesh":mesh,"v":v,"owner":a,"life":2.8,"serial":a._attack_serial})
+	mesh.global_basis = Basis(Quaternion(Vector3.RIGHT, v.normalized()))
+	bolts.append({"mesh":mesh, "v":v, "owner":a, "life":2.8, "serial":a._attack_serial, "damage":amount})
 
 
 func _flight(dt: float) -> void:
 	for i in range(bolts.size() - 1, -1, -1):
 		var b: Dictionary = bolts[i]
 		var mesh: MeshInstance3D = b.mesh
+		if not is_instance_valid(b.owner):
+			bolts.remove_at(i)
+			mesh.queue_free()
+			continue
 		var a: Fighter = b.owner
-		var next: Vector3 = mesh.global_position + b.v * dt + Vector3.DOWN * 4.9 * dt * dt
-		b.v.y -= 9.8 * dt
+		var next := Flight.step(mesh.global_position, b.v, dt)
+		b.v += Flight.GRAVITY * dt
 		b.life -= dt
-		var q := PhysicsRayQueryParameters3D.create(mesh.global_position, next, 1, [a.get_rid()])
+		var q := PhysicsRayQueryParameters3D.create(mesh.global_position, next, Fighter.Trace.BODY_MASK, [a.get_rid()])
+		q.hit_from_inside = true
 		var hit := _root.get_world_3d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty() or b.life < 0.0:
 			bolts.remove_at(i)
 			mesh.queue_free()
 			var body: Variant = hit.get("collider")
 			if (body == _hero and a.hostile) or (body is Fighter and body.in_battle and body.hostile != a.hostile):
-				body.take_damage(11.0 + a.rank * 3.5, "up", a)
+				Flight.resolve(hit, a, b.damage, b.serial)
 				if _game.battle.current.is_empty():
 					return
 			continue
@@ -322,7 +385,12 @@ func _step_actor(a: Fighter, dt: float) -> void:
 				aim = pos
 				if pos.distance_to(target) > a.reach() and (not a.archer or not fire):
 					a.face(dir,dt)
-					a.step(dt,aim,null,fire,false,_ground)
+					# 守阵不追敌。正面骑兵杀来时仍把目标交给长枪兵，允许他在原位架矛。
+					var brace: bool = engage and not a.mounted and a._shield == "" and pos.distance_to(target) <= 14.0 \
+							and Fighter.Profile.spec(a._weapon).get("brace", false) == true \
+							and Fighter.Technique.charging(a.focus, a.global_basis.z) \
+							and (target - pos).normalized().dot(a.heading) > 0.95
+					a.step(dt,aim,a.focus if brace else null,false,brace,_ground)
 					return
 	a.step(dt,aim,a.focus,fire,engage,_ground)
 

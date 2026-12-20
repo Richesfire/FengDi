@@ -12,6 +12,12 @@ Windows 安装 Godot 4.8 后双击根目录的 `Play.bat`。首次启动自动�
 
 [工程结构](docs/工程结构.md) · [世界与军队](docs/策划/世界与军队核心设计.md) · [地形与植被](docs/策划/世界地形与植被.md) · [动作与导出](docs/动作系统差异.md) · [美术源索引](docs/模型/README.md)
 
+## 存档与读档
+
+首页选 **新游戏** 重新选择出身，确认后建立独立自动档。**继续游戏** 打开最近一次保存的进度，**载入游戏** 可选择其他进度。游戏中按 **Esc**，选择 **保存游戏** 新建或覆盖手动档，也可以在这里读档。覆盖、删除和游戏中读档都需要确认。
+
+每 30 秒、重要操作后和返回主菜单时自动保存。读取手动档或旧版单档后，后续自动保存另写一份。新档在 `user://saves/`，原有 `user://save.json` 保持只读。
+
 ## 新局与交互
 
 | 出身 | 初装 | 盘缠 |
@@ -92,9 +98,9 @@ python tools/verify.py --stream
 
 ## 配置与验证
 
-修改 `config/settlements.xlsx` 后保存并关闭，运行 `config/同步配置表.bat`。字段、类型、范围及唯一性见 `config/schema.json`。同步后重开场景加载。
+编辑 [武器配置表](config/武器配置表.xlsx) 可逐件选择动作、方向、配盾方式、骑乘能力、倍率、标签和模型。改完保存并关闭工作簿，双击 [同步配置表](config/同步配置表.bat)，提示成功后重启游戏。聚落表和护甲表也会同时校验。详见[配置与试招](docs/动作系统差异.md#配置与试招)。
 
-护甲表和兵种表也在 `config/`。配置工具使用安装有 openpyxl 的 Python。修改护甲后运行 `python tools/config/gen_equipment.py`，修改兵种后运行 `python tools/config/gen_troops.py`。三个生成器均支持 `--check`，只核对，不写表。可用 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test/check_tables.ps1` 一并核对三张表和主存档结构。
+配置工具使用装有 openpyxl 的 Python。运行 python tools/config/config_compile.py --check 可只读核对聚落和装备。修改兵种后单独运行 python tools/config/gen_troops.py。
 
 双击 `run_tests.bat` 与推送前检查均运行同一组六项验证。每轮在新的临时目录导入独立副本，隔离缓存、配置和存档。可用 `FENGDI_PYTHON` 指定 Python 3.9 或更新版本。
 

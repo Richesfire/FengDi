@@ -14,6 +14,11 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
+if __package__:
+    from . import gen_equipment
+else:
+    import gen_equipment
+
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config"
 OUT = ROOT / "game" / "data" / "generated"
@@ -231,6 +236,13 @@ def main():
                     errors.append("%s 第%d行 %s：'%s' 在 %s 表里不存在"
                                   % (tspec["file"], it["_row"], col, v, target))
 
+    # 与城镇表一起先校验，任一武器动作或能力冲突时不写任何表。
+    try:
+        equipment = gen_equipment.build()
+        if check_only:
+            gen_equipment.check(equipment)
+    except (ValueError, OSError, SystemExit) as exc:
+        errors.append(str(exc))
     if errors:
         print("发现 %d 个问题，未写入：" % len(errors))
         for e in errors[:40]:
@@ -270,7 +282,13 @@ def main():
         extra = "" if not kinds else "  " + "，".join("%s %d" % (k, v) for k, v in sorted(kinds.items()))
         print("已写出 %s：%d 条%s" % (dst.name, len(clean), extra))
     if not check_only:
-        print("切回游戏、打开地图即可生效。")
+        target = Path(gen_equipment.DST)
+        if target.exists():
+            backups = ROOT.parent / "FengDi_资料库" / "配置备份"
+            backups.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(target, backups / "equipment.bak.json")
+        target.write_bytes(gen_equipment.render(equipment).encode("utf-8"))
+        print(f"已同步 {equipment['count']['weapon']} 件武器与 {equipment['count']['armor']} 件护甲。重新启动游戏后生效。")
     return 0
 
 

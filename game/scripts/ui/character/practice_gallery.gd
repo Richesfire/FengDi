@@ -4,7 +4,7 @@ const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
 const Figure := preload("res://scripts/ui/character/practice_model.gd")
 signal closed
-const START_ANGLES := [-.46, -.87, .58, .52, -.49, -.59, 1.12, .94, -.49]
+const START_ANGLES := [-.46, -.87, .58, .52, -.49, -.59, 1.12, .94, -.49, -.75]
 const SPEEDS := [1.0, .5, .25]
 var figure: Figure
 var turning := false
@@ -25,6 +25,9 @@ var _return: Button
 var _play: Button
 var _slow: Button
 var _shield: Button
+var _variant: Button
+var _try: Button
+var _trial: Control
 var _reset: Button
 var _scrub: Control
 var _seeking := false
@@ -85,6 +88,13 @@ func _ready() -> void:
 	_slow = _button("原速", _next_speed)
 	_reset = _button("复位", _home)
 	_shield = _button("收盾", _toggle_shield)
+	_variant = _button("下一件", _next_item)
+	_variant.name = "NextSample"
+	_try = _button("入场试招", _enter_trial)
+	_try.name = "TryWeapon"
+	_try.add_theme_color_override("font_color",Ink.GOLD)
+	_try.tooltip_text = "带当前兵器进入校场，不读写战役存档"
+	_try.hide()
 	_scrub = Control.new()
 	add_child(_scrub)
 	_scrub.mouse_filter = MOUSE_FILTER_STOP
@@ -164,7 +174,7 @@ func _layout() -> void:
 	var tight := content < 800*k
 	var py := h-43*k
 	var px := maxi(13,roundi(17*k))
-	for b in [_return,_play,_slow,_reset,_shield]:
+	for b in [_return,_play,_slow,_reset,_shield,_variant,_try]:
 		b.add_theme_font_size_override("font_size",px)
 	_top.add_theme_font_size_override("font_size",maxi(24,roundi(43*k)))
 	_name.add_theme_font_size_override("font_size",maxi(18,roundi(28*k)))
@@ -172,7 +182,9 @@ func _layout() -> void:
 	_help.add_theme_font_size_override("font_size",maxi(11,roundi(14*k)))
 	_clock.add_theme_font_size_override("font_size",maxi(11,roundi(14*k)))
 	Ink.at(_top,_edge,18*k,_rail-_edge,79*k)
-	Ink.at(_name,_deck,13*k,content-181*k,51*k)
+	Ink.at(_name,_deck,13*k,content-455*k,51*k)
+	Ink.at(_variant,right-450*k,16*k,151*k,39*k)
+	Ink.at(_try,right-290*k,16*k,138*k,39*k)
 	Ink.at(_desc,_deck,55*k,content-155*k,35*k)
 	Ink.at(_return,right-145*k,25*k,145*k,62*k)
 	var count := float(_tabs.size())
@@ -205,17 +217,20 @@ func _layout() -> void:
 		_frame_view()
 
 
-func select(i: int) -> void:
+func select(i: int, picked := "") -> void:
 	if not _ready_ok:
 		return
-	figure.choose(i,_shield_on)
+	figure.choose(i,_shield_on,picked)
 	_name.text = Figure.SETS[i][0]
-	_desc.text = Figure.SETS[i][4]
-	_shield.visible = i in [1,4]
+	_desc.text = figure.summary()
+	_desc.tooltip_text = _desc.text
+	_try.visible = i == 8 or not figure.item.is_empty()
+	_variant.visible = figure.variants.size() > 1
+	if _variant.visible:
+		_variant.text = "下一件　%d / %d" % [figure.variants.find(figure.item)+1, figure.variants.size()]
+	_shield.visible = Figure.Profile.accepts_shield(figure.item)
 	if _shield.visible:
 		_shield.text = "收起盾牌" if figure.shield else "配上盾牌"
-		if not figure.shield and i == 4:
-			_desc.text = "青铜短剑　·　四向攻击"
 	_titles = figure.actions()
 	for b in _moves:
 		remove_child(b)
@@ -253,12 +268,45 @@ func run(action: String) -> void:
 	_ink_layer.queue_redraw()
 
 
+func _enter_trial() -> void:
+	if not _ready_ok or not _try.visible or is_instance_valid(_trial):
+		return
+	# 首次试招时再载入场景，浏览动作不会实例化野战角色和校场。
+	var trial_script := load("res://scripts/ui/character/practice_trial.gd") as GDScript
+	if not trial_script or not trial_script.can_instantiate():
+		_desc.text = "校场载入失败，请检查资源导入。"
+		return
+	turning = false
+	_seeking = false
+	_trial = trial_script.new()
+	_trial.item = figure.item
+	_trial.with_shield = figure.shield
+	_trial.closed.connect(_leave_trial)
+	add_child(_trial)
+
+
+func _leave_trial() -> void:
+	_trial = null
+	_sync = 2
+	_align_camera()
+
+
+func _next_item() -> void:
+	if figure.variants.size() < 2:
+		return
+	var next := (figure.variants.find(figure.item)+1) % figure.variants.size()
+	var motion := current
+	select(figure.index, figure.variants[next])
+	if _titles.has(motion):
+		run(motion)
+
+
 func _toggle_shield() -> void:
 	if not _shield.visible:
 		return
 	_shield_on = not _shield_on
 	var motion := current
-	select(figure.index)
+	select(figure.index, figure.item)
 	if motion != "idle":
 		run(motion)
 
@@ -350,7 +398,7 @@ func _scrub_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree():
+	if is_instance_valid(_trial) or not is_visible_in_tree():
 		return
 	if event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
 		get_viewport().set_input_as_handled()
@@ -385,7 +433,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if not _ready_ok or not is_visible_in_tree():
+	if not _ready_ok or is_instance_valid(_trial) or not is_visible_in_tree():
 		return
 	if _sync > 0:
 		figure.sync_string()
@@ -405,7 +453,7 @@ func _display() -> void:
 	_last_pose = t
 	figure.seek_seconds(t)
 	# 填充视口的第一帧可能仍在同步骨骼附件。暂停和逐帧时补绘两次即停止。
-	if stopped or figure.index == 6:
+	if stopped or figure.style == "bow":
 		_sync = 2
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_clock.text = "%.2f   /   %.2f 秒" % [elapsed,figure.duration]

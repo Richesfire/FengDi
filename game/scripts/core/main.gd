@@ -10,6 +10,9 @@ const SAVE_VERSION := WorldSave.SAVE_VERSION
 var options := LaunchOptions.new()
 var _observer := WorldObserver.new(self)
 var _saves := WorldSave.new(self)
+const SaveMenu := preload("res://scripts/ui/menus/save_menu.gd")
+var save_menu: SaveMenu
+var _returning := false
 
 const WorldMap := preload("res://scripts/ui/map/world_map.gd")
 const WorldInput := preload("res://scripts/input/world_input.gd")
@@ -225,7 +228,7 @@ func _ready() -> void:
 		_th()._preview_tile(float(options.preview_args[0]), float(options.preview_args[1]), float(options.preview_args[2]),
 				int(options.preview_args[3]), String(options.preview_args[4]))
 		return
-	if uargs.has("--start") or uargs.has("--bugtest"):
+	if _saves._selected or (not _returning and (uargs.has("--start") or uargs.has("--bugtest"))):
 		boot_layer.set_message("正在生成地形……")
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -319,9 +322,12 @@ func _build_ui() -> void:
 
 	# 主菜单与设置页共用关中暮景，退场后停止视差。
 	var title_screen := preload("res://scripts/ui/menus/title_screen.gd").new()
+	title_screen.has_saves = _saves.has_saves()
 	menu_box = title_screen
 	ui_layer.add_child(menu_box)
-	title_screen.start_requested.connect(_start_game)
+	title_screen.start_requested.connect(_new_game)
+	title_screen.continue_requested.connect(_continue_game)
+	title_screen.load_requested.connect(_open_saves.bind(false))
 	title_screen.settings_requested.connect(_open_settings)
 	title_screen.quit_requested.connect(func() -> void: get_tree().quit())
 
@@ -387,9 +393,16 @@ func _build_menus() -> void:
 	wait_menu.closed.connect(_close_wait)
 
 	pause_menu.resume_requested.connect(_resume_game)
+	pause_menu.save_requested.connect(_open_saves.bind(true))
+	pause_menu.load_requested.connect(_open_saves.bind(false))
 	pause_menu.settings_requested.connect(_open_settings)
 	pause_menu.menu_requested.connect(_back_to_menu)
-	pause_menu.quit_requested.connect(func() -> void: get_tree().quit())
+	pause_menu.quit_requested.connect(_quit_game)
+	save_menu = SaveMenu.new()
+	save_menu.name = "SaveMenu"
+	ui_layer.add_child(save_menu)
+	save_menu.closed.connect(_close_saves)
+	save_menu.load_requested.connect(_load_slot)
 	defeat_screen = DefeatScreen.new()
 	add_child(defeat_screen)
 	defeat_screen.wake_requested.connect(_wake_player)
@@ -540,10 +553,76 @@ func _resume_game() -> void:
 	pause_menu.close()
 
 
-func _back_to_menu() -> void:
-	get_tree().paused = false
+func _new_game() -> void:
+	_saves.begin()
+	_start_game()
+
+
+func _continue_game() -> void:
+	var rows := _saves.catalog()
+	for row in rows:
+		if row.issue == "":
+			_load_slot(row.id)
+			return
+	_open_saves(false)
+
+
+func _open_saves(saving: bool) -> void:
+	if state == St.MENU:
+		menu_box.show_saves()
+	else:
+		pause_menu.hide()
+	save_menu.open(_saves, saving, state == St.GAME)
+
+
+func _close_saves() -> void:
+	if state == St.MENU:
+		menu_box.leave_saves(_saves.has_saves())
+	else:
+		pause_menu.show()
+
+
+func _load_slot(slot: String) -> void:
+	var data := _saves.prepare(slot)
+	if data.is_empty():
+		var reason := _saves.error
+		if not save_menu.visible:
+			_open_saves(false)
+		save_menu.message(reason)
+		return
+	if state == St.MENU:
+		save_menu.hide()
+		_saves.begin(data, slot)
+		_start_game()
+	else:
+		_replace_scene(data, slot)
+
+
+func _replace_scene(data: Dictionary, slot: String) -> void:
+	# 在新场景启动前传入已经校验的快照，旧场景不再写入正在读取的档位。
+	var next := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	next._returning = data.is_empty()
+	if not data.is_empty():
+		next._saves.begin(data, slot)
+	var tree := get_tree()
+	var status := tree.change_scene_to_node(next)
+	if status != OK:
+		next.free()
+		if save_menu.visible:
+			save_menu.message("场景未能载入，请重试。")
+		return
+	tree.paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+func _back_to_menu() -> void:
+	_save_game()
+	_replace_scene({}, "")
+
+
+func _quit_game() -> void:
+	_save_game()
+	get_tree().quit()
 
 
 func _start_game() -> void:
@@ -666,6 +745,8 @@ func _close_recruit() -> void:
 
 # ---------------- 输入 ----------------
 func _input(e: InputEvent) -> void:
+	if save_menu != null and save_menu.visible:
+		return
 	WorldInput.route(self, e)
 
 

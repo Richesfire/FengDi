@@ -44,9 +44,6 @@ var _nodes := {}
 var _tracks := {}
 var _sk: Skeleton3D
 var _long: Node3D
-var _swing_shape: CapsuleShape3D
-var _base_height := 0.0
-var _base_center := 0.0
 var _overlay := 0.0
 var _pose_time := 0.0
 var _prior := {}
@@ -141,6 +138,10 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree, co
 	for style: String in POLE_LIBRARIES:
 		CharacterMotion.add_style(library, POLE_LIBRARIES[style], "fd_" + style, combo_ratio)
 	CharacterMotion.add_style(library, Ranged.LIB, "fd_fist", combo_ratio)
+	for family in Ranged.TYPES:
+		var idle := "fd_" + str(family) + "_idle_weapon"
+		if not library.has_animation(idle):
+			library.add_animation(idle, Ranged.Pose.LIB.get_animation(idle) if family == "crossbow" else Ranged.LIB.get_animation(idle))
 	for label in library.get_animation_list():
 		var clip := String(label)
 		if not clip.begins_with("dsj_"):
@@ -165,10 +166,7 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree, co
 	_long = _sk.get_node("WeaponSocket/Weapon")
 	_long.visible = false
 	var hit: CollisionShape3D = _actor.get("weapon_hitbox")
-	_swing_shape = hit.shape.duplicate() as CapsuleShape3D
-	hit.shape = _swing_shape
-	_base_height = _swing_shape.height
-	_base_center = hit.position.z
+	hit.shape = hit.shape.duplicate()
 	_bind_style("", "", false)
 	_traces = OS.get_cmdline_user_args().has("--trace-loadout")
 
@@ -182,29 +180,31 @@ func unarmed() -> bool:
 
 
 func start_ranged() -> bool:
-	if busy() or held not in ["bow", "throw"] or not ranged.consume.is_valid():
+	if busy() or held not in Ranged.TYPES or not ranged.consume.is_valid():
+		return false
+	if (held == "crossbow" and _arrows == "") or (_actor.get("riding") and not Profile.mounted(current_id)):
 		return false
 	if held == "bow" and not retrieve_arrow(_quiver):
 		return false
-	ranged.begin(held == "bow")
+	ranged.begin(held, current_id)
 	return true
 
 
 func interrupt_ranged(immediate := false) -> void:
 	if ranged.phase == "" or ranged.committed:
 		return
-	if immediate or ranged.phase == "fetch":
+	if immediate or ranged.phase in ["fetch", "reload"]:
 		cancel()
 	else:
 		ranged.abort(held)
 
 
 func single() -> bool:
-	return Profile.accepts_shield(current_id)
+	return Profile.style(current_id, shield) in ["side", "pole"]
 
 
 func permits_melee() -> bool:
-	return not busy() and (unarmed() or held in ["pole", "back", "side"])
+	return not busy() and (not _actor.get("riding") or Profile.mounted(current_id)) and (unarmed() or held in ["pole", "back", "side"])
 
 
 func permits_guard() -> bool:
@@ -212,28 +212,11 @@ func permits_guard() -> bool:
 
 
 func thrust_only() -> bool:
-	return held == "pole" and Profile.thrust_only(current_id)
+	return held == "pole" and Profile.thrust_only(current_id, shield)
 
 
 func clip_for(state: String) -> String:
-	if shield and state.begins_with("block_"):
-		return "dun_" + state
-	if held == "empty":
-		if state.begins_with("block_"):
-			return "fd_fist_block_recover" if state.ends_with("_recover") else "fd_fist_block"
-		return "fd_fist_" + state
-	if held in ["bow", "throw"] and state == "idle_weapon":
-		return "fd_" + held + "_idle_weapon"
-	if held == "pole":
-		var style := Profile.pole_style(current_id)
-		var target := state
-		if thrust_only() and state.begins_with("attack_"):
-			# 两向武器保留左右格挡。横向进攻节点和连招的两端均改到本组下刺。
-			target = state.replace("_left", "_thrust").replace("_right", "_thrust")
-		return "fd_" + style + "_" + target
-	if not single():
-		return "s_" + state
-	return "dsj_" + state
+	return Profile.clip(current_id, shield, state)
 
 
 func _bind_style(id: String, off: String, smooth: bool) -> void:
@@ -249,18 +232,13 @@ func _bind_style(id: String, off: String, smooth: bool) -> void:
 		for node: AnimationNodeAnimation in _nodes[state]:
 			if node.animation != clip:
 				node.animation = clip
-	_actor.set("has_weapon", held not in ["empty", "bow", "throw"])
+	_actor.set("has_weapon", held not in ["empty", "bow", "throw", "crossbow"])
 	var hit: CollisionShape3D = _actor.get("weapon_hitbox")
 	var area: Area3D = _actor.get("weapon_area")
 	if not _actor.get("is_attacking") and not _actor.get("is_blocking"):
 		hit.disabled = true
 		area.set("damage", 0.0)
-	var reach := rig.reach(current_id)
-	_swing_shape.height = _base_height if held == "back" else maxf(0.12, reach - 0.052)
-	hit.position.z = _base_center if held == "back" else (reach + 0.052) * 0.5
-	area.set("weapon_type", Profile.pole_style(id) if held == "pole" else ("onehand" if single() else "greatsword"))
-	area.set("visual_reach", reach)
-	area.set("_has_prev_xform", false)
+	rig.bind_blade(id, current_off, area)
 	if not _actor.get("riding") and not _actor.get("is_mounting") and not _actor.get("is_dismounting"):
 		var playback: AnimationNodeStateMachinePlayback = _actor.get("move_sm")
 		if playback and _actor.get("initialized"):
@@ -289,6 +267,8 @@ func equip(items: Array, main: String, off: String, arrows: String, place: Strin
 	_want_id = main if main in items and Profile.primary(main) else ""
 	_want_off = off if off in items and Profile.kind(off) == "shield" and (_want_id == "" or Profile.accepts_shield(_want_id)) else ""
 	_arrows = arrows if arrows in items and Profile.kind(arrows) == "arrows" else ""
+	if ranged.loaded not in _rack or _arrows == "":
+		ranged.loaded = ""
 	target = Profile.kind(_want_id) if _want_id != "" else "empty"
 	if _quiver != place or _arrows == "" or current_id != _want_id:
 		rig.fetched.visible = false
@@ -321,6 +301,19 @@ func _visible_rack() -> Array:
 	return visible
 
 
+static func arrow_reach(place: String) -> Reach:
+	var arrow := Reach.new()
+	arrow.kind = "arrow"
+	arrow.item = place
+	arrow.taking = true
+	arrow.attached = false
+	arrow.clip = REACH[place]
+	arrow.pose = SET.get_animation(arrow.clip)
+	arrow.contact = FADE
+	arrow.duration = arrow.pose.length + FADE * 2.0
+	return arrow
+
+
 func _reach(kind: String, id: String, taking: bool, chain := false) -> Reach:
 	var r := Reach.new()
 	r.kind = kind
@@ -340,15 +333,11 @@ func _reach(kind: String, id: String, taking: bool, chain := false) -> Reach:
 				if Profile.kind(entry) == "shield":
 					r.gap += .066
 	else:
-		r.clip = REACH[id if kind == "arrow" else kind]
+		r.clip = REACH[kind]
 		r.pose = SET.get_animation(r.clip)
-		if kind == "arrow":
-			r.contact = FADE
-			r.duration = r.pose.length + FADE * 2.0
-		else:
-			r.grip = rig.grip_for(id)
-			r.contact = .20 if kind == "side" else .25
-			r.duration = r.contact + (.355 if kind == "side" else .465)
+		r.grip = rig.grip_for(id)
+		r.contact = .20 if kind == "side" else .25
+		r.duration = r.contact + (.355 if kind == "side" else .465)
 	if chain:
 		r.start = _last.duplicate()
 		if kind == "side":
@@ -408,7 +397,7 @@ func retrieve_arrow(source: String) -> bool:
 	if busy() or held != "bow" or _arrows == "" or source != _quiver:
 		return false
 	rig.fetched.visible = false
-	_main = _reach("arrow", source, true)
+	_main = arrow_reach(source)
 	_sync_action()
 	return true
 

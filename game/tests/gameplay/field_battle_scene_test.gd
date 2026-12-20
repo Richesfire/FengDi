@@ -141,10 +141,21 @@ func _run() -> void:
 	check(wild.line.actors.any(func(a):return a.company=="player" and a.blunt), "动作指令切到留活口")
 	var save: Dictionary = JSON.parse_string(JSON.stringify(_world._save_snapshot(),"",true,true))
 	check(save.campaign.battle.current.serial == save.armies.groups.player.battle.serial, "战斗与名册用同一份出阵记录")
+	var layout: Dictionary = save.campaign.battle.current.layout
+	check(not layout.actors.is_empty() and not layout.orders.is_empty(), "记录在场部队与军令")
 	var before := _game.money.gold
 	check(_game.restore(save.campaign) and _game.active_battle, "实战存档可续战")
 	for i in 4: await physics_frame
 	check(wild.line.deployed("player") and wild.line.deployed(id), "还原在场双方")
+	check(wild.line.orders.values().any(func(o): return o.get("blunt", false)) and
+			wild.line.actors.any(func(a): return a.company == "player" and a.blunt), "交战中保留钝器命令")
+	var moved := 0.0
+	for a in wild.line.actors:
+		if not layout.actors.has(a.key):
+			continue
+		var previous: Dictionary = layout.actors[a.key]
+		moved = maxf(moved, (a.point() - wild._point()).distance_to(Vector2(previous.x, previous.z) / 100))
+	check(moved < 0.65, "读档不将已冲上去的士兵拉回阵后")
 	for i in 1800:
 		await physics_frame
 		if not _game.active_battle: break

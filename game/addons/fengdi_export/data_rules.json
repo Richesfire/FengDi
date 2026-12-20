@@ -1,0 +1,33 @@
+{
+  "retired": [
+    "generated/terrain_contours.bin",
+    "generated/map_contour.bin",
+    "raw/hydro.json",
+    "generated/river_carve.bin",
+    "generated/river_water.bin",
+    "generated/river_levels.bin",
+    "generated/rivers.bin",
+    "generated/terrain_lines.bin",
+    "generated/test_taihang_1200m.bin",
+    "generated/test_taihang_1200m.bin.json"
+  ],
+  "directories": [
+    "hydrorivers_v10_shp",
+    "__pycache__"
+  ],
+  "files": [
+    "hydrorivers_v10_shp.zip"
+  ],
+  "suffixes": [
+    ".import",
+    ".bak",
+    ".tmp",
+    "_preview.png",
+    "_preview.jpg",
+    "_preview.jpeg",
+    "_preview.webp"
+  ],
+  "infixes": [
+    ".bak."
+  ]
+}

@@ -68,6 +68,7 @@ func _ready() -> void:
 	library.add_animation(&"lance", LANCE_MOVES.get_animation("fd_lance_idle_weapon"))
 	for kind in ["bow", "throw"]:
 		library.add_animation(kind, EXTRA.get_animation("fd_" + kind + "_idle_weapon"))
+	library.add_animation(&"crossbow", preload("res://action/animations/ias_combat.res").get_animation(&"fd_crossbow_idle_weapon"))
 	anim.add_animation_library(&"fitting", library)
 	anim.play(&"fitting/idle")
 	anim.seek(0.32, true)
@@ -82,14 +83,14 @@ func fit(garments: Dictionary, current := "", shield := "", quiver := "waist") -
 	for key in ["武1", "武2", "武3", "武4"]:
 		if _equipped.has(key):
 			rack.append(_equipped[key])
-	var kind := Profile.kind(current)
+	var kind := Profile.style(current, shield != "")
 	var stance := "idle"
-	if kind in ["bow", "throw"]:
+	if kind in ["bow", "crossbow", "throw"]:
 		stance = kind
 	elif kind == "side":
 		stance = "side"
-	elif kind == "pole":
-		stance = Profile.pole_style(current)
+	elif kind in ["pole", "lance", "polearm"]:
+		stance = Profile.pole_style(current, shield != "")
 	elif kind == "back":
 		stance = "back"
 	_anim.play("fitting/" + stance)

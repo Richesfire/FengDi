@@ -18,10 +18,13 @@
 
 ## 验证和发布
 
-1. 运行 `run_tests.bat` 在独立临时目录核对六项基础功能。可用 `python tools/verify.py --stream` 额外检查地形、河网和旧档落点。
-2. 使用 Godot 的 Windows Desktop 预设导出游戏，再执行 `python tools/prepare_dist.py --dry-run` 检查外置数据计划。
-3. 用 `python tools/prepare_dist.py --dst <发布目录>` 写入可执行文件旁的 data，最后执行 `python tools/check_export_data.py --strict --dst <发布目录>`。外置数据按清单复制，开发用的原始河网、压缩包和备份不会随包分发。清单修正只写入发布副本。
-4. 在独立发布目录试开新局，核对贴图、聚落、地图与地表。美术源文件留在独立的 model 仓库。发布前复查下面的数据署名及源库的授权记录。
+1. 首次启用随包数据插件后，重新打开 `game/project.godot`，等首次资源导入结束。在 **项目 → 导出** 选 **Windows Desktop → 导出项目**，试玩版取消“导出时包含调试”。默认输出到仓库旁的 `FengDi试玩/锋镝.exe`，也可以另选空文件夹。
+2. 插件在本次选择的程序旁生成 `data/`，检查地图、河网、地貌和模型清单，按内容校验每个文件。后续导出到同一目录时只更新有变化的文件。导出日志中应出现 **[锋镝导出] 核验**，并且没有出错信息。如提示目标内有额外文件，请换空目录重新导出。遇到数据错误时 Godot 仍可能生成 EXE，不能据此判断完整性。
+3. 在新目录中启动 EXE，核对新游戏、地图、地表、聚落与存读档。压缩整个目录，保留程序与 data 的相对位置。分发前复查下方数据署名及美术源库的授权记录。
+
+日常导出由 `game/addons/fengdi_export/` 在编辑器中完成，无需运行外部命令。切勿选“导出 PCK/ZIP”作为 Windows 试玩包。原有的 `python tools/prepare_dist.py --dst <发布目录>` 可单独修复数据，`python tools/check_export_data.py --strict --dst <发布目录>` 可独立复核。两条路径共用 `data_rules.json` 的排除规则，模型清单仅在发布副本修正。
+
+基础功能验证仍可用 `run_tests.bat`，地形、河网和旧档落点另用 `python tools/verify.py --stream`。
 
 ## 离线源与恢复
 

@@ -1,29 +1,110 @@
 extends RefCounted
-## 每个装备系列只声明一次用途、挂点动作和外形来稿。价格、需求和负重仍读正式装备表。
-# 长杆条目末两列分别为占手数和是否只用上下戳刺。系列只声明动作，不会生成商品。
-const FAMILIES := {
-	"w_sword":      ["side",   "dao",     "左腰佩带　可配盾，四向出招"],
-	"w_greatsword": ["back",   "ias",     "背负　使用双手剑动作"],
-	"w_shield":     ["shield", "shield",  "下滚轮切盾　可单持或配单手剑、单手长杆"],
-	"w_bow":        ["bow",    "bow",     "配箭后按住左键，松开发射，右键取消"],
-	"w_arrow":      ["arrows", "quiver",  "每袋 30 支　R 切换背后或腰间取箭"],
-	"w_spear":      ["pole",   "spear",   "单手长杆　可配盾，上戳刺、下戳刺", 1, true],
-	"w_polearm":    ["pole",   "polearm", "双手长杆　下刺、上劈、左劈、右劈", 2, false],
-	"w_lance":      ["pole",   "lance",   "双手长枪　上戳刺、下戳刺", 2, true],
-	"w_javelin":    ["throw",  "javelin", "按住左键准备，松开投出，右键取消"],
-}
+## 唯一数据源是 config/武器配置表.xlsx。换模型、配盾与招式不依赖物品编号前缀。
+const Paths := preload("res://scripts/core/game_paths.gd")
 const REACH := {"side":"switch_left", "back":"switch_up", "bow":"switch_up", "pole":"switch_up",
-		"throw":"switch_up", "waist":"switch_down"}
+		"throw":"switch_up", "crossbow":"switch_up", "waist":"switch_down"}
+const DESC := {
+	"side":"单手剑　四向劈刺", "back":"双手剑　四向劈刺",
+	"shield":"下滚轮切盾　格挡时按 E 盾击", "arrows":"每袋 30 支　R 切换取箭位置",
+	"bow":"弓　配箭后按住左键，松开发射，右键取消",
+	"crossbow":"弩　左键装填，再按左键瞄准，松开发射",
+	"throw":"投掷　按住左键准备，松开投出，右键取消",
+	"pole":"单手长杆　上刺、下刺", "lance":"双手长枪　上刺、下刺",
+	"polearm":"双手长杆　下刺、上劈、左劈、右劈",
+}
+static var _rows := {}
+static var _names := {}
+const PREFIX := {"side":"dsj_", "back":"s_", "pole":"fd_pole_", "lance":"fd_lance_",
+	"polearm":"fd_polearm_", "bow":"fd_bow_", "crossbow":"fd_crossbow_", "throw":"fd_throw_", "empty":"fd_fist_"}
 
 
-static func profile(id: String) -> Array:
-	# 特例允许直接用完整装备 ID 覆盖系列配置。
-	return FAMILIES.get(id, FAMILIES.get(id.get_slice("_t", 0), []))
+static func spec(id: String) -> Dictionary:
+	if id == "":
+		return {}
+	if _rows.is_empty():
+		var path := Paths.d("generated/equipment.json")
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not data is Dictionary:
+			push_error("找不到装备配置 " + path)
+			return {}
+		for item: Dictionary in data.get("items", []):
+			if item.has("combat"):
+				_rows[item.id] = item.combat
+				_names[item.id] = item.name
+	return _rows.get(id, {})
+
+
+static func style(id: String, with_shield := false) -> String:
+	var row := spec(id)
+	if with_shield and row.get("shield_style", "") != "":
+		return row.shield_style
+	return row.get("style", "")
 
 
 static func kind(id: String) -> String:
-	var row := profile(id)
-	return "" if row.is_empty() else row[0]
+	var hand := style(id)
+	return "pole" if hand in ["pole", "lance", "polearm"] else hand
+
+
+## 士卒和陪练优先使用指定行，再尝试表内其他合用的近战兵器。没有合用的才空手。
+static func melee_choice(candidates: Array, riding := false) -> String:
+	if _rows.is_empty():
+		spec("_init")
+	for group: Array in [candidates, _rows.keys()]:
+		for id: String in group:
+			if kind(id) in ["side", "back", "pole"] and (not riding or mounted(id)):
+				return id
+	return ""
+
+
+## 统一动作名。左右防守始终保留，纯刺兵器只替换横向进攻及其连招两端。
+static func clip(id: String, shield: bool, state: String) -> String:
+	if shield and state.begins_with("block_"):
+		return "dun_" + state
+	var hand := style(id, shield) if id != "" else "empty"
+	if hand == "empty" and state.begins_with("block_"):
+		return "fd_fist_block_recover" if state.ends_with("_recover") else "fd_fist_block"
+	if state.begins_with("attack_") and thrust_only(id, shield):
+		state = state.replace("_left", "_thrust").replace("_right", "_thrust")
+	return PREFIX.get(hand, "fd_fist_") + state
+
+
+static func using_style(name: String) -> Array[String]:
+	var out: Array[String] = []
+	if _rows.is_empty():
+		spec("_init")
+	for id: String in _rows:
+		if style(id) == name:
+			out.append(id)
+	return out
+
+
+static func title(id: String) -> String:
+	spec(id)
+	return _names.get(id, "")
+
+
+static func matches(id: String, query: String) -> bool:
+	var text := query.strip_edges()
+	if text.is_empty():
+		return true
+	var search := "%s %s %s" % [title(id), id, description(id)]
+	if thrust_only(id):
+		search += " 上下刺"
+	if primary(id):
+		search += " 可骑乘" if mounted(id) else " 限步战"
+		if accepts_shield(id):
+			search += " 可配盾"
+		elif text == "不可配盾":
+			return true
+	for token in text.split(" ", false):
+		if search.findn(token) < 0:
+			return false
+	return true
+
+
+static func model(id: String) -> String:
+	return spec(id).get("model", id)
 
 
 static func primary(id: String) -> bool:
@@ -31,27 +112,57 @@ static func primary(id: String) -> bool:
 
 
 static func accepts_shield(id: String) -> bool:
-	var row := profile(id)
-	return not row.is_empty() and (row[0] == "side" or (row[0] == "pole" and row[3] == 1))
+	return spec(id).get("shield_style", "") != ""
 
 
-## 长杆共用携行位，动作组由占手数和攻击方式共同决定。
-## pole 只给单手矛，polearm 为可劈砍的双手杆，lance 为双手刺枪。
-static func pole_style(id: String) -> String:
-	var row := profile(id)
-	if row.is_empty() or row[0] != "pole":
-		return ""
-	if row[3] == 1:
-		return "pole"
-	return "lance" if row[4] else "polearm"
+static func pole_style(id: String, with_shield := false) -> String:
+	var hand := style(id, with_shield)
+	return hand if hand in ["pole", "lance", "polearm"] else ""
 
 
-static func thrust_only(id: String) -> bool:
-	var row := profile(id)
-	return not row.is_empty() and row[0] == "pole" and row[4]
+static func thrust_only(id: String, with_shield := false) -> bool:
+	if with_shield and accepts_shield(id):
+		return style(id, true) == "pole"
+	return spec(id).get("thrust", false)
+
+
+static func mounted(id: String) -> bool:
+	return id.is_empty() or spec(id).get("ride", false)
+
+
+static func rate(id: String) -> float:
+	return float(spec(id).get("rate", 1.0))
+
+
+static func power(id: String) -> float:
+	return float(spec(id).get("power", 1.0))
+
+
+static func tags(id: String) -> PackedStringArray:
+	var row := spec(id)
+	var out := PackedStringArray()
+	if row.is_empty():
+		return out
+	if primary(id):
+		if accepts_shield(id):
+			out.append("可配盾" if style(id) == style(id, true) else "配盾换单手")
+		if not mounted(id):
+			out.append("限步战")
+		if row.brace:
+			out.append("架矛")
+		if row.couch:
+			out.append("骑枪冲刺")
+	for label: String in row.tags:
+		if not out.has(label):
+			out.append(label)
+	return out
 
 
 static func description(id: String) -> String:
-	var row := profile(id)
-	return "" if row.is_empty() else row[2]
-
+	var body: String = DESC.get(style(id), "")
+	if accepts_shield(id) and style(id) != style(id, true):
+		body += "　配盾" + ("上下刺" if style(id, true) == "pole" else "单手剑")
+	if primary(id) and (not is_equal_approx(rate(id), 1.0) or not is_equal_approx(power(id), 1.0)):
+		body += "　速度 %d%%　伤害 %d%%" % [roundi(rate(id) * 100.0), roundi(power(id) * 100.0)]
+	var labels := tags(id)
+	return body if labels.is_empty() else body + "　" + "、".join(labels)

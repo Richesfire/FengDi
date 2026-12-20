@@ -14,8 +14,7 @@ const UI := preload("res://scripts/ui/common/journey_ui.gd")
 const Celestial := preload("res://scripts/ui/character/celestial_chart.gd")
 const InventoryView := preload("res://scripts/ui/character/inventory_view.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
-const Icons := preload("res://assets/carry/icons.res")
-const ArmorIcons := preload("res://assets/actors/armor_icons.res")
+const Art := preload("res://scripts/ui/common/equipment_art.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const SIZE := Vector2(1104, 654)
 const PAPER := Color("181a18fa")
@@ -375,6 +374,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if not visible or not event is InputEventKey or event.echo:
 		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit and is_ancestor_of(focus):
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			focus.release_focus()
+			get_viewport().set_input_as_handled()
+		return
 	if get_viewport().gui_is_dragging():
 		if event.pressed and event.keycode == KEY_ESCAPE:
 			get_viewport().gui_cancel_drag()
@@ -608,9 +613,8 @@ func _equipment() -> void:
 
 
 func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
-	var pole := Profile.pole_style(id)
-	var album := ArmorIcons if ArmorIcons.has_animation(id) else Icons
-	if pole == "" and not album.has_animation(id):
+	var texture := Art.texture(id)
+	if texture == null:
 		# 原有双手剑没有配套图标，用同一材质的细线徽记补齐。
 		var seal := _layer(parent, x, y, side, side)
 		seal.draw.connect(func():
@@ -624,7 +628,7 @@ func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 		return
 	var icon := TextureRect.new()
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.texture = Palace.art("weapon_" + pole) if pole != "" else album.get_frame_texture(id, 0)
+	icon.texture = texture
 	icon.position = Vector2(x,y)
 	icon.size = Vector2.ONE * side
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

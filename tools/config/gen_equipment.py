@@ -3,7 +3,7 @@
 
 数据来源
   护甲 = FENGDI_ARMOR_XLSX 指定的护甲表，默认读取 config/护甲属性表_秦.xlsx（30 件，5 槽 × T1–T6）
-  武器 = tools/config/gen_equipment.py 的 WEAPONS（六类 × T1–T3）及 IAS 双手剑、双手长杆与双手长枪试用款
+  武器 = config/武器配置表.xlsx（每件武器一行，动作、标签和数值均可编辑）
 
 字段映射（xlsx 表头 → JSON 键）：
   id / 名称 / 槽位 / 护头→head / 护身→body / 护腿→leg / 负重→weight / 价格→price /
@@ -14,11 +14,14 @@
 
 用法：
     python tools/config/gen_equipment.py            # 写 equipment.json
-    python tools/config/gen_equipment.py --check    # 只校验（30×10 逐格 + 武器 21 件）
+    python tools/config/gen_equipment.py --check    # 只校验（护甲、武器及动作）
 """
 import argparse
 import json
 import os
+import math
+import re
+from pathlib import Path
 import sys
 
 import openpyxl
@@ -44,21 +47,13 @@ COLUMNS = [
     ("阶位", "tier", int),
 ]
 
-# 04 §2：类型 / 槽 / 负重 / 价格(T1–T3) / 三档名字
-WEAPONS = [
-    # key,   名称三档,                       负重,  价格三档
-    # 原有 IAS 双手剑单独上架，首版按两把基础短剑定价。不会免费塞给任一出身。
-    ("greatsword", ["双手长剑"],                     2.5, [160]),
-    ("sword",   ["青铜短剑", "铁剑", "环首刀"],       1.5, [80, 240, 720]),
-    ("shield",  ["木盾", "皮盾", "铁盾"],             2.0, [60, 180, 540]),
-    ("spear",   ["木矛", "铁矛", "长铍"],             2.5, [90, 270, 810]),
-    # 长杆动作试用款。独立装备 ID，数值暂定，三件一阶长杆合计 300 钱。
-    ("polearm", ["双手戟"],                           3.2, [110]),
-    ("lance",   ["双手长枪"],                         2.8, [100]),
-    ("bow",     ["猎弓", "角弓", "强弓"],             0.8, [70, 210, 630]),
-    ("arrow",   ["箭（30 支）", "精箭（30 支）", "铁镞箭（30 支）"], 1.0, [30, 30, 30]),
-    ("javelin", ["掷矛", "铁掷矛", "重掷矛"],         1.2, [40, 40, 40]),
-]
+WEAPON_BOOK = Path(os.environ.get("FENGDI_WEAPON_XLSX") or Path(ROOT) / "config" / "武器配置表.xlsx")
+MODELS = Path(ROOT) / "game" / "assets" / "carry"
+STYLES = {"单手剑": "side", "双手剑": "back", "单手长杆": "pole", "双手长枪": "lance",
+          "双手长杆": "polearm", "弓": "bow", "弩": "crossbow", "投掷": "throw", "盾": "shield", "箭袋": "arrows"}
+HEADERS = ("武器编号", "名称", "主手动作", "配盾动作", "攻击方向", "骑乘", "架矛", "骑枪冲刺",
+           "动作速度", "伤害倍率", "自定义标签", "模型编号", "阶位", "负重", "价格（钱）", "需求力量")
+
 
 RULES = {
     "armor_durability_max": 100,
@@ -101,24 +96,104 @@ def read_armor():
     return rows
 
 
+def weapon_row(values, line, models=MODELS):
+    def error(msg):
+        raise ValueError(f"武器配置表 第{line}行 {values.get('名称', '')} {msg}")
+
+    def text(column):
+        raw = values.get(column)
+        value = "" if raw is None else str(raw).strip()
+        if not value and column != "自定义标签":
+            error(f"「{column}」不能为空")
+        return value
+
+    def number(column, lo, hi, integer=False):
+        value = values.get(column)
+        if type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi:
+            error(f"「{column}」请填 {lo:g} 到 {hi:g} 之间的数值")
+        if integer and int(value) != value:
+            error(f"「{column}」须填整数")
+        return int(value) if integer else round(float(value), 4)
+
+    def flag(column):
+        if text(column) not in ("是", "否"):
+            error(f"「{column}」只能选是或否")
+        return text(column) == "是"
+
+    item, model = text("武器编号"), text("模型编号")
+    for key in (item, model):
+        if not re.fullmatch(r"w_[a-z0-9_]+", key):
+            error(f"编号 {key} 只能用小写英文、数字、下划线，且以 w_ 开头")
+    if not (models / (model + ".res")).is_file():
+        error(f"找不到模型 {model}.res。可填已有的模型编号")
+    action = STYLES.get(text("主手动作"))
+    if not action:
+        error(f"未知主手动作「{text('主手动作')}」")
+    off = "" if text("配盾动作") == "不可配盾" else STYLES.get(text("配盾动作"))
+    allowed = {"side": "side", "back": "side", "pole": "pole", "lance": "pole", "polearm": "pole"}
+    if off is None or (off and allowed.get(action) != off):
+        error("配盾须选同类单手动作或不可配盾")
+    direction = text("攻击方向")
+    options = {"side": ("四向劈刺",), "back": ("四向劈刺",), "pole": ("上下刺",),
+               "lance": ("上下刺",), "polearm": ("四向劈刺", "上下刺")}
+    if direction not in options.get(action, ("无",)):
+        error(f"「{text('主手动作')}」的攻击方向请选择 {' 或 '.join(options.get(action, ('无',)))}")
+    # 纯刺长杆的上招必须使用真正的上刺片，不能只过滤掉横劈。
+    if action == "polearm" and direction == "上下刺":
+        action = "lance"
+    ride, brace, couch = flag("骑乘"), flag("架矛"), flag("骑枪冲刺")
+    if brace and action != "lance":
+        error("架矛需要双手长枪动作")
+    if couch and (not ride or action not in ("pole", "lance")):
+        error("骑枪冲刺需要允许骑乘，且使用单手长杆或双手长枪")
+    tags = list(dict.fromkeys(t.strip() for t in re.split(r"[,，、;；|]", text("自定义标签")) if t.strip()))
+    if any(len(t) > 24 for t in tags) or len(tags) > 12:
+        error("每个标签最多 24 字，每件最多 12 个标签")
+    if set(tags) & {"架矛", "骑枪冲刺", "骑乘", "可骑乘", "限步战", "可配盾", "不可配盾",
+                    "配盾换单手", "上下刺", "四向劈刺"}:
+        error("能力请用对应的开关或配盾动作设置，避免标签与实际能力冲突")
+    if action in {"arrows", "shield"} and (number("动作速度", .5, 2) != 1 or number("伤害倍率", .1, 5) != 1):
+        error("盾和箭袋的动作速度、伤害倍率请保留 100%")
+    return {
+        "id": item, "name": text("名称"), "slot": "武", "kind": "weapon",
+        "tier": number("阶位", 1, 6, True), "head": 0, "body": 0, "leg": 0,
+        "weight": number("负重", 0, 500), "price": number("价格（钱）", 0, 100000000, True),
+        "strength": number("需求力量", 0, 1000, True),
+        "combat": {"style": action, "shield_style": off, "thrust": direction == "上下刺",
+                   "ride": ride, "brace": brace, "couch": couch, "rate": number("动作速度", .5, 2),
+                   "power": number("伤害倍率", .1, 5), "tags": tags, "model": model},
+    }
+
+
 def build_weapons():
-    out = []
-    for key, names, weight, prices in WEAPONS:
-        for i, (name, price) in enumerate(zip(names, prices), start=1):
-            out.append({
-                "id": "w_%s_t%d" % (key, i),
-                "name": name,
-                "slot": "武",
-                "kind": "weapon",
-                "tier": i,
-                "head": 0,
-                "body": 0,
-                "leg": 0,
-                "weight": weight,
-                "price": price,
-                "strength": 0,
-            })
-    return out
+    wb = openpyxl.load_workbook(WEAPON_BOOK, read_only=True, data_only=False)
+    try:
+        if "武器表" not in wb.sheetnames:
+            raise ValueError("武器配置表缺少「武器表」")
+        rows = wb["武器表"].iter_rows(values_only=True)
+        titles = list(next(rows, ()))
+        # 复制整行时 Excel 可能会在表格右侧写入带格式的空白列。
+        while titles and titles[-1] is None:
+            titles.pop()
+        if len(set(titles)) != len(titles) or set(titles) != set(HEADERS):
+            raise ValueError(f"武器配置表表头重复或不匹配。应有 {'、'.join(HEADERS)}")
+        seen, out = {}, []
+        for n, data in enumerate(rows, 2):
+            if all(x is None or str(x).strip() == "" for x in data):
+                continue
+            if any(x is not None and str(x).strip() for x in data[len(titles):]):
+                raise ValueError(f"武器配置表 第{n}行 有未命名的数据列，请检查表头")
+            row = weapon_row(dict(zip(titles, data)), n)
+            key = row["id"]
+            if key in seen:
+                raise ValueError(f"武器配置表 第{n}行 编号 {key} 与第{seen[key]}行重复")
+            seen[key] = n
+            out.append(row)
+        if not out:
+            raise ValueError("武器配置表为空")
+        return out
+    finally:
+        wb.close()
 
 
 def split_shoulders(armor):
@@ -141,8 +216,6 @@ def build():
     weapons = build_weapons()
     if len(armor) != 30:
         sys.exit("护甲应为 30 件，读到 %d 件" % len(armor))
-    if len(weapons) != 21:
-        sys.exit("武器应为 21 件（六类 × 三档 + IAS 双手剑 + 两件长杆试用装备），生成 %d 件" % len(weapons))
     counts = {}
     for it in armor:
         counts[it["slot"]] = counts.get(it["slot"], 0) + 1
@@ -156,9 +229,9 @@ def build():
         "generated_by": "tools/config/gen_equipment.py",
         "sources": {
             "armor": os.path.basename(SRC) if os.environ.get("FENGDI_ARMOR_XLSX") else "config/护甲属性表_秦.xlsx",
-            "weapon": "tools/config/gen_equipment.py 的 WEAPONS + IAS 双手剑 + 双手长杆与双手长枪试用款",
+            "weapon": "config/武器配置表.xlsx",
         },
-        "note": "别手改本文件：整甲改 xlsx，肩甲分摊见 split_shoulders；武器改 gen_equipment.py 的 WEAPONS 表",
+        "note": "修改护甲或武器工作簿后，运行 config/同步配置表.bat。",
         "slots": {"armor": ARMOR_SLOTS, "weapon": WEAPON_SLOTS},
         "rules": RULES,
         "count": {"armor": len(armor), "weapon": len(weapons), "total": len(armor) + len(weapons)},
@@ -175,7 +248,7 @@ def render(doc):
 
 
 def check(doc):
-    """30×10 逐格 + 武器 21 件，和文件里现存的一致。"""
+    """护甲、武器及动作，和文件里现存的一致。"""
     if not os.path.exists(DST):
         sys.exit("缺少 %s" % DST)
     with open(DST, encoding="utf-8") as f:
@@ -197,7 +270,10 @@ def main():
     ap.add_argument("--check", action="store_true", help="只校验，不写文件")
     args = ap.parse_args()
 
-    doc = build()
+    try:
+        doc = build()
+    except (ValueError, OSError) as exc:
+        sys.exit(str(exc))
     text = render(doc)
     json.loads(text)
     print("装备 %d 件（护甲 %d / 武器 %d），原 5 槽各 6 档，另有 3 副肩甲"

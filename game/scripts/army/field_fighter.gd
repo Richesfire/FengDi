@@ -7,7 +7,37 @@ const Motion := preload("res://action/scripts/loadout_motion.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const SkinTools := preload("res://action/scripts/actor_skin.gd")
 const Blood := preload("res://action/scripts/hit_blood.gd")
-const DIRECTIONS := ["left", "right", "up", "thrust"]
+const Profile := preload("res://action/scripts/carry_profile.gd")
+const Melee := preload("res://action/scripts/melee_cycle.gd")
+const Trace := preload("res://action/scripts/blade_trace.gd")
+const Rules := preload("res://action/scripts/block_rules.gd")
+var melee := Melee.new()
+var _blade := Trace.new()
+const Technique := preload("res://action/scripts/combat_technique.gd")
+var technique: Technique
+var _rush := 0.0
+var _chained := false
+var _close_in := 0.0
+var _sidestep := 0.0
+var _response := 0.0
+var _watch := ""
+var _parry := ""
+var _guard_left := 0.0
+var _last_swings := {}
+const Shot := preload("res://action/scripts/shot_cycle.gd")
+const Aim := preload("res://action/scripts/combat_aim.gd")
+const Flight := preload("res://action/scripts/carry_flight.gd")
+var _aim: Aim
+var _draw: Motion.Reach
+var _shot := Shot.new()
+var _aim_delay := 0.0
+var _attacking_bow: bool:
+	get: return _shot.phase != ""
+var ranged_id := ""
+var ranged_kind := ""
+var _preferred := ""
+var _shield_choice := ""
+var _sidearm := "w_sword_t1"
 const CONTACT := 10.0
 const BOW_MIN := 5.5
 const BOW_RANGE := 46.0
@@ -32,22 +62,19 @@ var maximum := 60.0
 var _attack_dir := "thrust"
 var _attack_serial := 0
 var weapon_area: Area3D
-var _last_player := -1
 var _animation: AnimationPlayer
 var _model: Node3D
 var _horse: Node3D
+var _breast: Area3D
 var _gait: AnimationPlayer
 var _rig := Rig.new()
-var _prefix := "dsj_"
+var _style := "side"
 var _weapon := "w_sword_t1"
 var _shield := ""
 var _rng := RandomNumberGenerator.new()
 var _cool := 0.0
 var _stun := 0.0
-var _swing := 0.0
 var _hit := false
-var _shot := false
-var _guard := 0.0
 var _victim: CharacterBody3D
 var _mark: Label3D
 var _body: CollisionShape3D
@@ -76,10 +103,26 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	archer = division in [2,4]
 	horseman = division in [3,4]
 	_rng.seed = hash(key)
-	_prefix = "fd_pole_" if not archer and ("矛" in str(spec.get("name")) or "戈" in str(spec.get("name")) or (not hero and slot % 3 == 1)) else "dsj_"
-	if _prefix == "fd_pole_":
-		_weapon = "w_spear_t1"
-	_shield = "w_shield_t1" if rank > 1 and not archer else ""
+	var title := str(spec.get("name", ""))
+	var long_haft := not archer and ("矛" in title or "戈" in title or (not hero and slot % 3 == 1))
+	_sidearm = "w_spear_t1" if long_haft else "w_sword_t1"
+	_preferred = str(spec.get("weapon", _sidearm))
+	if Profile.kind(_preferred) in Shot.TYPES:
+		ranged_id = _preferred
+		_preferred = _sidearm
+		archer = true
+	elif archer or spec.get("ranged", "") != "":
+		archer = true
+		var ranged_default := "w_crossbow_t1" if "弩" in title or "蹶张" in title else "w_bow_t1"
+		if "投矛" in title or "投手" in title:
+			ranged_default = "w_javelin_t1"
+		ranged_id = str(spec.get("ranged", ranged_default))
+	ranged_kind = Profile.kind(ranged_id)
+	archer = archer and ranged_kind in Shot.TYPES
+	if ranged_kind == "throw":
+		arrows = 1
+	_shield_choice = str(spec.get("shield", "w_shield_t1" if rank > 1 and not archer else ""))
+	_choose_weapon(horseman)
 	maximum = (95.0 if hero else 40.0) + rank * 12.0
 	health = maximum
 	_cool = _rng.randf_range(0.25,0.9)
@@ -99,13 +142,20 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	_animation = _model.get_node("AnimationPlayer")
 	_animation.add_animation_library(&"sword", Motion.SET)
 	_animation.add_animation_library(&"pole", Motion.POLE_SET)
+	_animation.add_animation_library(&"lance", Motion.LANCE_SET)
+	_animation.add_animation_library(&"polearm", Motion.POLEARM_SET)
 	_animation.add_animation_library(&"extra", Motion.Ranged.LIB)
+	_animation.add_animation_library(&"combat", Motion.Ranged.Pose.LIB)
 	_animation.add_animation_library(&"refined", Motion.CharacterMotion.REFINED)
 	var gear := {"身":"qin_body_t%d" % clampi(rank,1,5), "腿":"qin_boot_t1"}
 	if rank >= 3:
 		gear["头"] = "qin_head_t2"
 	Outfit.apply(_model, gear, false)
-	_rig.setup(_model.get_node("ren/Skeleton3D"))
+	var skeleton := _model.get_node("ren/Skeleton3D") as Skeleton3D
+	_rig.setup(skeleton)
+	if archer:
+		_aim = Aim.new()
+		_aim.setup(skeleton, skeleton.find_bone("Spine"), skeleton.find_bone("Chest"))
 	_equip(archer)
 	_mark = Label3D.new()
 	add_child(_mark)
@@ -130,14 +180,27 @@ func set_hostility(enemy: bool) -> void:
 	_mark.modulate = Color("ff916e") if enemy else Color("9cdcc3")
 
 
-func _equip(use_bow: bool) -> void:
-	var items := [_weapon]
+func _choose_weapon(on_horse: bool) -> void:
+	_weapon = Profile.melee_choice([_preferred, _sidearm, "w_sword_t1", "w_spear_t1", "w_greatsword_t1"], on_horse)
+	_shield = _shield_choice if Profile.kind(_shield_choice) == "shield" and Profile.accepts_shield(_weapon) else ""
+	_style = Profile.style(_weapon, _shield != "") if _weapon != "" else "empty"
+
+
+func _equip(use_ranged: bool) -> void:
+	var items := [_weapon] if _weapon != "" else []
 	if not _shield.is_empty():
 		items.append(_shield)
-	if archer:
-		items.append_array(["w_bow_t1", "w_arrow_t1"])
-	_rig.present(items, "w_bow_t1" if use_bow else _weapon, _shield, "back")
-	_order = "bow" if use_bow else "melee"
+	if archer and arrows > 0:
+		items.append(ranged_id)
+		if ranged_kind != "throw":
+			var quivers := Profile.using_style("arrows")
+			if not quivers.is_empty():
+				items.append(quivers[0])
+	use_ranged = use_ranged and archer and arrows > 0 and (not mounted or Profile.mounted(ranged_id))
+	_rig.present(items, ranged_id if use_ranged else _weapon, "" if use_ranged else _shield, "back")
+	_order = "ranged" if use_ranged else "melee"
+	if use_ranged and ranged_kind == "crossbow":
+		_rig.crossbow(ranged_id, _shot.loaded == ranged_id)
 
 
 func set_mounted(value: bool) -> void:
@@ -146,6 +209,20 @@ func set_mounted(value: bool) -> void:
 	if value and not _horse:
 		_horse = Horse.instantiate()
 		add_child(_horse)
+		# 马胸在鞍位前方。使用独立受击区域，不改变骑兵的寻路、编队和步兵的剑击距离。
+		_breast = Area3D.new()
+		_breast.name = "MountChest"
+		_breast.collision_mask = 0
+		_breast.monitoring = false
+		var contact := CollisionShape3D.new()
+		var shape := CapsuleShape3D.new()
+		shape.radius = 0.30
+		shape.height = 1.18
+		contact.shape = shape
+		contact.rotation.x = 1.24
+		contact.position = Vector3(0,1.06,0.40)
+		_breast.add_child(contact)
+		add_child(_breast)
 		_gait = _horse.get_node("AnimationPlayer")
 		SkinTools.configure_horse(_horse.get_node("ma/Skeleton3D"))
 		var lib := AnimationLibrary.new()
@@ -157,13 +234,18 @@ func set_mounted(value: bool) -> void:
 		_gait.add_animation_library(&"",lib)
 		_gait.play(&"idle")
 		_animation.add_animation_library(&"mounted", AnimationLibrary.new())
-	mounted = value
+	if value != mounted:
+		_interrupt(0.0)
+		mounted = value
+		_choose_weapon(mounted)
+		_equip(archer)
 	_mark.position.y = 2.55 if mounted else 2.0
 	_body.shape.height = 2.24 if mounted else 1.74
 	_body.position.y = _body.shape.height * 0.5
 	speed = 6.8 if value else 3.65
 	if _horse:
 		_horse.visible = value
+		_breast.collision_layer = Technique.MOUNT_CHEST if value else 0
 		_gait.active = value
 	_model.position.x = 0.49 if value else 0.0
 
@@ -193,20 +275,36 @@ static func _lower(path: NodePath) -> bool:
 	return bone == "Hips" or "Leg" in bone or "Foot" in bone or "Toe" in bone
 
 
-func _play(motion: String, fade := 0.13) -> void:
-	var clip := ("pole/" if _prefix == "fd_pole_" else "sword/") + _prefix + motion
-	if motion == "death":
-		clip = "refined/death"
-	elif motion.begins_with("bow_"):
-		clip = "extra/fd_" + motion
-	elif _order == "bow" and motion == "idle_weapon":
-		clip = "extra/fd_bow_idle_weapon"
+func _play(motion: String, fade := 0.13, duration := 0.0) -> void:
+	var lib: String = {"side":"sword", "back":"refined", "pole":"pole", "empty":"extra",
+			"polearm":"polearm", "lance":"lance"}[_style]
+	var clip := lib + "/" + Profile.clip(_weapon, _shield != "", motion)
+	if motion in ["death", "hit_empty"]:
+		clip = "refined/" + motion
+	elif motion.begins_with("shot_"):
+		var library := "combat" if ranged_kind == "crossbow" else "extra"
+		clip = library + "/fd_" + ranged_kind + "_" + motion.trim_prefix("shot_")
+	elif motion.begins_with("block_") and _shield != "":
+		clip = "sword/dun_" + motion
+	elif _order == "ranged" and motion == "idle_weapon":
+		clip = ("combat" if ranged_kind == "crossbow" else "extra") + "/fd_" + ranged_kind + "_idle_weapon"
+	if motion == "run_forward_weapon" and not _animation.has_animation(clip):
+		clip = "refined/s_run_forward_weapon"
 	if not _animation.has_animation(clip):
 		return
 	if mounted and motion != "death":
 		clip = _on_horse(clip)
-	if _animation.current_animation != clip:
-		_animation.play(clip,fade)
+	var rate := _animation.get_animation(clip).length / duration if duration > 0.0 else 1.0
+	if _animation.current_animation != clip or duration > 0.0:
+		_animation.play(clip, fade, rate)
+
+
+func combat_hostile() -> bool:
+	return hostile
+
+
+func combat_mounted() -> bool:
+	return mounted
 
 
 func is_dead() -> bool:
@@ -214,14 +312,62 @@ func is_dead() -> bool:
 
 
 func is_in_block_window() -> bool:
-	return _swing > 0.1 and _swing <= 0.73 and not is_dead()
+	return melee.live() and not is_dead() and _stun <= 0.0
+
+
+func _interrupt(seconds: float) -> void:
+	if technique:
+		technique.stop(true)
+	_rush = 0.0
+	melee.reset()
+	_blade.reset()
+	_shot.clear()
+	if _aim:
+		_aim.reset()
+	_draw = null
+	_hit = false
+	_guard_left = 0.0
+	_parry = ""
+	_watch = ""
+	_stun = seconds
+	_rig.fetched.visible = false
+	if _order == "ranged":
+		_rig.draw_string(ranged_id, 0.0)
+		if ranged_kind == "crossbow":
+			_rig.crossbow(ranged_id, _shot.loaded == ranged_id)
 
 
 func on_weapon_clash(_direction := "") -> void:
-	_swing = 0.0
-	_stun = 0.38
-	_cool = 0.8
-	_play("idle_weapon")
+	if not is_in_block_window():
+		return
+	_interrupt(0.29)
+	_cool = 0.48
+	_play("idle_weapon", 0.18)
+
+
+func _covered(direction: String, source: Node3D) -> bool:
+	return melee.guarding() and source != null and Rules.covers(direction, melee.guard, global_basis.z,
+			source.global_position - global_position, _shield != "" and _order == "melee", _style == "empty")
+
+
+var _shove := Vector3.ZERO
+
+
+func stagger(direction: Vector3, kick: bool) -> void:
+	if health <= 0.0 or mounted:
+		return
+	_stun = maxf(_stun, 0.59 if kick else 0.49)
+	_shove = direction * (3.2 if kick else 2.4)
+
+
+func take_projectile(amount: float, source: CharacterBody3D, _serial: int, _point: Vector3) -> bool:
+	if not is_instance_valid(source) or not Trace.foe(source, self):
+		return false
+	if _covered("projectile", source):
+		return false
+	var before := health
+	take_damage(amount, "projectile", source)
+	return health < before
 
 
 func take_damage(amount: float, direction := "", source: Node = null) -> void:
@@ -234,28 +380,28 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 	var from_player := source != null and source.is_in_group("player")
 	if not hostile and (from_player or source == null):
 		return
-	if from_player:
-		var serial := int(source.get("attack_gen"))
-		if serial == _last_player:
+	if source != null and direction not in ["", "projectile"]:
+		var attacker := source.get_instance_id()
+		var serial := int(source.get("attack_gen") if from_player else source.get("_attack_serial"))
+		if _last_swings.get(attacker, -1) == serial:
 			return
-		_last_player = serial
-		if source.has_method("on_melee_hit"):
+		_last_swings[attacker] = serial
+		if _covered(direction, source) and source.has_method("on_weapon_clash"):
+			source.on_weapon_clash(melee.guard)
+			_guard_left = 0.14
+			_cool = 0.19
+			return
+		if from_player and source.has_method("on_melee_hit"):
 			source.on_melee_hit()
-	var front := true
-	if source is Node3D:
-		var to_attacker: Vector3 = source.global_position - global_position
-		front = Vector2(to_attacker.x,to_attacker.z).dot(heading) > 0
-	if _guard > 0.0 and front and direction != "":
-		if from_player:
-			source.on_weapon_clash(direction,weapon_area)
-		_guard = 0.0
-		_cool = 0.35
-		return
 	health = maxf(0.0,health - amount * (1.0 - minf(0.32,(rank-1) * 0.05)))
 	if from_player:
 		Blood.burst(self,source,amount)
-	_stun = minf(0.37, 0.14 + amount * 0.003)
-	_swing = 0.0
+	_interrupt(Rules.HIT_STUN)
+	# 近身被侧面袭击后，先转身应对实际动手的人。片刻内不因另一个人只近几厘米就来回换目标。
+	if not is_dead() and direction != "projectile" and source is CharacterBody3D and Trace.foe(self, source) \
+			and (not source.has_method("is_dead") or not source.is_dead()) and global_position.distance_squared_to(source.global_position) <= 3.6 * 3.6:
+		focus = source
+		think = Rules.HIT_STUN + 1.05
 	if is_dead():
 		knocked_out = hostile and source is CharacterBody3D and source.get("blunt") == true
 		_mark.hide()
@@ -268,54 +414,184 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 		_play("death",0.08)
 		downed.emit(self)
 	else:
-		_play("idle_weapon",0.08)
+		_play("hit_empty", 0.045, _stun)
 
 
 func _sight(other: CharacterBody3D) -> bool:
 	var start := global_position + Vector3.UP * (1.84 if mounted else 1.28)
 	var finish := other.global_position + Vector3.UP * 1.05
-	var q := PhysicsRayQueryParameters3D.create(start, finish, 1, [get_rid()])
+	var q := PhysicsRayQueryParameters3D.create(start, finish, Trace.BODY_MASK, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	return hit.is_empty() or hit.collider == other
+	return hit.is_empty() or hit.collider == other or (other.is_in_group("player") and other.get("mount_horse") == hit.collider)
 
 
 func _attack(other: CharacterBody3D, shot: bool) -> void:
 	_victim = other
-	_shot = shot
+	_chained = false
 	_attack_serial += 1
-	_attack_dir = "up" if shot else DIRECTIONS[_rng.randi_range(2 if _prefix == "fd_pole_" else 0,3)]
-	_swing = 1.38 if shot else 1.02
 	_hit = false
-	_cool = _swing + _rng.randf_range(0.28,0.92)
-	if shot != (_order == "bow"):
+	if shot != (_order == "ranged"):
 		_equip(shot)
-	_play("bow_ready" if shot else "attack_%s_raise" % _attack_dir,0.07)
+	if shot and _order == "ranged":
+		_shot.begin(ranged_kind, ranged_id)
+		_aim_delay = 0.16
+		if _shot.phase == "fetch":
+			_draw = Motion.arrow_reach("back")
+		_show_shot()
+		return
+	var thrust := Profile.thrust_only(_weapon, _shield != "")
+	_attack_dir = Melee.DIRECTIONS[_rng.randi_range(2 if thrust else 0, 3)]
+	melee.rate = Profile.rate(_weapon)
+	melee.begin(_attack_dir, _style)
+	melee.release()
+	_show_phase()
+
+
+func _show_phase() -> void:
+	if melee.phase == "idle":
+		_cool = _rng.randf_range(0.25, 0.60)
+		_play("idle_weapon")
+	elif melee.phase == "lower":
+		_play("idle_weapon", melee.duration)
+	else:
+		_attack_dir = melee.direction
+		_play(melee.clip, 0.085, melee.duration)
+
+
+func _show_shot() -> void:
+	if not _attacking_bow:
+		_play("idle_weapon")
+		return
+	if _shot.phase == "fetch":
+		_play("idle_weapon")
+		return
+	var duration := _shot._anim(_shot._name(ranged_kind)).length / Profile.rate(ranged_id)
+	_play("shot_" + _shot.phase, 0.062, duration)
+
+
+func _free_shot() -> bool:
+	var start := projectile_start()
+	return arrows > 0 and _sight(_victim) and Flight.obstruction(self, Flight.shoulder(self, start), start).is_empty()
+
+
+func _shoot_step(delta: float, can_fire: bool) -> void:
+	if not _shot.committed and (not can_fire or not is_instance_valid(_victim) or _victim.is_dead() \
+			or global_position.distance_to(_victim.global_position) < BOW_MIN * 0.68):
+		_interrupt(0.0)
+		_cool = 0.2
+		_equip(false)
+		return
+	var prior := _shot.phase
+	if prior == "fetch":
+		_draw.time = minf(_draw.duration, _draw.time + delta)
+		_aim.fetch_arrow(_draw.pose, _draw.sample(), _draw.weight())
+		_rig.fetched.visible = _draw.time >= _draw.contact
+		if _draw.time >= _draw.duration:
+			_draw = null
+			_shot._enter("ready")
+			_show_shot()
+		return
+	if prior == "hold":
+		_aim_delay -= delta
+		if _aim_delay <= 0.0:
+			_shot.let_go()
+	# 决定松手时与真正离弦前各确认一次，避免友军在前一刻横穿时空放或丢掉已装的箭。
+	if ((prior == "hold" and _shot.pending) or _shot.releasing(ranged_kind, ranged_id, delta)) and not _free_shot():
+		_shot.withdraw()
+		_sidestep = 0.23
+	var event := _shot.tick(ranged_kind, ranged_id, delta)
+	match event:
+		Shot.LOADED:
+			_shot.begin(ranged_kind, ranged_id)
+		Shot.RELEASED:
+			_rig.fetched.visible = false
+			arrows -= 1
+			_shot.loaded = ""
+			if ranged_kind == "throw":
+				_rig.parts[ranged_id].hide()
+			released.emit(self, _victim)
+		Shot.FINISHED:
+			_rig.fetched.visible = false
+			_shot.clear()
+			_cool = _rng.randf_range(0.32, 0.74)
+			if arrows == 0:
+				_equip(false)
+	if ranged_kind == "bow":
+		_rig.draw_string(ranged_id, _shot.pull())
+	elif ranged_kind == "crossbow":
+		_rig.crossbow(ranged_id, _shot.loaded == ranged_id, _shot.progress())
+	var aim_weight := _shot.sight_weight(ranged_kind)
+	if aim_weight > 0.0 and is_instance_valid(_victim):
+		var target := _victim.global_position + Vector3.UP * (1.5 if Technique.rider(_victim) else 1.06)
+		_aim.sight(ranged_kind, aim_weight, target - projectile_start())
+	else:
+		_aim.reset()
+	if prior != _shot.phase:
+		_show_shot()
+
+
+func projectile_start() -> Vector3:
+	if ranged_kind == "crossbow" and _rig.parts.has(ranged_id):
+		return (_rig.parts[ranged_id] as Node3D).to_global(Vector3(0.045, 0, 0.10))
+	return _rig.hand()
 
 
 func _strike(delta: float) -> void:
-	var before := _swing
-	_swing = maxf(0.0,_swing - delta)
-	var contact := 0.52 if _shot else 0.51
-	if before > 0.83 and _swing <= 0.83:
-		_play("bow_hold" if _shot else "attack_%s_swing" % _attack_dir,0.045)
-	if not _hit and _swing <= contact:
+	var cutting := melee.phase == "swing"
+	# 一次近身交锋最多顺势接一刀。挥空、被弹刀、目标脱离或低阶兵都先收势。
+	if cutting and _hit and rank >= 3 and not _chained and melee.progress() >= 0.60 \
+			and is_instance_valid(_victim) and not _victim.is_dead() and global_position.distance_to(_victim.global_position) <= reach() + 0.14:
+		var reverse: String = {"up":"thrust", "thrust":"up", "left":"right", "right":"left"}[_attack_dir]
+		if melee.queue(reverse):
+			melee.release()
+			_chained = true
+	if melee.advance(delta):
+		if cutting and melee.phase == "raise":
+			_attack_serial += 1
+		if cutting:
+			_close_in = 0.0 if _hit else minf(0.48, _close_in + 0.16)
+			_hit = false
+		_show_phase()
+	if melee.phase != "swing":
+		return
+	if _style == "empty":
+		if melee.live() and _blade.punch(self, _attack_serial, _attack_dir, _rig.hand(_attack_dir == "left"), 8.0):
+			_hit = true
+		return
+	var prop := _rig.parts[_weapon] as Node3D
+	var grip := prop.to_global(Vector3.RIGHT * 0.06)
+	var tip := prop.to_global(Vector3.RIGHT * _rig.reach(_weapon))
+	var chest := global_position + Vector3.UP * (1.95 if mounted else 1.23)
+	var amount := (9.0 + rank * 3.0) * (0.78 if blunt else 1.0) * Profile.power(_weapon)
+	if _blade.strike(self, _attack_serial, _attack_dir, grip, tip, chest, melee.live(), amount):
 		_hit = true
-		if _shot:
-			_play("bow_release",0.04)
-		if is_instance_valid(_victim) and _sight(_victim):
-			var d := _victim.global_position - global_position
-			if _shot:
-				arrows -= 1
-				released.emit(self,_victim)
-			elif d.length() <= reach() + 0.45 and Vector2(d.x,d.z).normalized().dot(heading) > 0.2:
-				var impact := (9.0 + rank * 3.0 + (3.0 if mounted else 0.0)) * (0.78 if blunt else 1.0)
-				_victim.take_damage(impact,_attack_dir,self)
-	if before > 0.26 and _swing <= 0.26:
-		_play("bow_recover" if _shot else "attack_%s_recover" % _attack_dir,0.055)
 
 
 func reach() -> float:
-	return (2.42 if _prefix == "fd_pole_" else 1.82) + (0.32 if mounted else 0.0)
+	return clampf(_rig.reach(_weapon) + 0.43 - _close_in, 0.88, 3.6) * _model.scale.x
+
+
+func _react(other: CharacterBody3D, distance: float, delta: float) -> void:
+	if _attacking_bow or _stun > 0.0 or distance > 3.3 or melee.phase not in ["idle", "guard", "raise"]:
+		return
+	var incoming: Melee = other.get("melee")
+	if incoming == null or incoming.phase not in ["raise", "swing"] or not _sight(other):
+		_watch = ""
+		return
+	var threat := str(other.get_instance_id()) + incoming.direction
+	if _watch != threat:
+		_watch = threat
+		_response = maxf(0.10, 0.28 - rank * 0.024) + _rng.randf_range(0.0, 0.07)
+		var chance := minf(0.82, 0.16 + rank * 0.075 + (0.14 if _shield != "" else 0.0))
+		_parry = Rules.counter(incoming.direction) if _rng.randf() < chance else ""
+	_response -= delta
+	if _response <= 0.0 and _parry != "":
+		if _order == "ranged":
+			_equip(false)
+		if melee.defend(_parry):
+			_guard_left = 0.54
+			_show_phase()
+		_parry = ""
 
 
 func point() -> Vector2:
@@ -329,15 +605,22 @@ func face(dir: Vector2, dt: float) -> void:
 
 
 func _walk(move: Vector2, dt: float, ground: Callable, passive: bool) -> void:
+	var before := global_position
+	if not _shove.is_zero_approx():
+		move_and_collide(_shove * dt, false, 0.002)
+		_shove = _shove.move_toward(Vector3.ZERO, dt * 10.0)
 	var n := move.length()
 	if n > 0.06:
-		var step := move.limit_length(speed * dt)
+		var step := move.limit_length((speed + _rush) * dt)
 		if passive:
 			global_position += Vector3(step.x,0,step.y)
 		else:
 			var contact := move_and_collide(Vector3(step.x,0,step.y), false, 0.002)
 			if contact and contact.get_remainder().length_squared() > 0.0001:
-				move_and_collide(contact.get_remainder().slide(contact.get_normal()),false,0.002)
+				var slide := contact.get_remainder().slide(contact.get_normal())
+				if slide.length_squared() < step.length_squared() * 0.1 and contact.get_collider() is CharacterBody3D:
+					_sidestep = 0.25
+				move_and_collide(slide, false, 0.002)
 	_refresh -= dt
 	if _refresh <= 0.0 or not is_finite(_last_y) or n > 0.06:
 		_last_y = ground.call(global_position.x,global_position.z)
@@ -345,10 +628,12 @@ func _walk(move: Vector2, dt: float, ground: Callable, passive: bool) -> void:
 	if is_finite(_last_y):
 		global_position.y = _last_y
 	if _horse and mounted:
-		var gait := "trot" if n > 0.06 else "idle"
+		var gait := ("gallop" if _rush > 2.7 else "trot") if n > 0.06 else "idle"
 		if _gait.current_animation != gait:
 			_gait.play(gait,0.2)
-	if _swing <= 0.0 and _guard <= 0.0:
+	velocity = (global_position - before) / maxf(dt, 0.001)
+	velocity.y = 0.0
+	if melee.phase == "idle" and not _attacking_bow and _stun <= 0.0:
 		_play("run_forward_weapon" if n > 0.06 else "idle_weapon")
 
 
@@ -358,7 +643,8 @@ func march_to(destination: Vector2, dir: Vector2, dt: float, ground: Callable) -
 
 
 func _can_shoot(distance: float) -> bool:
-	return archer and arrows > 0 and distance > BOW_MIN and distance < BOW_RANGE
+	return archer and arrows > 0 and (not mounted or Profile.mounted(ranged_id)) and distance > BOW_MIN \
+			and distance < (24.0 if ranged_kind == "throw" else BOW_RANGE)
 
 
 ## 以实际士兵的位置和视线接敌。追击中的弓手可以先射，避战者被追上也要还击。
@@ -369,12 +655,64 @@ func can_engage(other: CharacterBody3D, pursuing: bool) -> bool:
 	return (distance <= CONTACT or (pursuing and _can_shoot(distance))) and _sight(other)
 
 
+func _special(dt: float, other: CharacterBody3D, engage: bool, ground: Callable) -> bool:
+	var busy := technique != null and technique.busy()
+	var enemy: bool = engage and is_instance_valid(other) and not other.is_dead()
+	var facing := global_basis.z
+	var delta := other.global_position - global_position if enemy else Vector3.ZERO
+	delta.y = 0.0
+	var distance := delta.length()
+	var ready: bool = enemy and melee.phase == "idle" and not _attacking_bow and _stun <= 0.0 and _order == "melee"
+	var aligned: bool = ready and delta.normalized().dot(facing) > 0.95
+	# 冲锋只能从有助跑距离的正面开始。停射、改阵、丢失目标和急转时不能继续穿阵。
+	var gallop: bool = aligned and mounted and not blunt and Profile.spec(_weapon).get("couch", false) == true \
+			and (distance >= 6.0 or (busy and technique.kind == "couch"))
+	_rush = move_toward(_rush, 5.2 if gallop else 0.0, dt * (6.0 if gallop else 14.0)) if mounted else 0.0
+	if not busy and ready and _cool <= 0.0 and (not technique or technique.cooldown <= 0):
+		var move := ""
+		if gallop and distance < 15.0:
+			move = Technique.available(_weapon, _shield != "", true, velocity.dot(facing))
+		elif not mounted and (distance <= 1.05 or Profile.spec(_weapon).get("brace", false)):
+			move = Technique.response(self, other, _weapon, _shield != "", facing, distance)
+		if move != "" and _sight(other):
+			if move == "plant":
+				face(Vector2(delta.x, delta.z), dt)
+				_walk(Vector2.ZERO, dt, ground, false)
+				return true
+			if not technique:
+				technique = Technique.new()
+				technique.setup(self, _model.get_node("ren/Skeleton3D"))
+			var amount := (9.0 + rank * 3.0) * Profile.power(_weapon)
+			if technique.begin(move, facing, _weapon, _rig, _shield != "", amount):
+				_attack_serial += 1
+				_victim = other
+				busy = true
+	if not technique:
+		return false
+	if busy and technique.stance() and (not enemy or other != _victim or not aligned or distance > 16.0 \
+			or (technique.kind == "brace" and not Technique.charging(other, facing)) or (technique.kind == "couch" and not gallop)):
+		technique.stop()
+	technique.advance(dt, facing, mounted, false, false)
+	if not busy:
+		return false
+	if not technique.busy():
+		_cool = 0.36
+		_rush = 0.0
+	_walk(Vector2(delta.x, delta.z) if technique.kind == "couch" else Vector2.ZERO, dt, ground, false)
+	return true
+
+
 func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engage: bool, ground: Callable) -> void:
 	if is_dead():
 		return
 	_cool -= dt
-	_stun -= dt
-	_guard -= dt
+	_stun = Rules.tick_stun(_stun, dt)
+	_guard_left -= dt
+	if _special(dt, other, engage, ground):
+		return
+	if melee.phase == "guard" and _guard_left <= 0.0:
+		melee.defend("")
+		_show_phase()
 	var move := aim - point()
 	var direction := move
 	if is_instance_valid(other):
@@ -382,24 +720,31 @@ func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engag
 		direction = Vector2(away.x, away.z)
 		var dist := direction.length()
 		var release := can_fire and _can_shoot(dist)
+		if engage:
+			_react(other, dist, dt)
 		if engage and (dist <= reach() or release):
 			move = Vector2.ZERO
-			if _cool <= 0.0 and _stun <= 0.0 and _swing <= 0.0 and _guard <= 0.0 and _sight(other):
-				if not release and _shield != "" and _rng.randf() < 0.18:
-					_guard = 0.52
-					_cool = 0.62
-					_play("block_up", 0.08)
-				else:
+			if _cool <= 0.0 and _stun <= 0.0 and melee.phase == "idle" and not _attacking_bow:
+				if _sight(other):
 					_attack(other, release)
+				else:
+					# 友军挡住枪尖或射线，横移找空隙，不能隔着前排挥击。
+					_sidestep = 0.23
+		if _sidestep > 0.0 and engage:
+			_sidestep -= dt
+			var across := Vector2(direction.y, -direction.x).normalized()
+			move = across * (0.32 if slot % 2 == 0 else -0.32) + direction.normalized() * 0.045
 		elif dist > 8.0 and move.length_squared() > 0.25:
 			direction = move
-	if _swing > 0.0:
+	if _attacking_bow:
+		_shoot_step(dt, can_fire and engage)
+	elif melee.phase != "idle":
 		_strike(dt)
-	if _swing > 0.0 or _stun > 0.0 or _guard > 0.0:
+	if _stun > 0.0 or _attacking_bow or melee.phase != "idle":
 		move = Vector2.ZERO
-	if _swing < 0.01 or not _hit:
-		face(direction,dt)
-	_walk(move,dt,ground,false)
+	if melee.phase != "swing" or melee.progress() < Melee.COMMIT:
+		face(direction, dt)
+	_walk(move, dt, ground, false)
 
 
 func badge(text: String, show_it: bool, color: Color) -> void:

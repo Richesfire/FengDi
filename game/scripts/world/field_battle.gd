@@ -325,5 +325,47 @@ func restore(data: Variant) -> bool:
 	for k in c.wounds:
 		if not k is String or not War._time(c.wounds[k],1000.0):
 			return false
+	if c.has("layout") and not _valid_layout(c):
+		return false
 	current = c
+	return true
+
+
+static func _integer(v: Variant, limit: int, low: int = 0) -> bool:
+	return (v is int or v is float) and is_finite(v) and v >= low and v <= limit and floorf(v) == v
+
+
+static func _pair(data: Variant, limit: int) -> bool:
+	return data is Array and data.size() == 2 and _integer(data[0], limit, -limit) and _integer(data[1], limit, -limit)
+
+
+func _valid_layout(c: Dictionary) -> bool:
+	var layout: Variant = c.layout
+	if not layout is Dictionary or not layout.get("actors") is Dictionary or not layout.get("orders") is Dictionary:
+		return false
+	var live := {}
+	for company: String in c.lost:
+		var units: Dictionary = c.deployed if company == PLAYER else _field.groups[company].units
+		for unit: String in units:
+			for n in range(int(c.lost[company].get(unit, 0)), int(units[unit])):
+				live["%s:%s:%d" % [company, unit, n]] = true
+	for id in c.heroes:
+		if id not in c.fallen:
+			live["%s:%s:0" % [PLAYER, id]] = true
+	for key in layout.actors:
+		var state: Variant = layout.actors[key]
+		if not live.has(key) or not state is Dictionary or not _integer(state.get("x"), 100000, -100000) \
+				or not _integer(state.get("z"), 100000, -100000) or not _integer(state.get("yaw"), 31416, -31416) \
+				or not _integer(state.get("arrows"), 30) or not state.get("loaded") is String or not state.get("ranged") is bool \
+				or not _integer(state.get("rest"), 10000) or not _integer(state.get("stun"), 10000):
+			return false
+	for group in layout.orders:
+		var cmd: Variant = layout.orders[group]
+		if not group is String or group not in ["1","2","3","4","5","6","7","8","9"] or not cmd is Dictionary \
+				or cmd.get("mode") not in ["charge","hold","follow","advance","back","move","retreat"] \
+				or not _integer(cmd.get("shape"), 7) or not _pair(cmd.get("anchor"), 100000) or not _pair(cmd.get("face"), 10000):
+			return false
+		for key in ["blunt", "delegate", "hold_fire", "dismount"]:
+			if not cmd.get(key, false) is bool:
+				return false
 	return true

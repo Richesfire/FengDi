@@ -106,6 +106,9 @@ func load_catalog() -> bool:
 		if not _whole(group) or group > 4:
 			return false
 		table[row.id] = {"division":int(group),"name": row.name, "tier": int(row.tier), "faction": str(row.get("faction", ""))}
+		for key in ["weapon", "ranged", "shield"]:
+			if row.has(key) and row[key] is String:
+				table[row.id][key] = row[key]
 		names[row.name] = int(names.get(row.name, 0)) + 1
 	for group in _groups.values():
 		for id in group.units:

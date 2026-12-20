@@ -390,11 +390,16 @@ func _business() -> void:
 
 func _save_check() -> void:
 	var snap: Dictionary = JSON.parse_string(JSON.stringify(_world._save_snapshot(), "", true, true))
-	# 只有两个分钟余量会在 JSON 十进制往返时发生末位差。读档仍须忠实恢复磁盘数值。
+	# 分钟余量和各国独立时钟可能在 JSON 十进制往返时发生末位差，读档须忠实恢复磁盘数值。
 	var expected := _game.snapshot()
 	for key in ["field", "heal"]:
 		check(snap.campaign.has(key) and absf(expected[key] - snap.campaign[key]) < 1e-11, "计时余量精度 " + key)
 		expected[key] = snap.campaign[key]
+	for nation: String in expected.war.states:
+		var saved: Array = snap.campaign.war.states.get(nation, [])
+		if check(saved.size() == expected.war.states[nation].size() and absf(expected.war.states[nation][2] - saved[2]) < 1e-11,
+				"势力时钟精度 " + nation):
+			expected.war.states[nation][2] = saved[2]
 	var clock := Clock.new()
 	clock.restore(snap.t, snap.world_time)
 	var army := Armies.new(clock)
@@ -450,6 +455,28 @@ func _route() -> void:
 func _four_slots() -> void:
 	await _store("market")
 	check(_book.visible and _book.page=="market","栎阳行装铺")
+	var search := _book.trade._search
+	if check(search != null, "行装铺搜索框"):
+		search.grab_focus()
+		for letter in "限步战":
+			var event := InputEventKey.new()
+			event.unicode = letter.unicode_at(0)
+			event.pressed = true
+			Input.parse_input_event(event)
+			await _frames(2)
+		check(search.text == "限步战", "行装铺中文输入")
+		await _frames(4)
+		check(_book.find_child("Add_w_crossbow_t1",true,false) != null and _book.find_child("Add_w_bow_t1",true,false) == null, "按配置标签筛选弩")
+		await _click("Add_w_crossbow_t1")
+		check(_book.trade.order.lines.get("w_crossbow_t1") == 1 and _book.trade._model.rig.parts.has("w_crossbow_t1"), "上架、购物预览与试持木弩")
+		await _shot("WeaponSearch")
+		await _click("UndoAll")
+		search.grab_focus()
+		await _tap(KEY_ESCAPE)
+		check(_book.visible and not search.has_focus(), "搜索框 Esc 不关闭商店")
+		search.clear()
+		_book.trade._search_changed("")
+		await _frames(3)
 	await _drag_trade("qin_body_t1",1)
 	check(_book.trade._net.text.begins_with("+"),"卖出为正")
 	await _shot("Sell")

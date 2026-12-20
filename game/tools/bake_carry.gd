@@ -27,8 +27,14 @@ func _initialize() -> void:
 	for row: Dictionary in source.items:
 		var id: String = row.id
 		var key := Profile.kind(id)
+		# 这里只烘焙旧兵器包中确实存在的部件。独立模型由各自的源文件导出。
+		var assets := {"w_sword":"dao", "w_shield":"shield", "w_bow":"bow", "w_arrow":"quiver",
+				"w_spear":"spear", "w_javelin":"javelin"}
+		var base := Profile.model(id).get_slice("_t", 0)
+		if not assets.has(base) or Profile.model(id) != id:
+			continue
 		if key != "" and key != "back":
-			var file := "glb/wp_%s_t%d.glb" % [Profile.profile(id)[1], int(row.tier)]
+			var file := "glb/wp_%s_t%d.glb" % [assets[base], int(row.tier)]
 			if not _bake(id, key, _root.path_join(file)):
 				_errors += 1
 				print("[携行] 无法烘焙 ", file)

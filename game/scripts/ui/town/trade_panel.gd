@@ -1,5 +1,6 @@
 extends Panel
 ## 交易时只改货单，拖回原侧冲销，完成由主场景核对地点并提交。
+const Profile := preload("res://action/scripts/carry_profile.gd")
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const Trade := preload("res://scripts/items/market_trade.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
@@ -31,6 +32,7 @@ var _confirm: Button
 var _clear: Button
 var _filters: Array[Button] = []
 var _filter := 0
+var _search: LineEdit
 var _stock: Array
 
 
@@ -66,7 +68,23 @@ func setup(book, game: Campaign, town: Dictionary, shop: String) -> void:
 		if side == 1:
 			_load = _text(self,"",x+128,105,332,44,17,FAINT,RIGHT)
 		else:
-			_text(self,Trade.STORES[shop],x+146,105,313,44,17,FAINT,RIGHT)
+			if shop == "market":
+				_search = LineEdit.new()
+				_search.name = "SearchGear"
+				_search.placeholder_text = "按品名、动作或标签查找"
+				_search.clear_button_enabled = true
+				_search.add_theme_font_size_override("font_size", 16)
+				_search.add_theme_color_override("font_color", INK)
+				_search.add_theme_color_override("font_placeholder_color", FAINT)
+				_search.add_theme_stylebox_override("normal", book._box(Color("191c18"), RULE))
+				_search.add_theme_stylebox_override("focus", book._box(Color("201f18"), GOLD))
+				_search.position = Vector2(x + 149, 109)
+				_search.size = Vector2(311, 36)
+				add_child(_search)
+				_search.text_changed.connect(_search_changed)
+				_search.text_submitted.connect(func(_value: String): _search.release_focus())
+			else:
+				_text(self,Trade.STORES[shop],x+146,105,313,44,17,FAINT,RIGHT)
 		var sc := ScrollContainer.new()
 		add_child(sc)
 		sc.name = "Store" if side == 0 else "Bag"
@@ -93,7 +111,10 @@ func setup(book, game: Campaign, town: Dictionary, shop: String) -> void:
 	_model.position = Vector2(521,105)
 	_model.size = Vector2(334,410)
 	_name = _text(self,"",510,518,356,42,23,GOLD,MID)
-	_details = _text(self,"",510,560,356,77,17,INK,MID)
+	_details = _text(self,"",505,558,366,105,16,INK,MID)
+	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details.max_lines_visible = 4
+	_details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_book._rect(self,546,514,284,1,RULE)
 	_status = _text(self,"",33,688,650,47,17,FAINT)
 	_count = _text(self,"",675,688,145,47,17,FAINT,RIGHT)
@@ -132,7 +153,16 @@ func _choose_filter(index:int) -> void:
 	_refresh()
 
 
+func _search_changed(_value: String) -> void:
+	_lists[0].scroll_vertical = 0
+	_refresh()
+
+
 func _match(id:String) -> bool:
+	if _search and not _search.text.strip_edges().is_empty():
+		var q := _search.text.strip_edges()
+		if order.title(id).findn(q) < 0 and not Profile.matches(id, q):
+			return false
 	if _filter == 0:
 		return true
 	var slot := _game.gear.slot(id)
@@ -163,7 +193,9 @@ func _refresh() -> void:
 			_row(box,id,side,pos*ROW,delta,owned)
 			pos += 1
 		box.custom_minimum_size = Vector2(444,maxf(sc.size.y,pos*ROW))
-		if pos == 0:
+		if pos == 0 and side == 0 and _search and not _search.text.strip_edges().is_empty():
+			_text(box,"没有相符的行装",0,144,444,40,19,GOLD,MID)
+		elif pos == 0:
 			_text(box,"暂无散件" if order.shop == "market" else "尚未采办",0,137,444,48,22,GOLD,MID)
 			_text(box,"从左侧拖入商品，或点击箭头",0,189,444,40,17,FAINT,MID)
 		sc.set_deferred("scroll_vertical",was)
@@ -208,7 +240,7 @@ func _row(box:Control,id:String,side:int,y:int,qty:int,owned:int) -> void:
 		desc = "%s　%.2f 负重" % [_book.TIER[item.tier],item.weight]
 		if not left and order.original(id) > 0:
 			desc = "耐久 %d%%　%.2f 负重" % [_game.gear.loose_condition(id,maxi(0,-qty)),item.weight]
-		if id.begins_with("w_arrow_"):
+		if Profile.kind(id) == "arrows":
 			var left_in_bag: int = 30 if left else _game.gear.arrow_count(id, false, maxi(0, -qty))
 			desc = "余箭 %d / 30　%.2f 负重" % [left_in_bag, item.weight]
 	else:
@@ -269,5 +301,7 @@ func _inspect(id:String) -> void:
 		_details.text = ("护头 %d　护身 %d　护腿 %d" % [row.head,row.body,row.leg] if row.kind == "armor" else gear.effect_text(id)) + "\n需要力量 %d　·　负重 %.2f" % [row.strength,row.weight]
 	else:
 		_details.text = "载重 %d　·　日行 22 公里\n购入后在城外候命" % Campaign.Train.CAPACITY if id == "cart" else "随身负重上限增加 15\n限购一副" if id == "pack" else "补充军粮种类\n由随军马车运送"
+	_details.tooltip_text = _details.text
+	_details.mouse_filter = MOUSE_FILTER_PASS
 	_book.fit_model(_model,worn,id)
 

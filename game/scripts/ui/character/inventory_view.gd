@@ -122,6 +122,8 @@ func _entry(list: Control, i: int, id: String, worn: bool) -> void:
 			b.draw_line(Vector2(16,50), Vector2(53,50), Color("7c6a5090"), 1.5)
 			b.draw_line(Vector2(16,50), Vector2(16+37.0*dur/100.0,50), book.WARN if dur < 80 else Ink.BRASS, 1.5))
 	book._icon(b, id, 14, 4, 43)
+	if row.kind == "weapon":
+		b.tooltip_text = gear.effect_text(id)
 	var title: String = "箭袋" if Profile.kind(id) == "arrows" else row.name
 	var state := "已穿戴" if worn else "× %d" % gear.bag.count(id)
 	if worn and row.kind == "weapon":
@@ -353,6 +355,10 @@ func select(id: String, keep_slot := false, extra := false) -> void:
 	var stats := gear.effect_text(id) if weapon else "护头 %d　　 护身 %d　　 护腿 %d" % [item.head, item.body, item.leg]
 	var lines: Label = book._note(detail, stats, 0, 78, 298, 48, 15, Ink.TEXT)
 	lines.name = "PieceStats"
+	lines.max_lines_visible = 2
+	lines.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lines.mouse_filter = Control.MOUSE_FILTER_PASS
+	lines.tooltip_text = stats
 	lines.add_theme_constant_override("line_spacing", 2)
 	var sub := "穿戴中" if wearing else "试穿中"
 	if weapon:

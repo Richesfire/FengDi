@@ -4,6 +4,9 @@ const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
 const Choices := preload("res://scripts/ui/common/ink_choices.gd")
 signal start_requested
+signal load_requested
+signal continue_requested
+var has_saves := false
 signal settings_requested
 signal quit_requested
 
@@ -36,11 +39,9 @@ func _ready() -> void:
 	_title.add_theme_constant_override("shadow_offset_x",2)
 	_title.add_theme_constant_override("shadow_offset_y",5)
 	_place = Ink.label(_lettering, "天下之兵　｜　关中咸阳，渭水之北", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
-	nav = Choices.new()
-	_lettering.add_child(nav)
-	nav.populate(["开始游戏", "设　　置", "演武预览", "退出游戏"], [start_requested.emit, _settings, _preview, quit_requested.emit])
+	_build_nav()
 	_keys = Ink.label(self, "F  互动　　　　长按 Tab  轮盘　　　　城内短按 Tab  城务", 15, Color("baa989"))
-	_by = Ink.label(self, "该游戏由沙漠蝗虫牛闪闪倾情打造　｜　Godot 4.7", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)
+	_by = Ink.label(self, "该游戏由沙漠蝗虫牛闪闪倾情打造　｜　Godot 4.8", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)
 	_views = Control.new()
 	_views.name = "Landscapes"
 	_views.mouse_filter = MOUSE_FILTER_IGNORE
@@ -65,6 +66,35 @@ func _ready() -> void:
 	_wake()
 
 
+func _build_nav() -> void:
+	nav = Choices.new()
+	_lettering.add_child(nav)
+	var captions := ["新游戏", "载入游戏", "设　　置", "演武预览", "退出游戏"]
+	var callbacks := [start_requested.emit, load_requested.emit, _settings, _preview, quit_requested.emit]
+	if has_saves:
+		captions.push_front("继续游戏")
+		callbacks.push_front(continue_requested.emit)
+	nav.populate(captions, callbacks)
+
+
+func show_saves() -> void:
+	for part in [_views, _lettering, _keys, _by]:
+		part.hide()
+
+
+func leave_saves(available: bool) -> void:
+	if available != has_saves:
+		has_saves = available
+		nav.hide()
+		nav.queue_free()
+		_build_nav()
+		for b in _modes:
+			b.focus_neighbor_left = b.get_path_to(nav.items[0])
+		_set_scene(_land.scene_index)
+		_arrange()
+	restore_focus()
+
+
 func _set_scene(index: int) -> void:
 	_land.select_scene(index)
 	var selected := _land.scene_index
@@ -83,13 +113,13 @@ func _arrange() -> void:
 	var k := _k
 	var w := 452 * k
 	var cx := clampf(size.x * .216, w * .53, size.x * .39)
-	Ink.at(_lettering, cx - w * .5, size.y*.466 - 242*k, w, 505*k)
+	Ink.at(_lettering, cx - w * .5, size.y*.466 - 268*k, w, 565*k)
 	_title.add_theme_font_size_override("font_size", roundi(160*k))
 	Ink.at(_title, -10*k, -5*k, w, 178*k)
 	_place.add_theme_font_size_override("font_size", maxi(13,roundi(18*k)))
 	Ink.at(_place, 0, 166*k, w, 40*k)
 	Ink.at(nav, 42*k, 251*k, w-84*k, 248*k)
-	nav.layout(57*k, maxi(18,roundi(30*k)))
+	nav.layout((51 if has_saves else 56)*k, maxi(18,roundi(29*k)))
 	_lettering.queue_redraw()
 	var opt := clampf(k,.78,1.86)
 	var step := 43.0*opt

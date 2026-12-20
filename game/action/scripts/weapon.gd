@@ -1,8 +1,12 @@
 extends Area3D
 
+const Trace := preload("res://action/scripts/blade_trace.gd")
+var _trace := Trace.new()
+var _wielder: CharacterBody3D
+
 # ============================================================
 # 武器碰撞区 —— 挂在武器 Area3D 上
-# 攻击时开启碰撞，碰到敌人造成伤害
+# 仅在有效帧扫掠刀身，招架仍响应武器之间的接触。
 # ============================================================
 
 @export var damage: float = 25.0
@@ -25,9 +29,12 @@ var _has_prev_xform: bool = false
 
 @onready var hitbox: CollisionShape3D = get_node_or_null("WeaponHitbox") as CollisionShape3D
 
-func _ready():
-	body_entered.connect(_on_body_entered)
-	area_entered.connect(_on_area_entered)
+func _ready() -> void:
+	var node := get_parent()
+	while node != null and not node is CharacterBody3D:
+		node = node.get_parent()
+	_wielder = node as CharacterBody3D
+
 
 func is_weapon() -> bool:
 	return true
@@ -56,7 +63,12 @@ func _physics_process(delta: float) -> void:
 		tip_velocity = Vector3.ZERO
 	_prev_hilt_world = hilt_world
 	_prev_tip_world = tip_world
-	if hitbox.disabled:
+	if is_instance_valid(_wielder) and _wielder.is_attacking and _wielder.has_method("is_in_block_window"):
+		var live: bool = damage > 0.0 and not hitbox.disabled and _wielder.is_in_block_window()
+		var number := int(_wielder.get("attack_gen") if my_group == "player" else _wielder.get("_attack_serial"))
+		var origin := _wielder.global_position + Vector3.UP * 1.23
+		_trace.strike(_wielder, number, attack_dir, hilt_world, tip_world, origin, live, damage)
+	if hitbox.disabled or damage <= 0.0:
 		_prev_hitbox_xform = current
 		_has_prev_xform = true
 		return
@@ -71,7 +83,7 @@ func _sweep_between(from_xf: Transform3D, to_xf: Transform3D) -> void:
 	if hitbox.shape == null:
 		return
 	var space := get_world_3d().direct_space_state
-	var steps: int = 8
+	var steps := clampi(ceili(maxf(tip_velocity.length(), hilt_velocity.length()) / 6.0), 1, 8)
 	for i in range(1, steps + 1):
 		var t: float = float(i) / float(steps)
 		var params := PhysicsShapeQueryParameters3D.new()
@@ -90,29 +102,3 @@ func _sweep_between(from_xf: Transform3D, to_xf: Transform3D) -> void:
 				var hit_point: Vector3 = hit.get("point", Vector3.ZERO)
 				var hit_normal: Vector3 = hit.get("normal", Vector3.ZERO)
 				swept_weapon.emit(area, hit_point, tip_velocity.length(), hit_normal)
-
-func _on_body_entered(body: Node3D):
-	if damage <= 0.0 or body.is_in_group(my_group):
-		return
-	if body.has_method("take_damage"):
-		_deliver_damage(body)
-
-func _on_area_entered(area: Area3D):
-	if damage <= 0.0:
-		return
-	var parent: Node = area.get_parent()
-	if parent and parent.is_in_group(my_group):
-		return
-	if parent and parent.has_method("take_damage"):
-		_deliver_damage(parent)
-
-func _deliver_damage(receiver: Node) -> void:
-	if (receiver.is_in_group("player") and my_group == "enemy") or (receiver.is_in_group("enemy") and my_group == "player"):
-		var source := get_parent()
-		while source and not source.is_in_group(my_group):
-			source = source.get_parent()
-		if source == null or not source.is_in_block_window():
-			return
-		receiver.take_damage(damage, attack_dir, source)
-	else:
-		receiver.take_damage(damage, attack_dir)

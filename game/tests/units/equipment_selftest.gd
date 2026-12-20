@@ -85,7 +85,7 @@ func _signature() -> void:
 func _load() -> void:
 	var e := Equip.new()
 	ok(e.load_tables(DATA), "load_tables(equipment.json) 成功")
-	ok(e.item_count() == 54, "共 54 件（护甲 33 + 武器 21，实际 %d）" % e.item_count())
+	ok(e.item_count() == 55, "共 55 件（护甲 33 + 武器 22，实际 %d）" % e.item_count())
 	ok(e.has_item("qin_body_t4"), "有 qin_body_t4（秦·札甲）")
 	ok(e.has_item("w_sword_t1"), "有 w_sword_t1")
 	ok(not e.has_item("没有这件"), "没有的 id → has_item false")
@@ -252,14 +252,15 @@ func _sell() -> void:
 	ok(e.sell_price("没有这件", 0) == 0, "没有的装备 → 0")
 
 
-# 9) 武器：21 件、4 格、弓+箭占两格
+# 9) 武器：22 件、4 格、弓+箭占两格
 func _weapons() -> void:
 	var e = fresh()
 	var n := 0
 	for id in e.to_dict()["items"].keys():
 		if str(e.get_item(id)["kind"]) == "weapon":
 			n += 1
-	ok(n == 21, "武器 21 件（六类 × 三档 + IAS 双手剑 + 两件长杆试用装备，实际 %d）" % n)
+	ok(n == 22, "武器 22 件（六类 × 三档 + 双手剑 + 两件长杆 + 木弩，实际 %d）" % n)
+	ok(e.has_item("w_crossbow_t1") and e.get_item("w_crossbow_t1").combat.style == "crossbow", "木弩读取动作表")
 	ok(e.has_item("w_greatsword_t1"), "双手长剑单独计件")
 	for id in ["w_polearm_t1", "w_lance_t1"]:
 		ok(e.has_item(id) and e.get_item(id).tier == 1 and e.get_item(id).slot == "武", id + " 支持一阶武器格")
@@ -288,7 +289,7 @@ func _save_roundtrip() -> void:
 
 	var q := Equip.new()
 	q.from_dict(JSON.parse_string(JSON.stringify(d)))
-	ok(q.item_count() == 54, "往返后 54 件（实际 %d）" % q.item_count())
+	ok(q.item_count() == 55, "往返后 55 件（实际 %d）" % q.item_count())
 	ok(q.get_item("qin_body_t6") == e.get_item("qin_body_t6"), "往返后 qin_body_t6 一字不差")
 
 	var empty := Equip.new()

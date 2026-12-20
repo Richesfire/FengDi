@@ -2,7 +2,7 @@ extends Control
 ## 实体马车货单，只操作当前交互的车。要换车必须离开面板并走到另一辆车旁。
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Train := preload("res://scripts/army/wagon_train.gd")
-const Icons := preload("res://assets/carry/icons.res")
+const Art := preload("res://scripts/ui/common/equipment_art.gd")
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const GOLD := Palace.GOLD
@@ -171,12 +171,12 @@ func _add_row(side: int,id: String,n: int,dur: int) -> void:
 	row.custom_minimum_size = Vector2(415,ROW-3)
 	_rows[side].add_child(row)
 	var item := _game.gear.table.get_item(id)
-	var pole := Profile.pole_style(id)
-	if pole != "" or Icons.has_animation(id):
+	var texture := Art.texture(id)
+	if texture:
 		var icon := TextureRect.new()
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.texture = Palace.art("weapon_" + pole) if pole != "" else Icons.get_frame_texture(id,0)
+		icon.texture = texture
 		icon.position = Vector2(4,3)
 		icon.size = Vector2(42,42)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -185,7 +185,7 @@ func _add_row(side: int,id: String,n: int,dur: int) -> void:
 		_label(row,"剑",3,3,42,42,21,GOLD,HORIZONTAL_ALIGNMENT_CENTER)
 	_label(row,item.name,54,0,191,25,16,INK)
 	var details := "负重 %.2f　耐久 %d%%" % [item.weight,dur]
-	if id.begins_with("w_arrow_"):
+	if Profile.kind(id) == "arrows":
 		var left := _game.gear.arrow_count(id, false) if put else _game.train.arrow_count(number, id)
 		details = "余箭 %d / 30　耐久 %d%%" % [left, dur]
 	_label(row,details,54,24,207,23,13,MUTED if dur>=80 else WARN)

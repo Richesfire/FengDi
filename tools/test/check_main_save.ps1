@@ -45,12 +45,17 @@ if ($keys.Count -ne $expected.Count -or (Compare-Object $expected $keys -CaseSen
     throw ("主存档 v$expectedVersion 字段不一致，期望 {0}，实际 {1}" -f ($expected -join ','), ($keys -join ','))
 }
 
-# 快照变量必须原样传给主存档的 JSON 写入。
-$writer = [regex]::Match($Source, '(?ms)^func\s+_save_game\(\)[^\n]*\n(.*?)(?=^\S|\z)').Groups[1].Value
+# 自动档和手动档共用写入过程。检查快照完整进入容器，且先写临时文件再替换。
+$auto = [regex]::Match($Source, '(?ms)^func\s+_save_game\(\)[^\n]*\n(.*?)(?=^\S|\z)').Groups[1].Value
+$manual = [regex]::Match($Source, '(?ms)^func\s+manual\([^\n]*\n(.*?)(?=^\S|\z)').Groups[1].Value
+$writer = [regex]::Match($Source, '(?ms)^func\s+_write\([^\n]*\n(.*?)(?=^\S|\z)').Groups[1].Value
 $writePattern = '(?ms)^[ \t]+var\s+(\w+)\s*:?=\s*_save_snapshot\(\)[ \t]*\r?$' +
-                '.*?^[ \t]+var\s+(\w+)\s*:?=\s*FileAccess\.open\(\s*SAVE_PATH\s*,\s*FileAccess\.WRITE\s*\)' +
-                '.*?^[ \t]+\2\.store_string\(\s*JSON\.stringify\(\s*\1\s*[,)]'
-if ($writer -cnotmatch $writePattern) {
-    throw '未找到 _save_game 将 _save_snapshot 的结果写入主存档'
+                '.*?var\s+(\w+)\s*:?=\s*JSON\.stringify\(\s*\{[^}]*"world"\s*:\s*\1\s*\}' +
+                '.*?var\s+(\w+)\s*:?=\s*FileAccess\.open\(\s*temp\s*,\s*FileAccess\.WRITE\s*\)' +
+                '.*?\3\.store_string\(\s*\2\s*\).*?DirAccess\.rename_absolute\(\s*temp\s*,\s*path\s*\)'
+if ($auto -cnotmatch '_write\(\s*active\s*,' -or $manual -cnotmatch '_write\(\s*slot\s*,' -or
+        $writer -cnotmatch $writePattern -or $writer -cnotmatch 'var path := _path\(slot\)' -or
+        $writer -cnotmatch 'var temp := path \+ "\.tmp"') {
+    throw '未找到自动档与手动档的共用快照或临时文件替换步骤'
 }
-Write-Host ("[save] 主存档 v$expectedVersion 与写入路径通过，核对 {0} 个字段" -f $keys.Count) -ForegroundColor Green
+Write-Host ("[save] 主存档 v$expectedVersion 与两条写入路径通过，核对 {0} 个字段" -f $keys.Count) -ForegroundColor Green

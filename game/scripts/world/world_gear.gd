@@ -80,13 +80,18 @@ func choices(kind := "main") -> Array[String]:
 	return result
 
 
-func next_main() -> String:
+func next_main(riding := false) -> String:
 	var options := choices()
 	if options.is_empty():
 		return ""
-	if _stowed and (not _off_mode or Profile.accepts_shield(_main)):
+	if _stowed and (not _off_mode or Profile.accepts_shield(_main)) and (not riding or Profile.mounted(_main)):
 		return _main
-	return options[(options.find(_main) + 1) % options.size()]
+	var start := options.find(_main)
+	for step in range(1, options.size() + 1):
+		var id := options[(start + step) % options.size()]
+		if not riding or Profile.mounted(id):
+			return id
+	return ""
 
 
 func draw(which: String) -> bool:
@@ -265,10 +270,10 @@ static func valid_ammo(book: Variant, counts: Dictionary) -> bool:
 
 ## 只在游戏动作到达出手帧时调用，携行格若已变化则整次作废。
 func consume_ranged(main: String, ammo: String) -> bool:
-	if main != _main or drawn not in ["bow", "throw"] or not worn(main):
+	if main != _main or drawn not in ["bow", "crossbow", "throw"] or not worn(main):
 		return false
 	var spent := main
-	if drawn == "bow":
+	if drawn in ["bow", "crossbow"]:
 		if ammo == "" or ammo != _arrows or arrow_count(ammo) == 0:
 			return false
 		var left := arrow_count(ammo) - 1
@@ -479,7 +484,7 @@ func outgoing() -> float:
 	if held.is_empty() or drawn != style():
 		return 1.0
 	var value := float(held.tier) * 0.08
-	return 1.0 + value * (0.5 if condition(held.id) == 0 else 1.0)
+	return Profile.power(_main) * (1.0 + value * (0.5 if condition(held.id) == 0 else 1.0))
 
 
 func movement() -> float:

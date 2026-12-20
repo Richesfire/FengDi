@@ -3,9 +3,9 @@
   "generated_by": "tools/config/gen_equipment.py",
   "sources": {
     "armor": "config/护甲属性表_秦.xlsx",
-    "weapon": "tools/config/gen_equipment.py 的 WEAPONS + IAS 双手剑 + 双手长杆与双手长枪试用款"
+    "weapon": "config/武器配置表.xlsx"
   },
-  "note": "别手改本文件：整甲改 xlsx，肩甲分摊见 split_shoulders；武器改 gen_equipment.py 的 WEAPONS 表",
+  "note": "修改护甲或武器工作簿后，运行 config/同步配置表.bat。",
   "slots": {
     "armor": [
       "头",
@@ -35,8 +35,8 @@
   },
   "count": {
     "armor": 33,
-    "weapon": 21,
-    "total": 54
+    "weapon": 22,
+    "total": 55
   },
   "items": [
     {"kind": "armor", "id": "qin_helm_t1", "name": "秦·布巾", "slot": "头", "head": 4, "body": 0, "leg": 0, "weight": 0.25, "price": 20, "strength": 0, "tier": 1},
@@ -72,26 +72,27 @@
     {"kind": "armor", "id": "qin_shoulder_t4", "name": "秦·札披膊", "slot": "肩", "head": 0, "body": 8, "leg": 0, "weight": 0.72, "price": 500, "strength": 5, "tier": 4},
     {"kind": "armor", "id": "qin_shoulder_t5", "name": "秦·加片披膊", "slot": "肩", "head": 0, "body": 12, "leg": 0, "weight": 0.9, "price": 1680, "strength": 7, "tier": 5},
     {"kind": "armor", "id": "qin_shoulder_t6", "name": "秦·精制披膊", "slot": "肩", "head": 0, "body": 18, "leg": 0, "weight": 1.06, "price": 5760, "strength": 9, "tier": 6},
-    {"id": "w_greatsword_t1", "name": "双手长剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 160, "strength": 0},
-    {"id": "w_sword_t1", "name": "青铜短剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 80, "strength": 0},
-    {"id": "w_sword_t2", "name": "铁剑", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 240, "strength": 0},
-    {"id": "w_sword_t3", "name": "环首刀", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 720, "strength": 0},
-    {"id": "w_shield_t1", "name": "木盾", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 60, "strength": 0},
-    {"id": "w_shield_t2", "name": "皮盾", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 180, "strength": 0},
-    {"id": "w_shield_t3", "name": "铁盾", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 540, "strength": 0},
-    {"id": "w_spear_t1", "name": "木矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 90, "strength": 0},
-    {"id": "w_spear_t2", "name": "铁矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 270, "strength": 0},
-    {"id": "w_spear_t3", "name": "长铍", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 810, "strength": 0},
-    {"id": "w_polearm_t1", "name": "双手戟", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 3.2, "price": 110, "strength": 0},
-    {"id": "w_lance_t1", "name": "双手长枪", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.8, "price": 100, "strength": 0},
-    {"id": "w_bow_t1", "name": "猎弓", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 70, "strength": 0},
-    {"id": "w_bow_t2", "name": "角弓", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 210, "strength": 0},
-    {"id": "w_bow_t3", "name": "强弓", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 630, "strength": 0},
-    {"id": "w_arrow_t1", "name": "箭（30 支）", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0},
-    {"id": "w_arrow_t2", "name": "精箭（30 支）", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0},
-    {"id": "w_arrow_t3", "name": "铁镞箭（30 支）", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0},
-    {"id": "w_javelin_t1", "name": "掷矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0},
-    {"id": "w_javelin_t2", "name": "铁掷矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0},
-    {"id": "w_javelin_t3", "name": "重掷矛", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0}
+    {"id": "w_greatsword_t1", "name": "双手长剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 160, "strength": 0, "combat": {"style": "back", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_greatsword_t1"}},
+    {"id": "w_sword_t1", "name": "青铜短剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 80, "strength": 0, "combat": {"style": "side", "shield_style": "side", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_sword_t1"}},
+    {"id": "w_sword_t2", "name": "铁剑", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 240, "strength": 0, "combat": {"style": "side", "shield_style": "side", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_sword_t2"}},
+    {"id": "w_sword_t3", "name": "环首刀", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 720, "strength": 0, "combat": {"style": "side", "shield_style": "side", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_sword_t3"}},
+    {"id": "w_shield_t1", "name": "木盾", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 60, "strength": 0, "combat": {"style": "shield", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_shield_t1"}},
+    {"id": "w_shield_t2", "name": "皮盾", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 180, "strength": 0, "combat": {"style": "shield", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_shield_t2"}},
+    {"id": "w_shield_t3", "name": "铁盾", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.0, "price": 540, "strength": 0, "combat": {"style": "shield", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_shield_t3"}},
+    {"id": "w_spear_t1", "name": "木矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 90, "strength": 0, "combat": {"style": "pole", "shield_style": "pole", "thrust": true, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_spear_t1"}},
+    {"id": "w_spear_t2", "name": "铁矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 270, "strength": 0, "combat": {"style": "lance", "shield_style": "pole", "thrust": true, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_spear_t2"}},
+    {"id": "w_spear_t3", "name": "长铍", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 810, "strength": 0, "combat": {"style": "lance", "shield_style": "pole", "thrust": true, "ride": true, "brace": false, "couch": true, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_spear_t3"}},
+    {"id": "w_polearm_t1", "name": "双手戟", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 3.2, "price": 110, "strength": 0, "combat": {"style": "polearm", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_polearm_t1"}},
+    {"id": "w_lance_t1", "name": "双手长枪", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.8, "price": 100, "strength": 0, "combat": {"style": "lance", "shield_style": "", "thrust": true, "ride": false, "brace": true, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_lance_t1"}},
+    {"id": "w_bow_t1", "name": "猎弓", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 70, "strength": 0, "combat": {"style": "bow", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_bow_t1"}},
+    {"id": "w_bow_t2", "name": "角弓", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 210, "strength": 0, "combat": {"style": "bow", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_bow_t2"}},
+    {"id": "w_bow_t3", "name": "强弓", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 630, "strength": 0, "combat": {"style": "bow", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_bow_t3"}},
+    {"id": "w_arrow_t1", "name": "箭（30 支）", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t1"}},
+    {"id": "w_arrow_t2", "name": "精箭（30 支）", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t2"}},
+    {"id": "w_arrow_t3", "name": "铁镞箭（30 支）", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t3"}},
+    {"id": "w_javelin_t1", "name": "掷矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t1"}},
+    {"id": "w_javelin_t2", "name": "铁掷矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t2"}},
+    {"id": "w_javelin_t3", "name": "重掷矛", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t3"}},
+    {"id": "w_crossbow_t1", "name": "木弩", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.7, "price": 210, "strength": 0, "combat": {"style": "crossbow", "shield_style": "", "thrust": false, "ride": false, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_crossbow_t1"}}
   ]
 }

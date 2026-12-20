@@ -28,6 +28,7 @@ var _warned := false
 var _prior_days := 0
 var _pending_page := ""
 var _reticle := Label.new()
+var _was_riding := false
 
 
 func setup(world: Node, game: Campaign, hero: CharacterBody3D, street: Street) -> void:
@@ -71,6 +72,8 @@ func setup(world: Node, game: Campaign, hero: CharacterBody3D, street: Street) -
 
 func _apply(animate: bool, costume := false) -> void:
 	var gear := _game.gear
+	if _hero.riding and gear.drawn != "empty" and not Gear.Profile.mounted(gear.primary()):
+		gear.draw("empty")
 	_hero.apply_equipment(gear.incoming(), gear.outgoing(), gear.movement())
 	if costume:
 		Outfit.apply(_hero.get_node("CharacterRig/character"), gear.bag.equipped_by("player"))
@@ -179,6 +182,12 @@ func _process(delta: float) -> void:
 	if _hero != null:
 		_town_tick()
 		_aim_display()
+		if _was_riding != _hero.riding:
+			_was_riding = _hero.riding
+			if _hero.riding and _game.gear.drawn != "empty" and not Gear.Profile.mounted(_game.gear.primary()):
+				_game.gear.draw("empty")
+				_apply(false)
+				_world.toast("已收起限步战武器")
 	if _hero == null or _world.boot_layer != null or _world._traveling or _hero.is_defeated():
 		return
 	if _wear_count > 0:
@@ -334,12 +343,14 @@ func _journey(dest: String) -> void:
 
 
 func _aim_display() -> void:
-	_reticle.visible = _kit.ranged.phase in ["fetch", "ready", "hold", "release"] and not _kit.ranged.committed \
+	_reticle.visible = _kit.ranged.phase in ["reload", "fetch", "ready", "hold", "release"] and not _kit.ranged.committed \
 			and not _hero.world_ui_blocked and not _world._soul and not _world._traveling and not _hero.is_defeated()
 	if not _reticle.visible:
 		return
-	var count := _game.gear.arrow_count(_game.gear.arrow_id()) if _kit.held == "bow" else 1
+	var count := _game.gear.arrow_count(_game.gear.arrow_id()) if _kit.held in ["bow", "crossbow"] else 1
 	var mark := "·" if _kit.ranged.phase in ["hold", "release"] else "﹝  ﹞"
+	if _kit.ranged.phase == "reload":
+		mark = "装填 %d%%" % roundi(_kit.ranged.progress() * 100.0)
 	_reticle.text = "%s\n%d" % [mark, count]
 
 
@@ -353,10 +364,13 @@ func _consume_shot(main: String, arrows: String) -> Dictionary:
 
 
 func _readied(kind: String) -> void:
+	if kind == "loaded":
+		_world.toast("弩已上弦　按住左键瞄准，松开发射")
+		return
 	if kind == "spent":
 		var gear := _game.gear
 		_hero.apply_equipment(gear.incoming(), gear.outgoing(), gear.movement())
-		if gear.drawn == "bow" and not gear.has_arrows():
+		if gear.drawn in ["bow", "crossbow"] and not gear.has_arrows():
 			_world.toast("箭已用尽，可在行囊中携带另一袋箭")
 		return
 	if kind == "arrow":
@@ -376,11 +390,25 @@ func _shortcut(kind: String) -> void:
 	var gear := _game.gear
 	var result := {}
 	match kind:
+		"drop_hand":
+			# 和行囊拖出共用落点、权属、余量、磨损及存档处理。空手绝不丢背上的东西。
+			var item := _kit.current_id if _kit.current_id != "" else _kit.current_off
+			if item == "" or _world.ground_items == null or not gear.worn(item):
+				return
+			result = _world.ground_items.release(item, true)
+			if result.ok:
+				_apply(false)
+				_world._save_game()
+			_world.toast(result.message)
+			return
 		"stow", "next":
 			if gear.primary() == "":
 				_world.toast("暂无主手，按 I 配置随身行装")
 				return
-			var choice := gear.next_main() if kind == "next" else (gear.primary() if gear.drawn == "empty" else "empty")
+			var choice := gear.next_main(_hero.riding) if kind == "next" else (gear.primary() if gear.drawn == "empty" else "empty")
+			if _hero.riding and (choice.is_empty() or (choice != "empty" and not Gear.Profile.mounted(choice))):
+				_world.toast("限步战武器，请下马后再用")
+				return
 			result = _game.execute("", "draw", choice)
 		"shield":
 			result = _game.execute("", "shield")
@@ -389,9 +417,9 @@ func _shortcut(kind: String) -> void:
 				return
 			result = _game.execute("", "quiver")
 		"ranged":
-			if gear.drawn == "bow" and not gear.has_arrows():
+			if gear.drawn in ["bow", "crossbow"] and not gear.has_arrows():
 				_world.toast("先在行囊中配上箭")
-			elif gear.drawn in ["bow", "throw"] and gear.primary() == _kit.current_id:
+			elif gear.drawn in ["bow", "crossbow", "throw"] and gear.primary() == _kit.current_id:
 				_kit.start_ranged()
 			return
 	if result.is_empty():

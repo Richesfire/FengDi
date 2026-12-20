@@ -45,7 +45,7 @@ func setup(sk: Skeleton3D) -> void:
 
 static func mesh_for(id: String) -> ArrayMesh:
 	if not _meshes.has(id):
-		var path := "res://assets/carry/" + id + ".res"
+		var path := "res://assets/carry/" + Profile.model(id) + ".res"
 		if ResourceLoader.exists(path):
 			_meshes[id] = load(path)
 		else:
@@ -54,7 +54,7 @@ static func mesh_for(id: String) -> ArrayMesh:
 
 
 static func _make(id: String) -> Node3D:
-	if Profile.kind(id) == "back" and not ResourceLoader.exists("res://assets/carry/" + id + ".res"):
+	if Profile.kind(id) == "back" and not ResourceLoader.exists("res://assets/carry/" + Profile.model(id) + ".res"):
 		var holder := Node3D.new()
 		var src := LONG.instantiate()
 		var area := src.get_node("WeaponArea") as Node3D
@@ -75,7 +75,7 @@ func hand(left := false) -> Vector3:
 
 
 func draw_string(id: String, amount: float) -> void:
-	if not parts.has(id) or not BOW_BODIES.has(id):
+	if not parts.has(id) or not BOW_BODIES.has(Profile.model(id)):
 		return
 	var body := parts[id] as MeshInstance3D
 	if amount <= 0.0:
@@ -84,7 +84,7 @@ func draw_string(id: String, amount: float) -> void:
 			child.visible = false
 		fetched.transform = Transform3D.IDENTITY
 		return
-	body.mesh = BOW_BODIES[id]
+	body.mesh = BOW_BODIES[Profile.model(id)]
 	while body.get_child_count() < 2:
 		var line := MeshInstance3D.new()
 		line.mesh = STRING
@@ -102,6 +102,32 @@ func draw_string(id: String, amount: float) -> void:
 	var direction := (_sockets[HAND] as Node3D).to_local(body.global_position)
 	if direction.length_squared() > 0.0001:
 		fetched.basis = Basis(Quaternion(Vector3.RIGHT, direction.normalized()))
+
+
+## 横弩未上弦时弦在弓臂两端之间。装填过程中先拉弦、后放矢。
+func crossbow(id: String, loaded: bool, progress := 0.0) -> void:
+	if not parts.has(id) or Profile.model(id) != "w_crossbow_t1":
+		return
+	var body := parts[id] as MeshInstance3D
+	body.mesh = preload("res://action/animations/fd_crossbow_frame.res")
+	while body.get_child_count() < 3:
+		var part := MeshInstance3D.new()
+		part.mesh = STRING if body.get_child_count() < 2 else ARROW
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(part)
+	var tension := 1.0 if loaded else smoothstep(0.22, 0.53, progress)
+	var latch := Vector3(lerpf(0.315, 0.008, tension), 0, 0.099)
+	for side in 2:
+		var line := body.get_child(side) as MeshInstance3D
+		var start := Vector3(0.315, -0.451 if side == 0 else 0.451, 0.094)
+		var axis := latch - start
+		var q := Basis(Quaternion(Vector3.RIGHT, axis.normalized()))
+		q.x *= axis.length()
+		line.transform = Transform3D(q, start)
+	var bolt := body.get_child(2) as MeshInstance3D
+	bolt.visible = loaded or progress > 0.81
+	bolt.scale = Vector3(0.515 / ARROW.get_aabb().size.x, 1, 1)
+	bolt.position = Vector3(0.008 - ARROW.get_aabb().position.x * bolt.scale.x, 0, 0.10)
 
 
 func _frame(bone: String, point: Vector3, axis: Vector3, normal := Vector3.UP) -> Transform3D:
@@ -134,7 +160,7 @@ func _shaft(id: String, n: int, count: int) -> Transform3D:
 
 func _shaft_offset(id: String) -> Vector3:
 	# 戟和长枪的模型原点偏离杆芯。背挂和手滑向握柄时沿同一根轴计算。
-	return Vector3(0, -.002971, .032113) if Profile.pole_style(id) in ["polearm", "lance"] else Vector3.ZERO
+	return Vector3(0, -.002971, .032113) if Profile.model(id) in ["w_polearm_t1", "w_lance_t1"] else Vector3.ZERO
 
 
 func _rest(id: String, key: String, n: int, count: int) -> Array:
@@ -151,6 +177,8 @@ func _rest(id: String, key: String, n: int, count: int) -> Array:
 			if _place == "back":
 				return [CHEST, _frame(CHEST, Vector3(-.252 - gap, 1.273, -.214), Vector3(0.283, 0.956, 0.068))]
 			return [BELT, _frame(BELT, Vector3(-0.224 - gap, 0.716, -0.135), Vector3(0.015, 0.91, -0.41))]
+		"crossbow":
+			return [CHEST, _frame(CHEST, Vector3(0.0, 1.205, -.286 - gap), Vector3(-.39, .92, 0), Vector3.FORWARD)]
 		"bow":
 			return [CHEST, _frame(CHEST, Vector3(0.12 + gap, 1.285, -.242 - gap), Vector3(-0.60, 0.799, 0), Vector3.DOWN)]
 		_:
@@ -217,8 +245,10 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 			_set_part(id, ARM, Transform3D.IDENTITY)
 		else:
 			_set_part(id, rest[0], rest[1])
+		if key == "crossbow":
+			crossbow(id, false)
 	var kind := Profile.kind(main)
-	var both := kind == "back" or (kind == "pole" and not Profile.accepts_shield(main))
+	var both := Profile.style(main, off != "") in ["back", "polearm", "lance", "crossbow"]
 	_set_grip("GripLeft", both or kind == "bow" or off != "", smooth)
 	_set_grip("GripRight", main != "" and kind != "bow", smooth)
 	if kind != "bow":
@@ -258,6 +288,21 @@ func socket_for(id: String) -> String:
 
 
 func reach(id: String) -> float:
-	if id == "" or Profile.kind(id) in ["bow","back"]:
+	if id == "":
+		return 0.26
+	if Profile.kind(id) in ["bow", "crossbow"] or (parts.has(id) and not parts[id] is MeshInstance3D):
 		return 0.93
-	return mesh_for(id).get_aabb().end.x
+	return maxf(0.18, mesh_for(id).get_aabb().end.x)
+
+
+## WeaponArea 的本地 +Z 与实物的 +X 同向，长度和格挡碰撞必须随模型一起换。
+func bind_blade(id: String, off: String, area: Area3D) -> void:
+	var hit := area.get_node("WeaponHitbox") as CollisionShape3D
+	var shape := hit.shape as CapsuleShape3D
+	var length := reach(id)
+	shape.height = maxf(2.0 * shape.radius, length - 0.052)
+	hit.position.z = (length + 0.052) * 0.5
+	var hand := Profile.style(id, off != "")
+	area.set("weapon_type", hand if hand in ["pole", "lance", "polearm"] else ("onehand" if hand == "side" else "greatsword"))
+	area.set("visual_reach", length)
+	area.set("_has_prev_xform", false)

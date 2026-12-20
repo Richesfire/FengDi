@@ -1,0 +1,299 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/city/cn_market_gate.glb" id="1_market_gate"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_barracks.glb" id="2_barracks"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_hall.glb" id="3_hall"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_tower.glb" id="4_tower"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_armory.glb" id="5_armory"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_drum_tower.glb" id="6_drum_tower"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_tree_city_huai.glb" id="7_tree_city_huai"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_market_wall.glb" id="8_market_wall"]
+
+[ext_resource type="PackedScene" path="res://action/scenes/player.tscn" id="player"]
+[ext_resource type="PackedScene" path="res://action/scenes/horse.tscn" id="horse"]
+[ext_resource type="Script" path="res://action/scripts/drill_ground.gd" id="ground"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_tree_city_liu.glb" id="willow"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_watch_tower.glb" id="watch"]
+
+[sub_resource type="StandardMaterial3D" id="EarthenFloor"]
+albedo_color = Color(0.52, 0.424, 0.312, 1)
+roughness = 0.95
+
+[sub_resource type="PlaneMesh" id="YardSoil"]
+material = SubResource("EarthenFloor")
+size = Vector2(112, 112)
+
+[sub_resource type="WorldBoundaryShape3D" id="FloorBounds"]
+
+[sub_resource type="SystemFont" id="SystemFont_mount"]
+font_names = PackedStringArray("Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "Noto Sans CJK SC", "sans-serif")
+subpixel_positioning = 0
+
+[sub_resource type="BoxShape3D" id="WestWall"]
+size = Vector3(1.25, 5, 73.25)
+
+[sub_resource type="BoxShape3D" id="NorthWall"]
+size = Vector3(48, 5, 1.25)
+
+[node name="DrillYard" type="StaticBody3D"]
+editor_description = "主菜单演武校场。使用正式玩家、战马和野战兵。没有战役存档、旧练习场或调试陪练依赖。"
+
+[node name="FloorMesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("YardSoil")
+script = ExtResource("ground")
+
+[node name="FloorCollision" type="CollisionShape3D" parent="."]
+shape = SubResource("FloorBounds")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+position = Vector3(5, 12, 5)
+
+[node name="CameraPivot" type="Node3D" parent="." unique_id=1826663790]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot" unique_id=703011763]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 2.255)
+
+[node name="CamDefault" type="Marker3D" parent="CameraPivot" unique_id=687357667]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.66, 0.55, 2.35)
+
+[node name="CamHold" type="Marker3D" parent="CameraPivot" unique_id=1842420820]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.51061106, 1.5176685)
+
+[node name="RideCam" type="Marker3D" parent="CameraPivot" unique_id=967909044]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.9999999, 2.6302733)
+
+[node name="RideCamHold" type="Marker3D" parent="CameraPivot" unique_id=582134697]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.2, 2.2)
+
+[node name="RideCamRight" type="Marker3D" parent="CameraPivot" unique_id=582134698]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.9999999, 2.6302733)
+
+[node name="RideCamHoldRight" type="Marker3D" parent="CameraPivot" unique_id=582134699]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.20000005, 2.2)
+
+[node name="Player" parent="." unique_id=463884043 node_paths=PackedStringArray("camera_pivot", "camera_3d", "cam_default_marker", "cam_hold_marker", "cam_ride_marker", "cam_ride_hold_marker", "cam_ride_marker_right", "cam_ride_hold_marker_right", "mount_prompt") instance=ExtResource("player")]
+camera_pivot = NodePath("../CameraPivot")
+camera_3d = NodePath("../CameraPivot/Camera3D")
+cam_default_marker = NodePath("../CameraPivot/CamDefault")
+cam_hold_marker = NodePath("../CameraPivot/CamHold")
+cam_ride_marker = NodePath("../CameraPivot/RideCam")
+cam_ride_hold_marker = NodePath("../CameraPivot/RideCamHold")
+cam_ride_marker_right = NodePath("../CameraPivot/RideCamRight")
+cam_ride_hold_marker_right = NodePath("../CameraPivot/RideCamHoldRight")
+position = Vector3(0, 0.025, 7)
+max_health = 100.0
+mount_prompt = NodePath("../UI/MountPrompt")
+
+[node name="Horse" parent="." instance=ExtResource("horse")]
+position = Vector3(-3.25, 0.01, 3.6)
+gallop_speed = 18.0
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=771204581]
+layer = 2
+
+[node name="MountPrompt" type="Label" parent="UI" unique_id=771204582]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -100.0
+offset_top = 60.0
+offset_right = 100.0
+offset_bottom = 100.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(1, 0.95, 0.8, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = SubResource("SystemFont_mount")
+theme_override_font_sizes/font_size = 26
+text = "F · 上马"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="WillowWest" parent="." instance=ExtResource("willow")]
+position = Vector3(-9.6, 0, -39)
+scale = Vector3(1.68, 1.68, 1.68)
+rotation = Vector3(0, 0.72, 0)
+
+[node name="WillowEast" parent="." instance=ExtResource("willow")]
+position = Vector3(14.1, 0, -39.5)
+scale = Vector3(1.86, 1.86, 1.86)
+rotation = Vector3(0, 2.23, 0)
+
+[node name="LaneEastWatch" parent="." instance=ExtResource("watch")]
+position = Vector3(28.5, 0, -25)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="LaneWestWatch" parent="." instance=ExtResource("watch")]
+position = Vector3(-28.5, 0, -17)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="West" type="CollisionShape3D" parent="."]
+position = Vector3(-24, 2.5, 0)
+shape = SubResource("WestWall")
+
+[node name="East" type="CollisionShape3D" parent="."]
+position = Vector3(24, 2.5, 0)
+shape = SubResource("WestWall")
+
+[node name="North" type="CollisionShape3D" parent="."]
+position = Vector3(0, 2.5, -36)
+shape = SubResource("NorthWall")
+
+[node name="South" type="CollisionShape3D" parent="."]
+position = Vector3(0, 2.5, 36)
+shape = SubResource("NorthWall")
+
+[node name="Gate" parent="." instance=ExtResource("1_market_gate")]
+position = Vector3(0, 0, -36)
+
+[node name="Granary" parent="." instance=ExtResource("2_barracks")]
+position = Vector3(0, 0, 43)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="SouthHall" parent="." instance=ExtResource("3_hall")]
+position = Vector3(0, 0, -46)
+
+[node name="WatchWest" parent="." instance=ExtResource("4_tower")]
+position = Vector3(-21, 0, -41)
+
+[node name="WatchEast" parent="." instance=ExtResource("4_tower")]
+position = Vector3(21, 0, -41)
+
+[node name="Armory" parent="." instance=ExtResource("5_armory")]
+position = Vector3(-32, 0, -11)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="Barracks" parent="." instance=ExtResource("2_barracks")]
+position = Vector3(31, 0, 9)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="Drum" parent="." instance=ExtResource("6_drum_tower")]
+position = Vector3(-25, 0, 39)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="EastTower" parent="." instance=ExtResource("4_tower")]
+position = Vector3(22, 0, 42)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="Maple" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(-13, 0, -38)
+rotation = Vector3(0, 0.4886922, 0)
+
+[node name="Oak" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(9, 0, -40)
+rotation = Vector3(0, -0.3490659, 0)
+
+[node name="Poplar" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(13, 0, -40)
+rotation = Vector3(0, -1.2217305, 0)
+
+[node name="LaneWestA" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(-27, 0, -25)
+rotation = Vector3(0, 1.3962634, 0)
+
+[node name="LaneWestB" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(-28, 0, 9)
+rotation = Vector3(0, 4.3633231, 0)
+
+[node name="LaneEastA" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(26, 0, -20)
+rotation = Vector3(0, 4.8869219, 0)
+
+[node name="LaneEastB" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(26, 0, -9)
+rotation = Vector3(0, 0.1745329, 0)
+
+[node name="LaneEastC" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(26, 0, 23)
+rotation = Vector3(0, 0.3490659, 0)
+
+[node name="NorthWest" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(-13, 0, 39)
+rotation = Vector3(0, 2.7052603, 0)
+
+[node name="NorthEast" parent="." instance=ExtResource("7_tree_city_huai")]
+position = Vector3(16, 0, 39)
+rotation = Vector3(0, 0.5235988, 0)
+
+[node name="WestWall0" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, -30)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="EastWall0" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, -30)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="WestWall1" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, -18)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="EastWall1" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, -18)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="WestWall2" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, -6)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="EastWall2" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, -6)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="WestWall3" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, 6)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="EastWall3" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, 6)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="WestWall4" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, 18)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="EastWall4" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, 18)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="WestWall5" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, 30)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="EastWall5" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, 30)
+rotation = Vector3(0, -1.5707963, 0)
+
+[node name="RearWall0" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-18, 0, 36)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="RearWall1" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-6, 0, 36)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="RearWall2" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(6, 0, 36)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="RearWall3" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(18, 0, 36)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="GateWingW24" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-24, 0, -36)
+
+[node name="GateWingW12" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(-12, 0, -36)
+
+[node name="GateWingE12" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(12, 0, -36)
+
+[node name="GateWingE24" parent="." instance=ExtResource("8_market_wall")]
+position = Vector3(24, 0, -36)

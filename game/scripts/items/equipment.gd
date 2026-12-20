@@ -72,19 +72,7 @@ func load_tables(path: String = DATA) -> bool:
 			printerr("[equip] load_tables: %s 的 kind=「%s」不认识" % [id, kind])
 			bad += 1
 			continue
-		table[id] = {
-			"id": id,
-			"name": str(r.get("name", "")),
-			"slot": slot,
-			"kind": kind,
-			"tier": int(r.get("tier", 1)),
-			"head": int(r.get("head", 0)),
-			"body": int(r.get("body", 0)),
-			"leg": int(r.get("leg", 0)),
-			"weight": float(r.get("weight", 0.0)),
-			"price": int(r.get("price", 0)),
-			"strength": int(r.get("strength", 0)),
-		}
+		table[id] = _item_row(r, id, kind)
 	if bad > 0:
 		printerr("[equip] load_tables: %d 件不合法，整表拒收（保持旧表）" % bad)
 		return false
@@ -266,19 +254,27 @@ func from_dict(d: Dictionary) -> void:
 		var it: Variant = raw[id]
 		if typeof(it) != TYPE_DICTIONARY:
 			continue
-		_items[str(id)] = {
-			"id": str(it.get("id", id)),
-			"name": str(it.get("name", "")),
-			"slot": str(it.get("slot", "")),
-			"kind": str(it.get("kind", "")),
-			"tier": int(it.get("tier", 1)),
-			"head": int(it.get("head", 0)),
-			"body": int(it.get("body", 0)),
-			"leg": int(it.get("leg", 0)),
-			"weight": float(it.get("weight", 0.0)),
-			"price": int(it.get("price", 0)),
-			"strength": int(it.get("strength", 0)),
-		}
+		_items[str(id)] = _item_row(it, str(it.get("id", id)), str(it.get("kind", "")))
+
+
+## 表格和快照使用同一字段映射。嵌套标签独立拷贝，旧版无 combat 的条目仍可读取。
+static func _item_row(r: Dictionary, id: String, kind: String) -> Dictionary:
+	var row := {
+		"id": id,
+		"name": str(r.get("name", "")),
+		"slot": str(r.get("slot", "")),
+		"kind": kind,
+		"tier": int(r.get("tier", 1)),
+		"head": int(r.get("head", 0)),
+		"body": int(r.get("body", 0)),
+		"leg": int(r.get("leg", 0)),
+		"weight": float(r.get("weight", 0.0)),
+		"price": int(r.get("price", 0)),
+		"strength": int(r.get("strength", 0)),
+	}
+	if kind == _WEAPON and r.get("combat") is Dictionary:
+		row["combat"] = r.combat.duplicate(true)
+	return row
 
 
 # ---------------------------------------------------------------- 扩展（可选）
