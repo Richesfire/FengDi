@@ -59,6 +59,7 @@ GROUPS = {
         ("combat_scene_test", FRESH, "战斗实测"),
         ("combat_cycle_test", FRESH, "战斗规则"),
         ("combat_contact_test", FRESH, "实物交锋"),
+        ("shield_contact_test", FRESH, "盾面"),
         ("practice_trial_test", FRESH, "校场"),
         ("menu_layout_test", FRESH, "界面"),
         ("save_menu_test", FRESH, "存读档"),

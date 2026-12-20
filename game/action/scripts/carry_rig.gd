@@ -1,5 +1,7 @@
 extends RefCounted
 ## 行囊和实景共用的挂件。实物只生成一份，切换时移到目标骨骼。
+const Flight := preload("res://action/scripts/carry_flight.gd")
+const Shield := preload("res://action/scripts/shield_trace.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const IAS_SIDE := preload("res://action/animations/ias_side.res")
 const IAS_OFF := preload("res://action/animations/ias_off.res")
@@ -12,6 +14,9 @@ const BOW_BODIES := {
 	"w_bow_t3": preload("res://action/animations/fd_bow_t3.res")
 }
 const SHIELD_CLIP: Animation = preload("res://action/animations/switch_shield.res")
+const CASE := preload("res://assets/carry/javelin_case.res")
+const REAR_TIES := preload("res://assets/carry/quiver_rear_ties.res")
+const SIDE_TIES := preload("res://assets/carry/quiver_side_ties.res")
 const CHEST := "UpperChest"
 const BELT := "Hips"
 const HAND := "RightHand"
@@ -20,14 +25,35 @@ static var _meshes := {}
 var _sk: Skeleton3D
 var _sockets := {}
 var parts := {}
+# 每格一只袋。同款共用一根可转交给手的矛，其余按袋合批，绝不按物品编号覆盖第二袋。
+var bags: Array = []
+var cases: Array[MeshInstance3D] = []
+var _carried := []
+var _first := {}
 var fetched: Node3D
 var _seats := {}
 var _grip_targets := {}
 var _body: MeshInstance3D
 var _place := "waist"
+var _off := ""
+var _owner: CharacterBody3D
+var _guard: Shield
 
 
-func setup(sk: Skeleton3D) -> void:
+func _guard_changed(raised: bool) -> void:
+	if is_instance_valid(_guard):
+		_guard.collision_layer = 0
+		_guard.queue_free()
+		_guard = null
+	if raised and _off != "" and parts.has(_off):
+		_guard = Shield.new()
+		_guard.attach(_owner, parts[_off])
+
+
+func setup(sk: Skeleton3D, actor: CharacterBody3D = null) -> void:
+	_owner = actor
+	if actor:
+		actor.melee.guard_changed.connect(_guard_changed)
 	_sk = sk
 	_body = _sk.get_node_or_null("Body") as MeshInstance3D
 	for key: String in [HAND, "LeftHand", ARM, CHEST, BELT]:
@@ -82,7 +108,12 @@ func draw_string(id: String, amount: float) -> void:
 		body.mesh = mesh_for(id)
 		for child in body.get_children():
 			child.visible = false
-		fetched.transform = Transform3D.IDENTITY
+		if fetched.visible:
+			var right := _sk.get_bone_global_pose(_sockets[HAND].bone_idx)
+			var left := _sk.get_bone_global_pose(_sockets["LeftHand"].bone_idx)
+			_nock(right.affine_inverse() * (left * body.position))
+		else:
+			fetched.transform = Transform3D.IDENTITY
 		return
 	body.mesh = BOW_BODIES[Profile.model(id)]
 	while body.get_child_count() < 2:
@@ -90,7 +121,10 @@ func draw_string(id: String, amount: float) -> void:
 		line.mesh = STRING
 		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		body.add_child(line)
-	var end := body.to_local(hand()) * amount
+	# 用本次骨骼求值的结果。BoneAttachment3D 此时仍可能保留上一帧的挂点。
+	var palm := _sk.get_bone_global_pose(_sockets[HAND].bone_idx)
+	var bow := _sk.get_bone_global_pose(_sockets["LeftHand"].bone_idx) * body.transform
+	var end := (bow.affine_inverse() * palm.origin) * amount
 	for i in 2:
 		var line := body.get_child(i) as MeshInstance3D
 		line.visible = true
@@ -99,9 +133,39 @@ func draw_string(id: String, amount: float) -> void:
 		var basis := Basis(Quaternion(Vector3.RIGHT, axis.normalized()))
 		basis.x *= axis.length()
 		line.transform = Transform3D(basis, start)
-	var direction := (_sockets[HAND] as Node3D).to_local(body.global_position)
+	_nock(palm.affine_inverse() * bow.origin)
+
+
+func _nock(direction: Vector3) -> void:
 	if direction.length_squared() > 0.0001:
-		fetched.basis = Basis(Quaternion(Vector3.RIGHT, direction.normalized()))
+		fetched.transform = Transform3D(Basis(Quaternion(Vector3.RIGHT, direction.normalized())), Vector3.ZERO)
+
+
+## 骨架空间米数。右手捏在袋口上方，箭尾留在指间外侧。
+func _nock_gap() -> float:
+	return 0.21
+
+
+func arrow_grip(id: String) -> Vector3:
+	var seat := seat_for(id)
+	return seat * (Vector3.RIGHT * mesh_for(id).get_aabb().end.x) - seat.basis.x.normalized() * _nock_gap()
+
+
+func guide_arrow(id: String, palm: Transform3D, seconds: float) -> void:
+	var shaft := -seat_for(id).basis.x.normalized()
+	var front := _sk.get_bone_global_pose(_sockets["LeftHand"].bone_idx).origin
+	var aim := palm.origin.direction_to(front)
+	var chest: int = _sockets[CHEST].bone_idx
+	var turn := _sk.get_bone_global_pose(chest).basis * _sk.get_bone_global_rest(chest).basis.inverse()
+	# 先沿袋口拔出，再在右胯外侧转向，不让箭尖从身后扫过腰腹。
+	var clear := turn * Vector3(0.28, -0.92, -0.21)
+	var guide := turn * Vector3(0.48, -0.22, 0.84)
+	var axis := shaft.slerp(clear.normalized(), smoothstep(0.035, 0.205, seconds))
+	axis = axis.slerp(guide.normalized(), smoothstep(0.125, 0.305, seconds))
+	axis = axis.slerp(aim, smoothstep(0.255, 0.56, seconds))
+	var local := (palm.basis.inverse() * axis).normalized()
+	var gap := _nock_gap() * (1.0 - smoothstep(0.105, 0.48, seconds))
+	fetched.transform = Transform3D(Basis(Quaternion(Vector3.RIGHT, local)), -local * gap)
 
 
 ## 横弩未上弦时弦在弓臂两端之间。装填过程中先拉弦、后放矢。
@@ -126,8 +190,8 @@ func crossbow(id: String, loaded: bool, progress := 0.0) -> void:
 		line.transform = Transform3D(q, start)
 	var bolt := body.get_child(2) as MeshInstance3D
 	bolt.visible = loaded or progress > 0.81
-	bolt.scale = Vector3(0.515 / ARROW.get_aabb().size.x, 1, 1)
-	bolt.position = Vector3(0.008 - ARROW.get_aabb().position.x * bolt.scale.x, 0, 0.10)
+	bolt.scale = Vector3(Flight.length_scale(ARROW, "crossbow"), 1, 1)
+	bolt.position = Flight.bolt_offset(ARROW)
 
 
 func _frame(bone: String, point: Vector3, axis: Vector3, normal := Vector3.UP) -> Transform3D:
@@ -168,15 +232,23 @@ func _rest(id: String, key: String, n: int, count: int) -> Array:
 	match key:
 		"side":
 			return [BELT, _frame(BELT, Vector3(0.21 + gap, 1.103, 0.16), Vector3(0.085, -0.53, -0.84), Vector3.DOWN)]
-		"back", "pole", "throw":
+		"back", "pole":
 			return [CHEST, _shaft(id, n, count)]
+		"throw":
+			return [CHEST, _first[id]]
 		"shield":
 			var seat: Transform3D = SHIELD_CLIP.get_meta("seat")
 			return [CHEST, seat.translated_local(Vector3(0, 0, -n * .066))]
 		"arrows":
-			if _place == "back":
-				return [CHEST, _frame(CHEST, Vector3(-.252 - gap, 1.273, -.214), Vector3(0.283, 0.956, 0.068))]
-			return [BELT, _frame(BELT, Vector3(-0.224 - gap, 0.716, -0.135), Vector3(0.015, 0.91, -0.41))]
+			# 以袋口铜箍为锚。两种挂法都固定在腰带，多袋分别占用腰侧和后腰。
+			var scale_ := Vector3.ONE * .80
+			var rim := mesh_for(id).get_aabb().size.x * (.32 / 1.10) * scale_.x
+			var rear := (_place == "rear") != (n % 2 == 1)
+			var slant := Vector3(-.954, .283, .077) if rear else Vector3(-.396, .297, .879)
+			var hip := Vector3(-.158, 1.018, -.19) if rear else Vector3(-.224, 1.005, -.053)
+			hip += Vector3(-.035, -.106, -.022) * floorf(n * .5)
+			slant = slant.normalized()
+			return [BELT, _frame(BELT, hip - slant * rim, slant).scaled_local(scale_)]
 		"crossbow":
 			return [CHEST, _frame(CHEST, Vector3(0.0, 1.205, -.286 - gap), Vector3(-.39, .92, 0), Vector3.FORWARD)]
 		"bow":
@@ -216,8 +288,88 @@ func _set_part(id: String, socket: String, xf: Transform3D) -> void:
 	node.transform = xf
 
 
+## 袋口是局部原点。矛尾落在袋底，五支矛尖略错开。超大自定义容量限制外观实例数。
+static func packed_spear(model: Mesh, index: int) -> Transform3D:
+	var a := float(index-1) * TAU / 6.0
+	var ring := 0.0 if index == 0 else 1.0
+	var pitch := Vector3(1.0, ring*.012*sin(a), ring*.022*cos(a)).normalized()
+	var start := Vector3(-1.233 + [0.032,0.0,.047,.018,.063,.013,.043][index%7],
+			ring*.024*sin(a),ring*.029*cos(a))
+	return Transform3D(Basis(Quaternion(Vector3.RIGHT,pitch)), start - pitch * model.get_aabb().position.x)
+
+
+static func fill_case(node: MeshInstance3D, model: Mesh, left: int, reserve_one: bool) -> void:
+	var start := 1 if reserve_one else 0
+	var count := maxi(0,mini(left,7)-start)
+	var bundle := node.get_node_or_null("Reserve") as MultiMeshInstance3D
+	if count == 0:
+		if bundle:
+			bundle.hide()
+		return
+	if bundle == null:
+		bundle = MultiMeshInstance3D.new()
+		bundle.name = "Reserve"
+		bundle.multimesh = MultiMesh.new()
+		bundle.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		bundle.multimesh.instance_count = 7
+		node.add_child(bundle)
+	var group := bundle.multimesh
+	group.mesh = model
+	group.visible_instance_count = count
+	for j in count:
+		group.set_instance_transform(j,packed_spear(model,j+start))
+	bundle.show()
+
+
+func _pack_cases(items: Array) -> void:
+	var rows := []
+	for id: String in items:
+		if Profile.kind(id) == "throw":
+			var i := rows.size()
+			var left := int(bags[i].left) if i<bags.size() and bags[i].id==id else Profile.capacity(id)
+			rows.append({"id":id,"left":left})
+	if rows == _carried:
+		return
+	_carried = rows
+	_first.clear()
+	while cases.size() > rows.size():
+		cases.pop_back().free()
+	var axis := Vector3(-.184,.982,-.024).normalized()
+	var lateral := Vector3(axis.y,-axis.x,0).normalized()
+	for i in rows.size():
+		var id: String = rows[i].id
+		if i>=cases.size():
+			var pouch := MeshInstance3D.new()
+			pouch.mesh = CASE
+			pouch.name = "JavelinCase%d" % (i+1)
+			_sockets[CHEST].add_child(pouch)
+			cases.append(pouch)
+		var node := cases[i]
+		var center := Vector3(-.167,1.532,-.244) + lateral*(.143*i)
+		node.transform = _frame(CHEST,center,axis,Vector3.FORWARD)
+		var first := not _first.has(id)
+		var model := mesh_for(id)
+		if first:
+			_first[id] = node.transform * packed_spear(model,0)
+		fill_case(node,model,rows[i].left,first)
+
+
+func _ties(id: String, n: int) -> void:
+	var node: Node3D = parts[id]
+	var straps := node.get_node_or_null("BeltTies") as MeshInstance3D
+	if straps == null:
+		straps = MeshInstance3D.new()
+		straps.name = "BeltTies"
+		node.add_child(straps)
+	var rear := (_place == "rear") != (n % 2 == 1)
+	straps.mesh = REAR_TIES if rear else SIDE_TIES
+	straps.position = Vector3.RIGHT * mesh_for(id).get_aabb().size.x * (.32 / 1.10)
+	straps.scale = Vector3(1.25,1.25,-1.25 if rear else 1.25)
+
+
 func present(items: Array, main: String, off: String, place: String, smooth := false) -> void:
 	_place = place
+	_pack_cases(items)
 	for id: String in parts.keys():
 		if id not in items:
 			_seats.erase(id)
@@ -228,11 +380,16 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 		# 戟刃沿横排负方向伸出，预留最外侧一位，不改滚轮顺序。
 		if Profile.pole_style(id) == "polearm":
 			shafts.push_front(id)
-		elif Profile.kind(id) in ["back", "pole", "throw"]:
+		elif Profile.kind(id) in ["back", "pole"]:
 			shafts.append(id)
 	var offsets := {}
+	var shown := {}
 	for id: String in items:
 		var key := Profile.kind(id)
+		if key == "throw":
+			if shown.has(id):
+				continue
+			shown[id] = true
 		var n := shafts.find(id)
 		if n < 0:
 			n = int(offsets.get(key, 0))
@@ -245,8 +402,14 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 			_set_part(id, ARM, Transform3D.IDENTITY)
 		else:
 			_set_part(id, rest[0], rest[1])
+		if key == "arrows":
+			_ties(id, n)
 		if key == "crossbow":
 			crossbow(id, false)
+	if off != _off:
+		_off = off
+		if _owner and (_guard != null or _owner.melee.phase == "guard"):
+			_guard_changed(_owner.melee.phase == "guard")
 	var kind := Profile.kind(main)
 	var both := Profile.style(main, off != "") in ["back", "polearm", "lance", "crossbow"]
 	_set_grip("GripLeft", both or kind == "bow" or off != "", smooth)

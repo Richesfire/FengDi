@@ -11,6 +11,7 @@ const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Growth := preload("res://scripts/world/world_growth.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
+const MasteryChart := preload("res://scripts/ui/character/mastery_chart.gd")
 const Celestial := preload("res://scripts/ui/character/celestial_chart.gd")
 const InventoryView := preload("res://scripts/ui/character/inventory_view.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
@@ -28,18 +29,18 @@ const OK := Color("b7ce98")
 const WARN := Color("f3a17f")
 const PAGES := {"bag":"行囊", "market":"市集", "forge":"铁匠铺", "army":"军务", "inn":"客舍", "post":"驿站", "study":"修习"}
 const TradePanel := preload("res://scripts/ui/town/trade_panel.gd")
-const FORGE_TABS := {"forge":"个人整修", "smith":"军队打造"}
+const FORGE_TABS := {"forge":"个人试装", "smith":"军队打造"}
 const LEARNING := {
 	"盾防":"用盾牌成功格挡时获得历练。", "铁骨":"遭受有效伤害时获得历练。",
-	"武器掌握":"近战有效命中时获得历练。", "骑术":"骑马赶路，每行一公里积累历练。",
+	"武器掌握":"近战与弩有效命中时获得历练。每级使各类兵器熟练度的积累提高 5%。", "骑术":"骑马赶路，每行一公里积累历练。",
 	"跑动":"徒步赶路，每行五百米积累历练。", "统御":"带兵操练或犒赏部队。每级增加三名常规编制。",
-	"工机":"前往铁匠铺整修受损的装备。", "口才":"到客舍说服已结识的英雄同行。", "识人":"与城中客舍的来客交谈结识。",
+	"工机":"在铁匠铺为军队打造装备。", "口才":"到客舍说服已结识的英雄同行。", "识人":"与城中客舍的来客交谈结识。",
 	"交易":"在市集中买卖行装。每级使出售所得提高 3%。", "医术":"等待时选择养伤。每级提高 5% 的脱战恢复速度。",
 	"向导":"把驿信送到目的地，在驿站交付。", "后勤":"补充军粮。每级降低每日消耗一种军粮的概率。",
 	"烹饪":"备好军粮后，在等待时选择烹饪。每级增加半种有效军粮。", "教练":"在城镇晋升士兵。同行教练的等级可与自身叠加。",
 }
 const TOWN := ["market", "horses", "produce", "forge", "smith", "inn"]
-const FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手"}
+const FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手", "杂":"杂物"}
 const TIER := ["","一阶","二阶","三阶","四阶","五阶","六阶"]
 var page := "bag"
 var section := "items"
@@ -47,6 +48,9 @@ var _tab_key := "bag"
 var trade: TradePanel
 var _skill := ""
 var _stars: Celestial
+var _arms: MasteryChart
+var _weapons_open := false
+var _weapon_index := 0
 var _sky: TextureRect
 var _bearing := 0
 var _nav: Control
@@ -338,6 +342,8 @@ func _notification(what: int) -> void:
 func _enter(which: String) -> void:
 	if which == "study":
 		_bearing = 0
+		_weapons_open = false
+		_weapon_index = maxi(0, Growth.Mastery.KEYS.find(Growth.Mastery.family(Profile.style(_game.gear.primary(), _game.gear.shield_ready()))))
 	section = "items" if which == "bag" else "skills" if which == "study" else "town"
 	if which == "smith":
 		which = "forge"
@@ -369,6 +375,9 @@ func _dismiss() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if visible and section == "skills" and is_instance_valid(_arms) and _arms.route_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if visible and section == "skills" and is_instance_valid(_stars) and _stars.route_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -464,7 +473,7 @@ func _update_title() -> void:
 		_heading.text = "物 品"
 		_stamp.text = "囊"
 	elif section == "skills":
-		_heading.text = "天 赋"
+		_heading.text = "武 艺" if _weapons_open else "天 赋"
 		_stamp.text = "修"
 	for key in _buttons:
 		var b: Button = _buttons[key]
@@ -485,6 +494,7 @@ func _rebuild(keep: bool) -> void:
 		_body.remove_child(_preview)
 	_erase(_body)
 	_stars = null
+	_arms = null
 	_items.clear()
 	_slots.clear()
 	_list = null
@@ -551,10 +561,9 @@ func _equipment() -> void:
 	var source := _gear.carried()
 	var ids := []
 	for id in source:
-		if _filter == "" or _gear.slot(id) == _filter:
+		if _gear.slot(id) != "杂" and (_filter == "" or _gear.slot(id) == _filter):
 			ids.append(id)
-	ids.sort_custom(func(a, b): return _gear.condition(a) < _gear.condition(b))
-	for i in FILTERS.size():
+	for i in FILTERS.size()-1:
 		var key: String = FILTERS.keys()[i]
 		var x := 32 + 44 * i
 		var b := _button(_body, "Filter" + str(i), FILTERS[key], x, 10, 42, 33, _set_filter.bind(key), _filter == key)
@@ -569,17 +578,15 @@ func _equipment() -> void:
 		var btn := _button(box, "Item_" + id, "", 0, y, 376, 45, _select_item.bind(id))
 		_items[id] = btn
 		_icon(btn, id, 5, 3, 39)
-		_label(btn, entry.name, 55, 0, 166, 45, 17, INK)
+		_label(btn, _gear.display_name(id), 55, 0, 166, 45, 17, INK)
 		var qty := _gear.bag.count(id)
 		var state := "穿戴中" if _gear.worn(id) else "× %d" % qty
 		if _gear.worn(id) and entry.kind == "weapon":
 			state = "携行 " + _gear.equipped_slot(id).right(1)
 			if (_gear.drawn != "empty" and _gear.primary() == id) or (_gear.shield_ready() and _gear.shield_id() == id):
 				state = "手持中"
-		var tag := "%s　%d%%" % [state, _gear.condition(id)]
+		var tag := state + ("　另有 %d" % qty if _gear.worn(id) and qty > 0 else "")
 		var color := OK if _gear.worn(id) else MUTED
-		if _gear.condition(id) < 80:
-			color = WARN
 		_label(btn, tag, 233, 0, 130, 45, 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
 	if not is_instance_valid(_preview):
 		_preview = Preview.new()
@@ -594,7 +601,7 @@ func _equipment() -> void:
 		var slot: String = Gear.SLOTS[i]
 		var id: String = _gear.hero.equip.get(slot, "")
 		var box_ := _button(_body, "Carry" + str(i+1), "", 457 + i * 67, 370, 60, 59, _pick_slot.bind(slot))
-		box_.tooltip_text = "%d　%s" % [i+1, "空位" if id == "" else _gear.table.get_item(id).name]
+		box_.tooltip_text = "%d　%s" % [i+1, "空位" if id == "" else _gear.display_name(id)]
 		_slots[slot] = box_
 		_label(box_, str(i+1), 5, 1, 14, 19, 12, GOLD)
 		if id != "":
@@ -609,10 +616,22 @@ func _equipment() -> void:
 		_select_item("")
 	else:
 		_select_item(selected if selected in ids else ids[0])
-	_message("铁匠铺可整修个人装备，或按目标兵种打造军装。")
+	_message("点选随身行装试穿，或按目标兵种打造军装。")
 
 
 func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
+	if id.begins_with("misc_"):
+		var bale := _layer(parent,x,y,side,side)
+		bale.draw.connect(func():
+			bale.draw_set_transform(Vector2.ONE*side*.5,-.56,Vector2.ONE*float(side)/40.0)
+			bale.draw_rect(Rect2(-14,-8,28,16),Color("c4ae83"))
+			bale.draw_rect(Rect2(-14,2,28,6),Color("9e8157"))
+			for dx in [-9.0,7.0]:
+				bale.draw_rect(Rect2(dx,-9,2.5,18),Color("745135"))
+			bale.draw_set_transform(Vector2.ONE*side*.5+Vector2(.29,-.18)*side,-.56,Vector2(.54,1)*float(side)/40.0)
+			bale.draw_circle(Vector2.ZERO,8,Color("dfcda5"),true,-1,true)
+			bale.draw_circle(Vector2.ZERO,4,Color("866a46"),false,1.8,true))
+		return
 	var texture := Art.texture(id)
 	if texture == null:
 		# 原有双手剑没有配套图标，用同一材质的细线徽记补齐。
@@ -633,6 +652,13 @@ func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 	icon.size = Vector2.ONE * side
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 狭长武器的原缩略图留白很多，沿对角线摆放，仅放大图标的短边。
+	var kind := Profile.kind(id)
+	if kind in ["throw", "arrows", "side", "back", "bow"]:
+		icon.pivot_offset = Vector2.ONE * side * .5
+		icon.rotation_degrees = -40.0 if kind == "bow" else 40.0
+		icon.scale = Vector2(1.38, 2.1) if kind == "bow" else Vector2(3.6 if kind == "throw" else 1.8, 1.22)
+		icon.self_modulate = Color(1.24, 1.20, 1.14)
 	parent.add_child(icon)
 
 
@@ -648,6 +674,14 @@ func _pick_slot(key: String) -> void:
 		else:
 			_message("选中行囊中的武器，再点此格指定位置。")
 		return
+	if page == "bag":
+		if _filter != "" and _filter != _gear.slot(id):
+			_filter = ""
+			_scroll = 0
+			selected = id
+			_rebuild(false)
+		_inventory.select(id, false, false, key)
+		return
 	if not _items.has(id):
 		_filter = ""
 		selected = id
@@ -659,12 +693,13 @@ func _pick_slot(key: String) -> void:
 		_list.ensure_control_visible(_items[id])
 
 
-func fit_model(model: Preview, garments: Dictionary, id: String) -> void:
-	var primary := _gear.primary() if _gear.drawn != "empty" else ""
-	var off := _gear.shield_id() if _gear.shield_ready() else ""
+func fit_model(model: Preview, garments: Dictionary, id: String, draft: Gear = null, preview_slot := "", preview_left := -1) -> void:
+	var gear := draft if draft != null else _gear
+	var primary := gear.primary() if gear.drawn != "empty" else ""
+	var off := gear.shield_id() if gear.shield_ready() else ""
 	if Profile.primary(id):
 		primary = id
-		off = _gear.shield_id() if Profile.accepts_shield(id) else ""
+		off = gear.shield_id() if Profile.accepts_shield(id) else ""
 	elif Profile.kind(id) == "shield":
 		off = id
 		if primary not in garments.values() or not Profile.accepts_shield(primary):
@@ -678,7 +713,7 @@ func fit_model(model: Preview, garments: Dictionary, id: String) -> void:
 		primary = ""
 	if off not in garments.values():
 		off = ""
-	model.fit(garments, primary, off, _gear.quiver)
+	model.fit(garments, primary, off, gear.quiver, gear.throw_bags(garments,preview_slot,preview_left))
 
 
 func _show_rack(garments: Dictionary, id: String, dest: String) -> void:
@@ -710,18 +745,18 @@ func _select_item(id: String, keep_slot := false) -> void:
 	var row := _gear.table.get_item(id)
 	var wearing := _gear.worn(id)
 	var owned := _gear.bag.count(id)
-	var dest := _gear.destination(id) if _replace == "" else _replace
+	var dest := _gear.equipped_slot(id) if wearing else (_gear.destination(id) if _replace == "" else _replace)
 	var weapon: bool = row.kind == "weapon"
 	var full := dest == "" and weapon
 	var current: String = on_body.get(dest, "")
-	var item_name := str(_gear.table.get_item(current).get("name", "空")) if current != "" else "空"
+	var item_name := _gear.display_name(current) if current != "" else "空"
 	var show_slot := dest
 	if full:
 		show_slot = _gear.equipped_slot(_gear.primary()) if _gear.primary() != "" else "武1"
 	if not wearing:
 		preview[show_slot] = id
 	_show_rack(preview, id, dest)
-	_label(_detail, row.name, 0, 0, 305, 42, 24, GOLD)
+	_label(_detail, _gear.display_name(id), 0, 0, 305, 42, 24, GOLD)
 	_label(_detail, "%s　·　%s　　负重 %.2f" % [Gear.LABELS[slot], TIER[row.tier], row.weight], 1, 44, 312, 32, 16, MUTED)
 	_rect(_detail, 0, 85, 313, 1, LINE)
 	var y := 99
@@ -736,22 +771,25 @@ func _select_item(id: String, keep_slot := false) -> void:
 	if weapon:
 		detail = "四格已满，点击下方格位替换" if full else "携行 %s　·　%s" % [dest.right(1), item_name]
 	_label(_detail, detail, 0, y + 82, 313, 32, 17, OK if wearing else INK)
-	var dur := _gear.condition(id)
-	var status := "耐久 %d / 100　　 余件 %d" % [dur, owned]
-	if Gear.Profile.kind(id) == "arrows":
-		status = "余箭 %d / 30　耐久 %d%%　备用 %d" % [_gear.arrow_count(id, wearing), dur, owned]
-	_label(_detail, status, 0, y + 122, 313, 30, 16, WARN if dur < 80 else MUTED)
-	var bill := _gear.repair_price(id)
-	_note(_detail, "铁匠铺可修至八成。已穿戴同款时，优先整修身上的一件。", 0, 261, 312, 59, 15)
-	_button(_detail, "Repair", "整修　%d 钱" % bill if bill > 0 else "无需整修", 0, 322, 313, 43, _send.bind("repair", id), true, bill <= 0 or bill > _game.money.gold)
+	var status := "行囊中有 %d 件" % owned
+	if Gear.Profile.capacity(id)>0:
+		status = "%d 袋共 %d 支" % [owned, _gear.loose_arrows(id)]
+		if wearing:
+			status = "身上 %d 支　备用 " % _gear.equipped_units(id) + status
+		else:
+			status += "　下一袋 %d 支" % _gear.arrow_count(id, false)
+	_label(_detail, status, 0, y + 122, 313, 30, 16, MUTED)
+	_note(_detail, "试装仅供查看。可在行囊或市集更换装备。", 0, 261, 312, 59, 15)
 	_button(_detail, "GoSmith", "军队打造", 0, 375, 313, 43, open_page.bind("smith"))
 
 
 func _wearing(y: int, worn: Dictionary) -> void:
 	for slot in Gear.LABELS:
+		if slot=="杂":
+			continue
 		var name_ := "空"
 		if worn.has(slot):
-			name_ = _gear.table.get_item(worn[slot]).name
+			name_ = _gear.display_name(worn[slot])
 		_label(_detail, Gear.LABELS[slot], 0, y, 68, 33, 16, MUTED)
 		_label(_detail, name_, 77, y, 230, 33, 17, INK)
 		y += 40
@@ -898,7 +936,20 @@ func _post() -> void:
 			_button(_body, "Journey", "快速前往%s" % dest.name, 391, 307, 302, 52, func(): journey.emit(dest.id), true, _game.speed(_hero.get("riding")) <= 0)
 	_message("J 随时查看书信。行程消耗时间，士气、军粮与超编开销照常结算。")
 
+func _mastery_page(opened: bool) -> void:
+	if section != "skills" or _weapons_open == opened:
+		return
+	_weapons_open = opened
+	_rebuild(false)
+	Palace.show_in(_body, Vector2(0, 12 if opened else -12), .18)
+
+
 func _study() -> void:
+	if _weapons_open:
+		_arms = MasteryChart.new()
+		_body.add_child(_arms)
+		_arms.build(self, _wide)
+		return
 	_stars = Celestial.new()
 	_body.add_child(_stars)
 	_stars.build(self, _wide)

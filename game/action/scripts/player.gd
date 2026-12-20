@@ -5,6 +5,7 @@ signal defeated
 signal world_hit(amount: float)
 signal loadout_input(kind: String)
 signal world_practice(skill: String)
+signal weapon_practice(style: String)
 const Loadout := preload("res://action/scripts/loadout_motion.gd")
 var loadout: Loadout
 var _base_damage := 25.0
@@ -95,6 +96,7 @@ var _moving_left: bool = false    # 当前移动方向是否偏屏幕左（用�
 
 # ---------- 摄像机 ----------
 @export var cam_transition_speed: float = 6.0
+@export var ranged_camera := Vector3(0.66, 0.55, 2.35)
 const CAM_PITCH_MIN: float = -1.6   # 镜头俯仰下限（低头）
 const CAM_PITCH_MAX: float = 0.8     # 镜头俯仰上限（抬头）—— 攻击俯仰的限幅与之同步
 
@@ -284,6 +286,10 @@ func release_world_controls() -> void:
 			attack_sm.start(&"idle_weapon")
 
 
+func prepared_shot() -> Loadout.Ranged:
+	return loadout.ranged if loadout and not is_holding_cam else null
+
+
 func _ranged_aiming() -> bool:
 	return loadout != null and loadout.ranged.phase in ["fetch", "ready", "hold", "release"]
 
@@ -291,7 +297,6 @@ func _ranged_aiming() -> bool:
 func _end_free_look() -> void:
 	is_holding_cam = false
 	cam_returning = true
-	camera_3d.position = _cam_hold_marker_pos()
 	cam_yaw = saved_cam_yaw
 	cam_pitch = saved_cam_pitch
 	camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
@@ -375,7 +380,7 @@ func _ready():
 				_disable_block_auto_transitions()
 				_setup_ride_attack_anims(tree.get_node("attack_state"))
 		print("[player] body_blend 节点 = ", blend_node)
-	_guard_recoil.setup(self, skeleton, &"block_dir")
+	_guard_recoil.setup(self, skeleton)
 	_setup_spring_bones()
 
 	cam_target = cam_default_marker.position
@@ -589,6 +594,9 @@ func _input(event: InputEvent):
 
 	if event is InputEventKey and event.keycode == KEY_QUOTELEFT:
 		if event.pressed and not event.echo:
+			# 自由观察不改变出箭方向。切过去时收回尚未离手的射击，保留弩的已上弦状态。
+			if _ranged_aiming():
+				loadout.interrupt_ranged()
 			is_holding_cam = true
 			frozen_move_yaw = head_world_yaw
 			saved_cam_yaw = cam_yaw       # 记住按 ~ 前的镜头角度，松开后回归
@@ -1337,20 +1345,27 @@ func _cam_hold_marker_pos() -> Vector3:
 			return _ride_cam_marker_pos(m)
 	return cam_hold_marker.position
 
+func _view_position() -> Vector3:
+	var base := _cam_base_marker_pos() if cam_returning else cam_target
+	if is_holding_cam or is_mounting or is_dismounting or not loadout or loadout.held not in Loadout.Ranged.TYPES:
+		return base
+	# 拿出远程武器即让开人物和背负的兵器。瞄准、松手、装填之间不横移镜头。
+	if riding:
+		return Vector3(ranged_camera.x, base.y, base.z)
+	return ranged_camera
+
+
 func _update_camera(delta: float):
-	if cam_returning:
-		# ② 只回归机位：从悬停机位平滑回到默认/骑乘机位（角度不锁，玩家全程可自由控制）
-		var ret_pos: Vector3 = _cam_base_marker_pos()
-		camera_3d.position = camera_3d.position.lerp(ret_pos, cam_transition_speed * delta)
-		if camera_3d.position.distance_to(ret_pos) < 0.005:
-			camera_3d.position = ret_pos
-			cam_returning = false
-	else:
-		camera_3d.position = camera_3d.position.lerp(cam_target, cam_transition_speed * delta)
+	var target := _view_position()
+	var smoothing := 1.0 - exp(-cam_transition_speed * delta)
+	camera_3d.position = camera_3d.position.lerp(target, smoothing)
+	if camera_3d.position.distance_squared_to(target) < 0.000025:
+		camera_3d.position = target
+		cam_returning = false
 	# ③ 回归那段不锁身体；只有按住 ~ 时才锁
 	cam_lock = is_holding_cam
 	var target_fov: float = 25.0 if Input.is_key_pressed(KEY_SHIFT) else default_fov
-	camera_3d.fov = lerpf(camera_3d.fov, target_fov, 10.0 * delta)
+	camera_3d.fov = lerpf(camera_3d.fov, target_fov, 1.0 - exp(-10.0 * delta))
 	if _cam_shake_time > 0.0:
 		_cam_shake_time = maxf(_cam_shake_time - delta, 0.0)
 		var t := 1.0 - _cam_shake_time / 0.18
@@ -1767,7 +1782,7 @@ func _apply_block_feedback(other: Area3D, hit_normal: Vector3, impact_speed: flo
 	_cam_shake_amp = lerpf(0.032, 0.072, strength)
 	_sound.pitch_scale = (1.02 if defending else 0.88) + strength * 0.08
 	_sound.volume_db = block_volume_db - 5.0 * (1.0 - strength)
-	if block_volume_db > -60.0:
+	if block_volume_db > -60.0 and AudioServer.get_driver_name() != "Dummy":
 		_sound.play()
 	_spawn_block_spark(other, hit_normal, defending)
 
@@ -1835,7 +1850,7 @@ func _spawn_block_spark(other: Area3D, hit_normal: Vector3, defending: bool) -> 
 func try_block_incoming(attack_dir: String, serial: int, source: Node) -> String:
 	if is_hit_stunned() or not is_blocking or not melee.guarding():
 		return ""
-	if serial == _resolved_swings.get(source.get_instance_id(), -1):
+	if attack_dir == "projectile" or serial == _resolved_swings.get(source.get_instance_id(), -1):
 		return ""
 	var delta := (source as Node3D).global_position - global_position if source is Node3D else Vector3.ZERO
 	if not BlockRules.covers(attack_dir, block_dir, combat_facing(), delta,
@@ -1881,6 +1896,10 @@ func combat_mounted() -> bool:
 	return riding
 
 
+func combat_aim_height() -> float:
+	return 1.28 - 0.37 * technique.crouch
+
+
 func combat_velocity() -> Vector3:
 	if riding and is_instance_valid(mount_horse) and mount_horse is CharacterBody3D:
 		return mount_horse.velocity
@@ -1901,7 +1920,13 @@ func _check_fist() -> void:
 
 func on_melee_hit() -> void:
 	if enable_world_defeat and loadout and is_in_block_window():
+		weapon_practice.emit(melee.style)
 		world_practice.emit("武器掌握")
+
+
+func on_ranged_hit(kind: String) -> void:
+	if enable_world_defeat:
+		weapon_practice.emit(kind)
 
 
 func on_block_success(_attack_dir: String, impact_speed: float, hit_normal: Vector3, other: Area3D) -> void:
@@ -1967,14 +1992,17 @@ func _update_health_bar() -> void:
 	_health_bar.max_value = max_health
 	_health_bar.value = clampf(health, 0.0, max_health)
 
-func take_projectile(amount: float, source: CharacterBody3D, serial: int, _point: Vector3) -> bool:
-	if not is_instance_valid(source) or not Blade.foe(source, self) or health <= 0.0:
-		return false
-	if try_block_incoming("projectile", serial, source) != "":
-		_apply_block_feedback(null, Vector3.ZERO, 8.0)
-		return false
-	take_damage(amount, "projectile", source)
-	return true
+func projectile_shield() -> MeshInstance3D:
+	if not loadout or not loadout.shield or loadout.busy() or not is_blocking or not melee.guarding() \
+			or is_hit_stunned() or health <= 0.0:
+		return null
+	return loadout.rig.parts.get(loadout.current_off)
+
+
+func on_projectile_block(shield_mesh: MeshInstance3D, point: Vector3) -> void:
+	_guard_recoil.impact(block_dir, weapon_area, shield_mesh, point)
+	_apply_block_feedback(null, Vector3.ZERO, 8.0)
+	world_practice.emit("盾防")
 
 
 func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null):

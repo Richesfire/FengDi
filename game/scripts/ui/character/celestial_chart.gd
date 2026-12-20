@@ -90,6 +90,12 @@ func build(book,width: float) -> void:
 	_goal = posmod(book._bearing+FIRST,_ring.size())
 	_yaw = _goal
 	_top_band()
+	var mastery := _key("OpenMastery",Vector2(187,48),book._mastery_page.bind(true))
+	mastery.text = "兵器熟练度  〉"
+	mastery.position = Vector2(width-240,84)
+	mastery.add_theme_font_size_override("font_size",21)
+	mastery.add_theme_color_override("font_color",GOLD)
+	mastery.draw.connect(func(): Ink.rule(mastery,Vector2(14,46),Vector2(173,46),.67,false))
 	for step: int in [-1,1]:
 		var arrow := _key("SkyPrevious" if step<0 else "SkyNext",Vector2(57,55),turn.bind(step))
 		arrow.text = "〈" if step<0 else "〉"

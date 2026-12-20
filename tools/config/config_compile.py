@@ -238,9 +238,10 @@ def main():
 
     # 与城镇表一起先校验，任一武器动作或能力冲突时不写任何表。
     try:
-        equipment = gen_equipment.build()
+        equipment, prices = gen_equipment.build_catalog()
         if check_only:
             gen_equipment.check(equipment)
+            gen_equipment.check_prices(prices)
     except (ValueError, OSError, SystemExit) as exc:
         errors.append(str(exc))
     if errors:
@@ -282,13 +283,14 @@ def main():
         extra = "" if not kinds else "  " + "，".join("%s %d" % (k, v) for k, v in sorted(kinds.items()))
         print("已写出 %s：%d 条%s" % (dst.name, len(clean), extra))
     if not check_only:
-        target = Path(gen_equipment.DST)
-        if target.exists():
-            backups = ROOT.parent / "FengDi_资料库" / "配置备份"
-            backups.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(target, backups / "equipment.bak.json")
-        target.write_bytes(gen_equipment.render(equipment).encode("utf-8"))
-        print(f"已同步 {equipment['count']['weapon']} 件武器与 {equipment['count']['armor']} 件护甲。重新启动游戏后生效。")
+        try:
+            gen_equipment.write_catalog(equipment, prices, ROOT.parent / "FengDi_资料库" / "配置备份")
+        except OSError as exc:
+            print(f"无法更新物品与价格，请关闭占用文件的程序后重试。{exc}")
+            return 1
+        counts = equipment["count"]
+        print(f"已同步 {counts['weapon']} 件武器、{counts['armor']} 件护甲、{counts['misc']} 种随身杂物、"
+              f"{len(prices['food'])} 种食物和 {len(prices['vehicles'])} 种车马。重新启动游戏后生效。")
     return 0
 
 

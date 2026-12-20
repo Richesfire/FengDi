@@ -38,7 +38,7 @@ func _ready() -> void:
 	_title.add_theme_color_override("font_shadow_color",Color("090a08b5"))
 	_title.add_theme_constant_override("shadow_offset_x",2)
 	_title.add_theme_constant_override("shadow_offset_y",5)
-	_place = Ink.label(_lettering, "天下之兵　｜　关中咸阳，渭水之北", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
+	_place = Ink.label(_lettering, "天下之兵　｜　关中咸阳渭水之北", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
 	_build_nav()
 	_keys = Ink.label(self, "F  互动　　　　长按 Tab  轮盘　　　　城内短按 Tab  城务", 15, Color("baa989"))
 	_by = Ink.label(self, "该游戏由沙漠蝗虫牛闪闪倾情打造　｜　Godot 4.8", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)

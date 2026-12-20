@@ -12,7 +12,7 @@ from config import gen_equipment as equipment
 def row(**changes):
     record = dict(zip(equipment.HEADERS, [
         "w_test", "试铍", "双手长杆", "单手长杆", "四向劈刺", "是", "否", "否",
-        1.0, 1.0, "军用，重型、军用", "w_spear_t1", 2, 1.65, 220, 3,
+        1.0, 1.0, "军用，重型、军用", "w_spear_t1", 2, 1.65, 220, 3, None,
     ]))
     return {**record, **changes}
 
@@ -39,6 +39,29 @@ class WeaponTableTest(TestCase):
     def test_current_data_matches_source(self):
         generated = json.loads(Path(equipment.DST).read_text(encoding="utf-8"))
         self.assertEqual(equipment.build_weapons(), [r for r in generated["items"] if r["kind"] == "weapon"])
+
+    def test_references_use_real_start_and_troop_data(self):
+        items = equipment.build()["items"]
+        for key, expected in [("w_sword_t1", "starting_loadouts.*military.*w_sword_t1"),
+                              ("w_bow_t1", "field_troops.*山贼弓手.*w_bow_t1"),
+                              ("w_lance_t1", "field_troops.*乡里披甲士.*w_lance_t1")]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, expected):
+                equipment.validate_references([i for i in items if i["id"] != key])
+        with self.assertRaisesRegex(ValueError, "至少一款箭袋"):
+            equipment.validate_references([i for i in items if i.get("combat", {}).get("style") != "arrows"])
+        bow = next(row for row in items if row["id"] == "w_bow_t1")
+        bow["combat"]["style"] = "throw"
+        equipment.validate_references(items)
+        bow["combat"]["style"] = "side"
+        with self.assertRaisesRegex(ValueError, "field_troops.*山贼弓手.*弓、弩或投掷"):
+            equipment.validate_references(items)
+
+    def test_check_mentions_deleted_rows_and_reordering(self):
+        data = json.loads(Path(equipment.DST).read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(SystemExit, "1 件不同.*w_javelin_t3.*已删除"):
+            equipment.check({"items": [it for it in data["items"] if it["id"] != "w_javelin_t3"]})
+        with self.assertRaisesRegex(SystemExit, "顺序"):
+            equipment.check({"items": data["items"][::-1]})
 
     def test_hybrid(self):
         weapon = equipment.weapon_row(row(动作速度=1.22, 伤害倍率=1.45), 6)

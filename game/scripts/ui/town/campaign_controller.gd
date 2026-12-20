@@ -22,12 +22,10 @@ var _walked := 0.0
 var _rode := 0.0
 var _refresh_costume := false
 var _dirty_kit := false
-var _wear_count := 0
-var _last_hit := 0.0
 var _warned := false
 var _prior_days := 0
 var _pending_page := ""
-var _reticle := Label.new()
+var _reticle := preload("res://scripts/ui/common/ranged_reticle.gd").new()
 var _was_riding := false
 
 
@@ -49,28 +47,21 @@ func setup(world: Node, game: Campaign, hero: CharacterBody3D, street: Street) -
 	_kit = _hero.get("loadout")
 	_hero.world_hit.connect(_hit)
 	_hero.world_practice.connect(_game.practice)
+	_hero.weapon_practice.connect(_train_weapon)
 	_hero.loadout_input.connect(_shortcut)
 	_kit.finished.connect(_readied)
 	_kit.ranged.consume = _consume_shot
 	_world.ui_layer.add_child(_reticle)
-	_reticle.name = "RangedReticle"
-	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_reticle.add_theme_font_size_override("font_size", 17)
-	_reticle.add_theme_color_override("font_color", Color("ffedbd"))
-	_reticle.add_theme_color_override("font_outline_color", Color("21180feb"))
-	_reticle.add_theme_constant_override("outline_size", 4)
-	_reticle.set_anchors_preset(Control.PRESET_CENTER)
-	_reticle.offset_left = -66
-	_reticle.offset_top = -12
-	_reticle.offset_right = 66
-	_reticle.offset_bottom = 58
-	_reticle.hide()
 	_apply(false, true)
 	_prior_days = _game._day_count
 
 
+func _train_weapon(style: String) -> void:
+	_game.growth.weapon_practice(style)
+
+
 func _apply(animate: bool, costume := false) -> void:
+	_hero.melee.mastery = _game.growth.mastery
 	var gear := _game.gear
 	if _hero.riding and gear.drawn != "empty" and not Gear.Profile.mounted(gear.primary()):
 		gear.draw("empty")
@@ -79,7 +70,7 @@ func _apply(animate: bool, costume := false) -> void:
 		Outfit.apply(_hero.get_node("CharacterRig/character"), gear.bag.equipped_by("player"))
 	if not animate or _dirty_kit:
 		_kit.equip(gear.rack(), gear.primary() if gear.drawn != "empty" else "", gear.shield_id() if gear.shield_ready() else "",
-				gear.arrow_id(), gear.quiver, animate)
+				gear.arrow_id(), gear.quiver, animate, gear.throw_bags())
 		_dirty_kit = false
 
 
@@ -171,11 +162,6 @@ func _hit(amount: float) -> void:
 	if amount <= 0.0:
 		return
 	_game.practice("铁骨")
-	_last_hit = 0.0
-	_wear_count += 1
-	if _wear_count <= 3:
-		_game.gear.damage_worn(1)
-		_hero.apply_equipment(_game.gear.incoming(), _game.gear.outgoing(), _game.gear.movement())
 
 
 func _process(delta: float) -> void:
@@ -190,10 +176,6 @@ func _process(delta: float) -> void:
 				_world.toast("已收起限步战武器")
 	if _hero == null or _world.boot_layer != null or _world._traveling or _hero.is_defeated():
 		return
-	if _wear_count > 0:
-		_last_hit += delta
-		if _last_hit > 12.0 and not _game.active_battle:
-			_wear_count = 0
 	if _prior_days != _game._day_count:
 		_prior_days = _game._day_count
 		if _game.morale < 40 and not _warned:
@@ -296,6 +278,9 @@ func _command(action: String, id: String, arg: String, count: int) -> void:
 			return
 		var purchase := book.trade.order.complete(place.get("id",""))
 		if purchase.ok:
+			if purchase.equipment_changed:
+				_dirty_kit = true
+				_refresh_costume = true
 			if _world.field_column != null:
 				_world.field_column.tick(0.0,false,false)
 			_world._save_game()
@@ -306,15 +291,15 @@ func _command(action: String, id: String, arg: String, count: int) -> void:
 		return
 	var result: Dictionary
 	if action == "drop":
-		if book.section != "items" or _world.ground_items == null or arg not in ["loose", "worn"]:
+		if book.section != "items" or _world.ground_items == null or (arg not in ["loose", "worn"] and arg not in Gear.Equip.SLOTS):
 			return
-		result = _world.ground_items.release(id, arg == "worn")
+		result = _world.ground_items.release(id, arg != "loose",arg if arg in Gear.Equip.SLOTS else "")
 	else:
 		result = _game.execute(place.get("id", ""), action, id, arg, count)
 	if result.ok:
 		if action in ["cart","hero","food"] and _world.field_column != null:
 			_world.field_column.tick(0.0,false,false)
-		if action in ["wear","take_off"] or (action == "drop" and arg == "worn"):
+		if action in ["wear","take_off"] or (action == "drop" and arg != "loose"):
 			if _game.gear.slot(id) in ["武1","武2"]:
 				_dirty_kit = true
 			else:
@@ -343,15 +328,13 @@ func _journey(dest: String) -> void:
 
 
 func _aim_display() -> void:
-	_reticle.visible = _kit.ranged.phase in ["reload", "fetch", "ready", "hold", "release"] and not _kit.ranged.committed \
-			and not _hero.world_ui_blocked and not _world._soul and not _world._traveling and not _hero.is_defeated()
-	if not _reticle.visible:
+	var shot := _kit.ranged
+	if shot.phase not in ["reload", "fetch", "ready", "hold", "release"] or shot.committed \
+			or _hero.is_holding_cam or _hero.world_ui_blocked or _world._soul or _world._traveling or _hero.is_defeated():
+		_reticle.hide()
 		return
-	var count := _game.gear.arrow_count(_game.gear.arrow_id()) if _kit.held in ["bow", "crossbow"] else 1
-	var mark := "·" if _kit.ranged.phase in ["hold", "release"] else "﹝  ﹞"
-	if _kit.ranged.phase == "reload":
-		mark = "装填 %d%%" % roundi(_kit.ranged.progress() * 100.0)
-	_reticle.text = "%s\n%d" % [mark, count]
+	var count := _game.gear.ready_count()
+	_reticle.show_aim(shot.phase, shot.progress(), count)
 
 
 func _consume_shot(main: String, arrows: String) -> Dictionary:
@@ -360,7 +343,7 @@ func _consume_shot(main: String, arrows: String) -> Dictionary:
 		return {}
 	_game.revision += 1
 	_world._save_game()
-	return {"rack": gear.rack(), "arrows": gear.arrow_id()}
+	return gear.shot_receipt()
 
 
 func _readied(kind: String) -> void:
@@ -374,7 +357,7 @@ func _readied(kind: String) -> void:
 			_world.toast("箭已用尽，可在行囊中携带另一袋箭")
 		return
 	if kind == "arrow":
-		_world.toast("已从%s取箭" % ("背后" if _game.gear.quiver == "back" else "腰间"))
+		_world.toast("已从%s取箭" % ("后腰" if _game.gear.quiver == "rear" else "腰侧"))
 	elif kind in ["side", "pole"]:
 		var title: String = _game.gear.table.get_item(_kit.current_id).name
 		if _kit.shield:
@@ -391,7 +374,7 @@ func _shortcut(kind: String) -> void:
 	var result := {}
 	match kind:
 		"drop_hand":
-			# 和行囊拖出共用落点、权属、余量、磨损及存档处理。空手绝不丢背上的东西。
+			# 和行囊拖出共用落点、权属、余量及存档处理。空手绝不丢背上的东西。
 			var item := _kit.current_id if _kit.current_id != "" else _kit.current_off
 			if item == "" or _world.ground_items == null or not gear.worn(item):
 				return

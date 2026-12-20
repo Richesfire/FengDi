@@ -223,7 +223,7 @@ func directory() -> Array:
 		var shop: Dictionary = place.shops[i]
 		var item := _directions("s%d" % i, shop.name, shop.ward, shop.at)
 		item["page"] = shop.page
-		item.detail = {"forge":"个人整修与军队打造", "inn":"结识同伴", "market":"行装与兵器",
+		item.detail = {"forge":"个人试装与军队打造", "inn":"结识同伴", "market":"行装与兵器",
 				"produce":"采买军粮", "horses":"马车与驮具", "post":"承接递送"}.get(shop.page, "")
 		records.append(item)
 	records.sort_custom(func(a, b): return a.distance < b.distance)

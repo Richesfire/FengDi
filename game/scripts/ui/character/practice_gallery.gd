@@ -24,8 +24,10 @@ var _help: Label
 var _return: Button
 var _play: Button
 var _slow: Button
-var _shield: Button
+var _accessory: Button
 var _variant: Button
+var _browse: Button
+var _catalog := preload("res://scripts/ui/character/practice_catalog.gd").new()
 var _try: Button
 var _trial: Control
 var _reset: Button
@@ -87,7 +89,10 @@ func _ready() -> void:
 	_play = _button("暂停", toggle_play)
 	_slow = _button("原速", _next_speed)
 	_reset = _button("复位", _home)
-	_shield = _button("收盾", _toggle_shield)
+	_accessory = _button("收盾", _toggle_accessory)
+	_browse = _button("查找兵器", _open_catalog)
+	_browse.name = "FindWeapon"
+	_browse.tooltip_text = "Ctrl + F　按名称、编号和标签查找"
 	_variant = _button("下一件", _next_item)
 	_variant.name = "NextSample"
 	_try = _button("入场试招", _enter_trial)
@@ -105,6 +110,8 @@ func _ready() -> void:
 		var b := _button(Figure.SETS[i][0], select.bind(i), "script")
 		b.name = "Art%d" % i
 		_tabs.append(b)
+	add_child(_catalog)
+	_catalog.picked.connect(_pick_item)
 	resized.connect(_layout)
 	_ready_ok = figure.prepare()
 	if not _ready_ok:
@@ -174,7 +181,7 @@ func _layout() -> void:
 	var tight := content < 800*k
 	var py := h-43*k
 	var px := maxi(13,roundi(17*k))
-	for b in [_return,_play,_slow,_reset,_shield,_variant,_try]:
+	for b in [_return,_play,_slow,_reset,_accessory,_variant,_try,_browse]:
 		b.add_theme_font_size_override("font_size",px)
 	_top.add_theme_font_size_override("font_size",maxi(24,roundi(43*k)))
 	_name.add_theme_font_size_override("font_size",maxi(18,roundi(28*k)))
@@ -182,7 +189,8 @@ func _layout() -> void:
 	_help.add_theme_font_size_override("font_size",maxi(11,roundi(14*k)))
 	_clock.add_theme_font_size_override("font_size",maxi(11,roundi(14*k)))
 	Ink.at(_top,_edge,18*k,_rail-_edge,79*k)
-	Ink.at(_name,_deck,13*k,content-455*k,51*k)
+	Ink.at(_name,_deck,13*k,content-592*k,51*k)
+	Ink.at(_browse,right-585*k,16*k,130*k,39*k)
 	Ink.at(_variant,right-450*k,16*k,151*k,39*k)
 	Ink.at(_try,right-290*k,16*k,138*k,39*k)
 	Ink.at(_desc,_deck,55*k,content-155*k,35*k)
@@ -201,7 +209,7 @@ func _layout() -> void:
 		var b := _moves[i]
 		b.add_theme_font_size_override("font_size", maxi(14,roundi(21*k)))
 		Ink.at(b,_deck+step*i,_foot+5*k,step,46*k)
-	Ink.at(_shield,_edge,_foot+6*k,_rail-_edge-8*k,43*k)
+	Ink.at(_accessory,_edge,_foot+6*k,_rail-_edge-8*k,43*k)
 	Ink.at(_scrub,_edge,_foot+52*k,right-_edge,24*k)
 	var controls := maxi(1,roundi(78.0*k))
 	Ink.at(_play,_edge-5*k,py-24*k,controls,47*k)
@@ -228,9 +236,7 @@ func select(i: int, picked := "") -> void:
 	_variant.visible = figure.variants.size() > 1
 	if _variant.visible:
 		_variant.text = "下一件　%d / %d" % [figure.variants.find(figure.item)+1, figure.variants.size()]
-	_shield.visible = Figure.Profile.accepts_shield(figure.item)
-	if _shield.visible:
-		_shield.text = "收起盾牌" if figure.shield else "配上盾牌"
+	_update_accessory()
 	_titles = figure.actions()
 	for b in _moves:
 		remove_child(b)
@@ -281,6 +287,9 @@ func _enter_trial() -> void:
 	_trial = trial_script.new()
 	_trial.item = figure.item
 	_trial.with_shield = figure.shield
+	_trial.shield_id = figure.shield_id
+	_trial.arrows_id = figure.arrows_id
+	_trial.quiver = figure.quiver
 	_trial.closed.connect(_leave_trial)
 	add_child(_trial)
 
@@ -289,6 +298,38 @@ func _leave_trial() -> void:
 	_trial = null
 	_sync = 2
 	_align_camera()
+
+
+func _open_catalog() -> void:
+	if _ready_ok and not is_instance_valid(_trial):
+		turning = false
+		_seeking = false
+		# 动作按钮会随选中的兵器重建。目录每次都放在最上面，避免底层按钮抢点击。
+		move_child(_catalog, -1)
+		_catalog.open()
+
+
+func _pick_item(id: String) -> void:
+	var primary := id
+	var kind := Figure.Profile.kind(id)
+	if kind in ["shield", "arrows"]:
+		primary = Figure.Profile.pair_with(id, figure.item)
+		if primary.is_empty():
+			_desc.text = "当前武器表中没有能搭配%s的主手兵器" % Figure.Profile.title(id)
+			return
+		if kind == "shield":
+			_shield_on = true
+			figure.shield_id = id
+		else:
+			figure.arrows_id = id
+	var style := Figure.Profile.style(primary)
+	for page in Figure.SETS.size():
+		if Figure.SETS[page][2] == style:
+			var motion := current
+			select(page, primary)
+			if motion != "idle" and _titles.has(motion):
+				run(motion)
+			return
 
 
 func _next_item() -> void:
@@ -301,14 +342,37 @@ func _next_item() -> void:
 		run(motion)
 
 
-func _toggle_shield() -> void:
-	if not _shield.visible:
+func _update_accessory() -> void:
+	_accessory.visible = figure.style == "bow" or (not figure.shield_id.is_empty() and Figure.Profile.accepts_shield(figure.item))
+	if figure.style == "bow":
+		_accessory.text = "R　换到腰侧" if figure.quiver == "rear" else "R　换到后腰"
+	elif _accessory.visible:
+		_accessory.text = "收起盾牌" if figure.shield else "配上盾牌"
+
+
+func _toggle_accessory() -> void:
+	if not _accessory.visible:
+		return
+	if figure.style == "bow":
+		_toggle_quiver()
 		return
 	_shield_on = not _shield_on
 	var motion := current
 	select(figure.index, figure.item)
 	if motion != "idle":
 		run(motion)
+
+
+func _toggle_quiver() -> void:
+	# 在同一帧比较两种取箭姿势，保留用户的暂停、缩放、视角和播放速度。
+	figure.quiver = "waist" if figure.quiver == "rear" else "rear"
+	figure.choose(figure.index, _shield_on, figure.item)
+	_update_accessory()
+	figure.plan_action(current)
+	elapsed = minf(figure.duration, elapsed)
+	_last_pose = -1.0
+	_frame_view()
+	_display()
 
 
 func _next_speed() -> void:
@@ -398,7 +462,11 @@ func _scrub_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if is_instance_valid(_trial) or not is_visible_in_tree():
+	if is_instance_valid(_trial) or not is_visible_in_tree() or _catalog.visible:
+		return
+	if event is InputEventKey and event.pressed and event.ctrl_pressed and event.keycode == KEY_F:
+		get_viewport().set_input_as_handled()
+		_open_catalog()
 		return
 	if event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
 		get_viewport().set_input_as_handled()
@@ -425,6 +493,8 @@ func _input(event: InputEvent) -> void:
 		toggle_play()
 	elif code in [KEY_ENTER,KEY_KP_ENTER] and not event.echo:
 		run(current)
+	elif code == KEY_R and not event.echo and figure.style == "bow":
+		_toggle_quiver()
 	elif code == KEY_HOME and not event.echo:
 		_home()
 	else:
@@ -436,7 +506,6 @@ func _process(delta: float) -> void:
 	if not _ready_ok or is_instance_valid(_trial) or not is_visible_in_tree():
 		return
 	if _sync > 0:
-		figure.sync_string()
 		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_sync -= 1
 	if stopped or _seeking:
@@ -453,7 +522,7 @@ func _display() -> void:
 	_last_pose = t
 	figure.seek_seconds(t)
 	# 填充视口的第一帧可能仍在同步骨骼附件。暂停和逐帧时补绘两次即停止。
-	if stopped or figure.style == "bow":
+	if stopped:
 		_sync = 2
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_clock.text = "%.2f   /   %.2f 秒" % [elapsed,figure.duration]

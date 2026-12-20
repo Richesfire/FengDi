@@ -3,25 +3,35 @@ extends Control
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
+const Drops := preload("res://scripts/items/ground_props.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Fighter := preload("res://scripts/army/field_fighter.gd")
 const Yard := preload("res://action/scenes/drill_yard.tscn")
-const MODES := ["定靶", "对练", "迎骑"]
+const Volley := preload("res://scripts/army/field_volley.gd")
+const MODES := ["定靶", "对练", "迎骑", "对射"]
 const DIR := {"up":"上", "thrust":"下", "down":"下", "left":"左", "right":"右"}
 const MOVES := {"kick":"踢击", "bash":"盾击", "brace":"架矛", "couch":"骑枪冲刺"}
 const PHASE := {"fetch":"取箭", "ready":"准备", "hold":"瞄准", "release":"出手", "recover":"收势", "cancel":"撤招"}
 signal closed
 var item := ""
 var with_shield := false
+var shield_id := ""
+var arrows_id := ""
+var quiver := "rear"
 var mode := 0
 var gear: Gear
+var _drops: Drops
+var _pieces := {}
+var _nearby := 0
 var hero: CharacterBody3D
 var opponent: Fighter
+var _volley := Volley.new()
 var _viewport: SubViewport
 var _stage: Node3D
 var _kit: Fighter.Motion
 var _picture: TextureRect
 var _overlay: Control
+var _reticle := preload("res://scripts/ui/common/ranged_reticle.gd").new()
 var _notice := ""
 var _notice_time := 0.0
 var _old_hp := 0.0
@@ -48,6 +58,7 @@ func _ready() -> void:
 	_picture.texture = _viewport.get_texture()
 	add_child(_picture)
 	Ink.fill(_picture)
+	add_child(_reticle)
 	_overlay = Control.new()
 	_overlay.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_overlay)
@@ -67,6 +78,7 @@ func _resize() -> void:
 func _round() -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
+	_volley.clear()
 	if is_instance_valid(_stage):
 		_stage.free()
 	_restarting = false
@@ -83,10 +95,10 @@ func _round() -> void:
 	_viewport.add_child(_stage)
 	hero.get_node("PlayerHUD").hide()
 	hero.enable_loadout()
-	# 从右肩观察，给手上兵器和背负箭袋让出视线。初始远射机位对准十二米处胸口。
+	# 从右肩观察，给手上兵器和背负兵器让出视线。初始远射机位对准十二米处胸口。
 	var ranged := Profile.kind(item) in Fighter.Shot.TYPES
-	hero.cam_pitch = -0.093 if ranged else -0.23
-	hero.cam_yaw = 0.055 if ranged else 0.0
+	hero.cam_pitch = -0.093 if ranged or mode == 3 else -0.23
+	hero.cam_yaw = 0.055 if ranged or mode == 3 else 0.0
 	hero.camera_pivot.rotation = Vector3(hero.cam_pitch,hero.cam_yaw,0.0)
 	_kit = hero.loadout
 	gear = Gear.new()
@@ -94,7 +106,13 @@ func _round() -> void:
 		close.call_deferred()
 		return
 	_equip()
+	_pieces.clear()
+	_nearby = 0
+	_drops = Drops.new()
+	_stage.add_child(_drops)
+	_drops.bind_actor(hero, _floor)
 	hero.loadout_input.connect(_shortcut)
+	hero.world_practice.connect(_practice)
 	_kit.ranged.consume = _consume
 	_kit.finished.connect(_finished)
 	var sample := Profile.melee_choice([item, "w_sword_t1"])
@@ -103,15 +121,28 @@ func _round() -> void:
 	if mode == 1:
 		stance.tier = 3
 		distance = maxf(distance, 4.2)
-		if with_shield:
-			stance.shield = _first("shield")
+		if with_shield or ranged:
+			stance.shield = Profile.first("shield", shield_id)
+			if ranged:
+				stance.weapon = Profile.pair_with(stance.shield, sample)
 	elif mode == 2:
 		stance = {"weapon":Profile.melee_choice(["w_spear_t3","w_spear_t1"],true), "division":3, "tier":3, "shield":""}
 		distance = 23.0
+	elif mode == 3:
+		# 选弓、弩或投掷时让陪练用同款。选近战可直接试盾防和冲向射手。
+		var missile := item if ranged else Profile.first("bow")
+		if missile.is_empty():
+			missile = Profile.first("crossbow")
+		if missile.is_empty():
+			missile = Profile.first("throw")
+		stance = {"weapon":Profile.melee_choice(["w_sword_t1"]), "ranged":missile, "division":2, "tier":3, "shield":""}
+		distance = 12.0
 	opponent = Fighter.new()
 	_stage.add_child(opponent)
 	opponent.setup("yard", "partner", 0, stance, true)
 	opponent.in_battle = true
+	opponent.released.connect(_volley.fire)
+	opponent.guard_contact.connect(_notify.bind("对手挡下了这一击"))
 	opponent.global_position = Vector3(0, 0, hero.position.z - distance)
 	opponent.face(Vector2.DOWN, 1.0)
 	_old_hp = opponent.health
@@ -145,26 +176,25 @@ func _daylight() -> void:
 	_stage.get_node("WorldEnvironment").environment = env
 
 
-static func _first(style: String) -> String:
-	var list := Profile.using_style(style)
-	return "" if list.is_empty() else list[0]
-
-
 func _equip() -> void:
 	# 选中样品优先。备用剑用来试收拔与切盾，弓弩实配一袋箭。
-	var backup := _first("back" if Profile.style(item) == "side" else "side")
-	var shield := _first("shield")
+	var backup := Profile.first("back" if Profile.style(item) == "side" else "side")
+	var shield := Profile.first("shield", shield_id)
 	var items := [backup, item, shield]
 	if Profile.kind(item) in ["bow", "crossbow"]:
-		items.append(_first("arrows"))
+		items.append(Profile.first("arrows", arrows_id))
+	elif Profile.kind(item) == "throw":
+		items.append(item)
 	for id: String in items:
-		if id != "" and not gear.worn(id) and gear.add(id):
+		if id != "" and (not gear.worn(id) or Profile.kind(id)=="throw") and gear.add(id):
+			# 试招只看兵器手感，不让临时角色或备用武器的力量不足拖慢移速。
+			gear.hero.strength = maxi(gear.hero.strength, int(gear.table.get_item(id).strength))
 			gear.put_on(id)
 	if item.is_empty():
 		gear.draw("empty")
 	elif gear.shield_ready() and not with_shield:
 		gear.select_extra(shield)
-	gear.quiver = "back"
+	gear.quiver = quiver
 	Outfit.apply(hero.get_node("CharacterRig/character"), {"身":"qin_body_t2", "腿":"qin_boot_t2"})
 	_apply(false)
 
@@ -172,13 +202,13 @@ func _equip() -> void:
 func _apply(animate: bool) -> void:
 	hero.apply_equipment(gear.incoming(), gear.outgoing(), gear.movement())
 	_kit.equip(gear.rack(), gear.primary() if gear.drawn != "empty" else "",
-			gear.shield_id() if gear.shield_ready() else "", gear.arrow_id(), gear.quiver, animate)
+			gear.shield_id() if gear.shield_ready() else "", gear.arrow_id(), gear.quiver, animate, gear.throw_bags())
 
 
 func _consume(id: String, arrows: String) -> Dictionary:
 	if not gear.consume_ranged(id, arrows):
 		return {}
-	return {"rack":gear.rack(), "arrows":gear.arrow_id()}
+	return gear.shot_receipt()
 
 
 func _finished(action: String) -> void:
@@ -193,6 +223,9 @@ func _shortcut(action: String) -> void:
 		return
 	var changed := false
 	match action:
+		"drop_hand":
+			_drop_hand()
+			return
 		"stow", "next":
 			var next := gear.next_main(hero.riding) if action == "next" else (gear.primary() if gear.drawn == "empty" else "empty")
 			if hero.riding and (next == "" or (next != "empty" and not Profile.mounted(next))):
@@ -203,13 +236,61 @@ func _shortcut(action: String) -> void:
 			changed = gear.switch_shield()
 		"quiver":
 			if gear.has_arrows():
-				gear.quiver = "back" if gear.quiver == "waist" else "waist"
+				quiver = "rear" if gear.quiver == "waist" else "waist"
+				gear.quiver = quiver
 				changed = true
 		"ranged":
 			if not _kit.start_ranged():
 				_notify("未配箭　Home 补给重练")
 	if changed:
 		_apply(true)
+
+
+func _drop_hand() -> void:
+	var id := _kit.current_id if _kit.current_id != "" else _kit.current_off
+	if id.is_empty() or not gear.worn(id):
+		return
+	var point := _drops.landing()
+	if not point.is_finite():
+		_notify("脚边没有合适的落点")
+		return
+	var slot := gear.equipped_slot(id)
+	var key := Gear.SLOTS.find(slot) + 1
+	var piece := gear.take_piece(id, true)
+	if piece.is_empty():
+		return
+	piece.slot = slot
+	_pieces[key] = piece
+	_drops.display(key, id, Vector2(point.x, point.z),piece.left)
+	_apply(false)
+	_notify("已放下" + Profile.title(id))
+
+
+## 试招没有行囊页。F 捡回时归还原携行格，Home 或换场时整个临时场景一同释放。
+func _pickup() -> bool:
+	var key := _drops.nearest(_pieces)
+	if key == 0:
+		return false
+	var piece: Dictionary = _pieces[key]
+	if not gear.add(piece.id, piece.left):
+		return true
+	if not gear.put_on(piece.id, piece.slot):
+		gear.take_loose(piece.id)
+		return true
+	if Profile.kind(piece.id) == "shield" and not gear.shield_ready():
+		gear.select_extra(piece.id)
+	_drops.models[key].queue_free()
+	_drops.models.erase(key)
+	_pieces.erase(key)
+	_nearby = 0
+	_apply(true)
+	_notify("已捡回" + Profile.title(piece.id))
+	return true
+
+
+func _practice(skill: String) -> void:
+	if skill == "盾防":
+		_notify("格挡成功")
 
 
 func _notify(value: String) -> void:
@@ -230,6 +311,8 @@ func _restart(next_mode: int) -> void:
 func _physics_process(dt: float) -> void:
 	if _restarting or _suspended or not is_instance_valid(opponent):
 		return
+	if not _pieces.is_empty():
+		_nearby = _drops.nearest(_pieces)
 	if hero.riding != _previously_mounted:
 		_previously_mounted = hero.riding
 		if hero.riding and gear.drawn != "empty" and not Profile.mounted(gear.primary()):
@@ -239,6 +322,7 @@ func _physics_process(dt: float) -> void:
 	if _old_hp > opponent.health:
 		_notify("命中　−%d" % roundi(_old_hp - opponent.health))
 		_old_hp = opponent.health
+	_volley.step(dt)
 	if hero.is_defeated() or opponent.is_dead():
 		return
 	var dest := Vector2(hero.global_position.x,hero.global_position.z)
@@ -246,7 +330,7 @@ func _physics_process(dt: float) -> void:
 		opponent.face(dest - opponent.point(), dt)
 		opponent.step(dt, opponent.point(), null, false, false, _floor)
 	else:
-		opponent.step(dt, dest, hero, false, true, _floor)
+		opponent.step(dt, dest, hero, mode == 3, true, _floor)
 
 
 static func _floor(_x: float, _z: float) -> float:
@@ -269,6 +353,8 @@ func _input(event: InputEvent) -> void:
 	if _restarting:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F and not _pieces.is_empty() and _pickup():
+			return
 		if event.keycode == KEY_HOME:
 			_restart(mode)
 			return
@@ -303,6 +389,11 @@ func _exit_tree() -> void:
 	Input.mouse_mode = _prior_mouse
 
 func _process(dt: float) -> void:
+	if not _restarting and is_instance_valid(hero) and not _suspended and not hero.is_holding_cam \
+			and not hero.is_defeated() and _kit and _kit.held in Fighter.Shot.TYPES and not _kit.ranged.committed:
+		_reticle.show_aim(_kit.ranged.phase, _kit.ranged.progress())
+	else:
+		_reticle.hide()
 	_notice_time = maxf(0.0, _notice_time - dt)
 	_refresh -= dt
 	if _refresh <= 0.0:
@@ -358,7 +449,9 @@ func _hud() -> void:
 	if _kit.shield:
 		title += " · " + Profile.title(_kit.current_off)
 	if _kit.held in ["bow","crossbow"]:
-		title += "　%d 矢" % (gear.arrow_count(gear.arrow_id()) if gear.has_arrows() else 0)
+		title += "　%d 矢" % gear.ready_count()
+	elif _kit.held == "throw" or gear.drawn == "throw" and _kit.busy():
+		title = Profile.title(gear.primary()) + "　%d 支" % gear.ready_count()
 	var big := maxi(16,roundi(24*k))
 	var small := maxi(12,roundi(16*k))
 	var mid := maxi(13,roundi(18*k))
@@ -372,17 +465,11 @@ func _hud() -> void:
 		_text(subtitle,Vector2(center.x,50*k),mid,Ink.GOLD,0.5)
 	if _notice_time > 0.0:
 		_text(_notice,Vector2(center.x,86*k),mid,Ink.PAPER,0.5)
-	if _kit.held in Fighter.Shot.TYPES and not hero.is_defeated():
-		_overlay.draw_circle(center, 2.7*k,Color("100f0cb0"))
-		_overlay.draw_circle(center, 1.6*k,Ink.PAPER)
-		var gap := 5.5*k if _kit.ranged.phase == "hold" else 11.0*k
-		for side in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN]:
-			_overlay.draw_line(center+side*gap,center+side*(gap+5.0*k),Ink.PAPER,maxf(1,k),true)
 	var hint := "左键蓄势，松开出招　　右键格挡 / 变招　　E 踢击"
 	if _kit.held == "crossbow":
 		hint = "左键装填　　再次按住瞄准，松开发射　　右键取消"
 	elif _kit.held in ["bow","throw"]:
-		hint = "按住左键瞄准，松开出手　　右键取消" + ("　　R 切换取箭位置" if _kit.held == "bow" else "")
+		hint = "按住左键瞄准，松开出手　　右键取消" + ("　　R 切换腰侧和后腰" if _kit.held == "bow" else "")
 	elif _kit.shield:
 		hint += "　　举盾 + E 盾击"
 	elif Profile.spec(_kit.current_id).get("brace",false):
@@ -391,9 +478,11 @@ func _hud() -> void:
 		hint += "　　骑马加速 + V 压枪"
 	if size.x < 960 and hint.length() > 39:
 		hint = hint.replace("左键蓄势，松开出招　　右键格挡 / 变招","左攻　右防")
-	var second := "T 换对手　　Home 重练　　Esc 返回演武"
+	if _nearby != 0 and _pieces.has(_nearby):
+		_text("F · 捡回 " + Profile.title(_pieces[_nearby].id),Vector2(center.x,size.y-98*k),mid,Ink.GOLD,0.5)
+	var second := "T 切换对手　　Home 重练　　Esc 返回演武"
 	if size.x >= 820:
-		second = "滚轮 换兵器 / 盾　　X 收拔　　F 上下马　　" + second
+		second = "滚轮 换兵器 / 盾　　X 收拔　　G 放下　　F 拾取 / 上下马　　" + second
 	_text(hint,Vector2(center.x,size.y-52*k),small,Ink.PAPER,0.5)
 	_text(second,Vector2(center.x,size.y-23*k),small,Ink.GOLD,0.5)
 	if _suspended:

@@ -3,6 +3,7 @@ extends RefCounted
 ## 数据层不访问界面或场景节点。玩家自身由主场景管理，不占名册。
 const Clock := preload("res://scripts/world/world_time.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
+const Mastery := preload("res://action/scripts/weapon_mastery.gd")
 const PLAYER := "player"
 const FORMAT := 1
 # JSON 读回为 double，数量与序号需能无损往返。
@@ -324,6 +325,16 @@ func assign(id: String, to: String) -> bool:
 	return true
 
 
+## 只给有名字的出战者保存独立的累积历练。普通兵从兵种模板获得熟练度。
+func fighter_spec(id: String) -> Dictionary:
+	if not _people.has(id):
+		return {}
+	var p: Dictionary = _people[id]
+	if not p.has("mastery"):
+		p.mastery = {}
+	return {"name":p.name, "tier":3, "division":1, "mastery":p.mastery}
+
+
 func profile(id: String) -> Dictionary:
 	if not _people.has(id):
 		return {}
@@ -478,6 +489,10 @@ func restore(data: Variant) -> bool:
 		if p.has("died") or (p.army != "" and not groups.has(p.army)):
 			return false
 		var person := {"army": p.army, "name": p.name, "role": p.role}
+		if p.has("mastery"):
+			if not Mastery.valid(p.mastery):
+				return false
+			person.mastery = p.mastery.duplicate()
 		if _clock.has_record(id):
 			if p.has("since") or p.has("age_min") or (p.army != "" and not _clock.living(id)):
 				return false

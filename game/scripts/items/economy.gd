@@ -29,6 +29,7 @@ var inventory: Dictionary = {}      # item_id -> 件数
 
 var _cfg: Dictionary = {}
 var _food: Dictionary = {}          # id -> price
+var _vehicles := {}
 var _food_names: Dictionary = {}    # id -> 中文名
 var _industry: Dictionary = {}      # id -> {name, cost, income, swing}
 var _equip_prices: Dictionary = {}  # 懒加载：item_id -> 价
@@ -55,7 +56,7 @@ func load_prices(path: String = DATA) -> bool:
 		return false
 
 	var cfg: Dictionary = js
-	for key in ["currency", "recruit", "upgrade", "repair", "gift_morale", "food", "industry"]:
+	for key in ["currency", "recruit", "upgrade", "gift_morale", "food", "industry"]:
 		if not cfg.has(key):
 			printerr("[econ] load_prices: 缺 %s 段" % key)
 			return false
@@ -94,6 +95,17 @@ func load_prices(path: String = DATA) -> bool:
 		printerr("[econ] load_prices: 产业表是空的")
 		return false
 
+	var vehicles := {}
+	if not cfg.get("vehicles") is Array:
+		return false
+	for row in cfg.vehicles:
+		if not row is Dictionary or row.get("id") not in ["cart","pack"] or vehicles.has(row.id) \
+				or not row.get("name") is String or row.name.is_empty() or int(row.get("price",0)) <= 0:
+			return false
+		vehicles[row.id] = row
+	if vehicles.size() != 2:
+		return false
+	_vehicles = vehicles
 	_cfg = cfg
 	_food = food
 	_food_names = names
@@ -108,6 +120,8 @@ func price_of(item_id: String) -> int:
 	if _cfg.is_empty():
 		printerr("[econ] price_of: 还没 load_prices")
 		return 0
+	if _vehicles.has(item_id):
+		return int(_vehicles[item_id].price)
 	if _food.has(item_id):
 		return int(_food[item_id])
 	_ensure_equip()
@@ -132,19 +146,6 @@ func upgrade_cost(tier: int) -> int:
 	var u: Dictionary = _cfg["upgrade"]
 	var n := clampi(tier, 1, 6)
 	return int(u.get("base", 100)) * int(pow(float(n), float(u.get("power", 2))))
-
-
-## 修 n 点耐久要多少钱（05 §2：价格 × 5% / 点；04 §4：一次最多修到 80）。
-func repair_cost(item_id: String, points: int) -> int:
-	if not _need_cfg("repair_cost"): return 0
-	var r: Dictionary = _cfg["repair"]
-	var pts := clampi(points, 0, int(r.get("max_points", 80)))
-	if pts <= 0:
-		return 0
-	var base := price_of(item_id)
-	if base <= 0:
-		return 0
-	return roundi(float(base) * float(r.get("per_point", 0.05)) * float(pts))
 
 
 ## 给钱提士气：05 §2 = 20 钱 × 点数 × 人数（40 人补 20 点 = 16000）。
@@ -287,6 +288,10 @@ func food_ids() -> Array:
 	for k in _food.keys():
 		out.append(str(k))
 	return out
+
+
+func vehicle(id: String) -> Dictionary:
+	return _vehicles.get(id, {})
 
 
 func food_name(item_id: String) -> String:

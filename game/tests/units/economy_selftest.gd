@@ -22,7 +22,6 @@ func _initialize() -> void:
 	_prices()
 	_recruit()
 	_upgrade()
-	_repair()
 	_gift()
 	_industry()
 	_weight()
@@ -134,18 +133,6 @@ func _upgrade() -> void:
 	ok(e.upgrade_cost(6) == 3600, "T6 = 3600（05 原例）")
 	ok(e.upgrade_cost(0) == 100, "T0 夹到 T1 = 100")
 	ok(e.upgrade_cost(9) == 3600, "T9 夹到 T6 = 3600")
-
-
-# 6) 修装备 价 × 5% / 点（05 §2；04 §4 一次最多 80 点）
-func _repair() -> void:
-	var e = fresh()
-	ok(e.repair_cost("qin_helm_t1", 1) == 1, "布巾 20 → 1 点 = 1 钱（20×5%）")
-	ok((e.repair_cost("qin_body_t6", 1) + e.repair_cost("qin_shoulder_t6", 1)) == 1440, "札甲 28800 → 1 点 = 1440 钱")
-	ok((e.repair_cost("qin_body_t6", 10) + e.repair_cost("qin_shoulder_t6", 10)) == 14400, "札甲 10 点 = 14400 钱")
-	ok(e.repair_cost("qin_body_t6", 0) == 0, "0 点 = 0 钱")
-	ok(e.repair_cost("qin_body_t6", -5) == 0, "负点数 = 0 钱")
-	ok((e.repair_cost("qin_body_t6", 200) + e.repair_cost("qin_shoulder_t6", 200)) == 115200,
-		"一次最多按 80 点算（28800×5%%×80=115200，实际 %d）" % (e.repair_cost("qin_body_t6", 200) + e.repair_cost("qin_shoulder_t6", 200)))
 
 
 # 7) 给钱提士气 20 钱 × 点 × 人（05 §2）

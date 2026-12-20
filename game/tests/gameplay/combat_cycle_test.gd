@@ -15,6 +15,7 @@ func _initialize() -> void:
 		quit(2)
 		return
 	_tempo()
+	_mastery()
 	_guard()
 	_queue()
 	_early_hold()
@@ -87,6 +88,7 @@ func _guard() -> void:
 		_check(Rules.covers(dir, Rules.counter(dir),Vector3.FORWARD, Vector3.FORWARD,false), "镜像方向 " + dir)
 		_check(not Rules.covers(dir, Rules.counter(dir),Vector3.FORWARD, Vector3.BACK,true), "背后不可挡 " + dir)
 		_check(Rules.covers(dir,"up",Vector3.FORWARD,Vector3.FORWARD,false,true), "空手统一挡 " + dir)
+		_check(not Rules.covers(dir,"up",Vector3.FORWARD,Vector3.BACK,false,true), "拳防不挡背后 " + dir)
 	_check(Rules.covers("projectile","left",Vector3.FORWARD,Vector3.FORWARD,true) and not Rules.covers(
 			"projectile","up",Vector3.FORWARD,Vector3.FORWARD,false), "盾能挡箭，剑不能挡箭")
 
@@ -154,6 +156,9 @@ func _profile() -> void:
 			Profile.clip(id,true,"attack_up_swing") == "fd_pole_attack_up_swing", "主手与配盾实招")
 	_check(Profile.clip(id,true,"attack_combo_raise_right_to_left") == "fd_pole_attack_combo_raise_thrust_to_thrust"
 			and Profile.clip(id,true,"block_left") == "dun_block_left", "纯刺的进攻限制不影响盾防")
+	_check(Profile.matches("w_lance_t1", "不可配盾　长枪") and not Profile.matches("w_lance_t1", "可配盾 长枪"), "不可配盾支持组合查询，不反向误中")
+	_check(Profile.matches(id,"可配盾 上下刺") and not Profile.matches(id,"不可配盾") and not Profile.matches("w_shield_t1", "不可配盾"), "配盾能力只筛主手")
+	_check(Profile.matches("w_polearm_t1", "四向劈刺 双手长杆"), "四向长杆可按表中名称筛选")
 	var original := Profile.spec(id)
 	var row := original.duplicate(true)
 	row.merge({"style":"polearm", "thrust":false, "tags":["军用","重型"], "power":1.32, "rate":1.15, "ride":false}, true)
@@ -200,3 +205,46 @@ func _shot() -> void:
 		var velocity := Flight.velocity_for(Vector3.ZERO, Vector3.FORWARD * 30, kind)
 		_check(is_equal_approx(velocity.length(),Flight.SPEED[kind]) and Flight.step(Vector3.ZERO, velocity, 30.0 / velocity.length()).y < 0,
 				"远射下坠 " + kind)
+		for altitude: float in [-7.0, 0.0, 7.0]:
+			var range_m := 23.0 if kind == "throw" else 45.0
+			var goal := Vector3(0, altitude, -range_m)
+			var field := Flight.velocity_for(Vector3.ZERO, goal, kind, true)
+			var impact := Flight.step(Vector3.ZERO, field, range_m / -field.z)
+			_check(impact.distance_to(goal) < 0.0001 and is_equal_approx(field.length(), Flight.SPEED[kind]),
+					"%s 高差 %.1f 米，野战校准保持标称初速" % [kind, altitude])
+
+
+func _mastery() -> void:
+	var m := Melee.new()
+	var skill := m.mastery
+	for n in range(0,Melee.Mastery.LIMIT+1):
+		skill.points.side = Melee.Mastery.threshold(n)
+		_check(skill.level("side")==n,"全等级无取整跳变 "+str(n))
+	_check(not skill.earn("side") and not skill.earn("bogus") and not skill.earn("bow",-1),"熟练度上限和非法输入")
+	m.rate = 1.2
+	m.begin("left","side")
+	var base: Vector4 = Melee.TEMPO.side
+	_check(is_equal_approx(m.duration,base.x/1.2/1.18),"武器基础速度乘本人起手加成")
+	var threat := m.duration + base.y*m.end_of_cut()/1.2/1.06
+	_check(is_equal_approx(m.remaining_threat(),threat),"预判时长包含本人挥击速度")
+	m.release()
+	m.advance(m.duration)
+	_check(is_equal_approx(m.duration,base.y/1.2/1.06),"挥击加成独立")
+	m.advance(m.duration)
+	_check(is_equal_approx(m.duration,base.z/1.2/1.09),"收势加成独立")
+	m.reset()
+	m.begin("left","back")
+	_check(is_equal_approx(m.duration,Melee.TEMPO.back.x/1.2),"单手不会加速双手剑")
+	m.reset()
+	m.defend("up")
+	_check(is_equal_approx(m.duration,Melee.GUARD_RAISE),"不改变格挡生效时间")
+	for kind: String in Shot.TYPES:
+		var shot := Shot.new()
+		var id := Profile.first(kind)
+		skill.earn(kind,1.0e6)
+		shot.begin(kind,id,skill)
+		if kind=="bow":
+			shot._enter("ready")
+		_check(is_equal_approx(shot.tempo(id),Profile.rate(id)*1.18),"远程准备或装填加速 "+kind)
+		shot._enter("release")
+		_check(is_equal_approx(shot.tempo(id),Profile.rate(id)),"离手时机保持原片 "+kind)

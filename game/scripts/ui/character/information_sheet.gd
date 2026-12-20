@@ -828,7 +828,7 @@ func _character() -> void:
 	if _outfit_key != key:
 		_outfit_key = key
 		_preview.fit(gear.bag.equipped_by("player"),gear.primary() if gear.drawn != "empty" else "",
-				gear.shield_id() if gear.shield_ready() else "",gear.quiver)
+				gear.shield_id() if gear.shield_ready() else "",gear.quiver,gear.throw_bags())
 		_preview.queue_redraw()
 	_labels.origin.text = "%s　·　%s" % [_game.rules.origin_name(),root_name]
 	_labels.calling.text = "尚未择定根骨" if _game.growth.root == "" else "所长　%s　　修习速度　%d%%" % [_game.growth.roots().focus,roundi(float(_game.growth.roots().speed)*100)]

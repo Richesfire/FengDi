@@ -76,7 +76,7 @@ func _ready() -> void:
 	_show_pose()
 
 
-func fit(garments: Dictionary, current := "", shield := "", quiver := "waist") -> void:
+func fit(garments: Dictionary, current := "", shield := "", quiver := "waist", bags := []) -> void:
 	_equipped = garments.duplicate()
 	Outfit.apply(_actor, _equipped, false)
 	var rack := []
@@ -96,6 +96,7 @@ func fit(garments: Dictionary, current := "", shield := "", quiver := "waist") -
 	_anim.play("fitting/" + stance)
 	_anim.seek(0.32, true)
 	_anim.pause()
+	rig.bags = bags
 	rig.present(rack, current, shield if current == "" or Profile.accepts_shield(current) else "", quiver)
 	var tall := rack.any(func(id): return Profile.kind(id) == "pole")
 	_cam.fov = 42.0 if tall else (30.0 if not rack.is_empty() else 27.0)

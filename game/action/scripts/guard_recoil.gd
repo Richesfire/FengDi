@@ -2,7 +2,6 @@ extends SkeletonModifier3D
 
 # Both shoulders share a pivot so the hands stay on the same grip.
 var actor: Node
-var direction_property: StringName
 var guard := ""
 var pulse := 0.0
 var bounce: Tween
@@ -12,26 +11,27 @@ var chest: int
 var axis := Vector3.ZERO
 var push := Vector3.ZERO
 
-func setup(owner_actor: Node, sk: Skeleton3D, property: StringName) -> void:
+func setup(owner_actor: Node, sk: Skeleton3D) -> void:
 	actor = owner_actor
-	direction_property = property
 	left = sk.find_bone("LeftShoulder")
 	right = sk.find_bone("RightShoulder")
 	chest = sk.find_bone("UpperChest")
 	sk.add_child(self)
 
-func impact(side: String, area: Area3D, shield: Node3D = null) -> void:
-	if left < 0 or right < 0 or chest < 0 or not area:
+func impact(side: String, area: Area3D, guard_prop: Node3D = null, point := Vector3.INF) -> void:
+	if left < 0 or right < 0 or chest < 0:
 		return
 	var sk := get_skeleton()
 	var frame := sk.get_bone_global_pose(chest).basis.orthonormalized() * sk.get_bone_global_rest(chest).basis.orthonormalized().inverse()
 	var pivot := (sk.get_bone_global_pose(left).origin + sk.get_bone_global_pose(right).origin) * 0.5
-	var blade := area.get_node_or_null("Blade") as Node3D
-	if blade == null:
-		return
-	var hit := blade.global_position
-	if shield is MeshInstance3D:
-		hit = shield.to_global(shield.get_aabb().get_center())
+	var hit := point
+	if not hit.is_finite():
+		if guard_prop is MeshInstance3D:
+			hit = guard_prop.to_global(guard_prop.get_aabb().get_center())
+		elif area and area.has_node("Blade"):
+			hit = (area.get_node("Blade") as Node3D).global_position
+		else:
+			return
 	var arm := sk.to_local(hit) - pivot
 	match side:
 		"left": push = Vector3(-0.85, -0.12, -0.55)
@@ -59,7 +59,7 @@ func cancel() -> void:
 func _process_modification() -> void:
 	if is_zero_approx(pulse):
 		return
-	if not actor.is_blocking or actor.get(direction_property) != guard:
+	if not actor.melee.guarding() or actor.melee.guard != guard:
 		cancel()
 		return
 	var sk := get_skeleton()

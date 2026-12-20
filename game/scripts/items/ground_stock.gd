@@ -29,10 +29,10 @@ func _insert(row: Dictionary) -> void:
 	revision += 1
 
 
-func place(gear: Gear, id: String, on_body: bool, lon: float, lat: float) -> bool:
+func place(gear: Gear, id: String, on_body: bool, lon: float, lat: float, slot := "") -> bool:
 	if not _location(lon, lat):
 		return false
-	var row := gear.take_piece(id, on_body)
+	var row := gear.take_piece(id, on_body, slot)
 	if row.is_empty():
 		return false
 	row["lon"] = lon
@@ -44,7 +44,7 @@ func place(gear: Gear, id: String, on_body: bool, lon: float, lat: float) -> boo
 func spoils(gear: Gear, id: String, lon: float, lat: float) -> bool:
 	if not gear.table.has_item(id) or not _location(lon, lat):
 		return false
-	_insert({"id":id, "lon":lon, "lat":lat, "dur":55, "left":Gear.FULL})
+	_insert({"id":id, "lon":lon, "lat":lat, "left":Gear.full(id)})
 	return true
 
 
@@ -61,7 +61,7 @@ func nearby(lon: float, lat: float) -> Array:
 
 func recover(gear: Gear, key: int) -> bool:
 	var row: Dictionary = pieces.get(key, {})
-	if row.is_empty() or not gear.add(row.id, row.dur, row.left):
+	if row.is_empty() or not gear.add(row.id, row.left):
 		return false
 	var cell := _cell(row.lon, row.lat)
 	_cells[cell].erase(key)
@@ -72,18 +72,26 @@ func recover(gear: Gear, key: int) -> bool:
 	return true
 
 
-func restore(rows: Variant, gear: Gear) -> bool:
+func restore(rows: Variant, gear: Gear, legacy := false, caps := {}) -> bool:
 	if not rows is Array:
 		return false
 	var loaded := []
 	for row in rows:
 		if not row is Dictionary or not row.get("id") is String or not gear.table.has_item(row.id) \
-				or not _location(row.get("lon"), row.get("lat")) or not Armies._whole(row.get("dur"), 0) \
-				or row.dur > 100 or not Armies._whole(row.get("left")) or row.left > Gear.FULL \
-				or (row.left != Gear.FULL and Gear.Profile.kind(row.id) != "arrows"):
+				or not _location(row.get("lon"), row.get("lat")) \
+				or not Armies._whole(row.get("left")):
 			return false
-		loaded.append({"id": row.id, "dur": int(row.dur), "left": int(row.left),
-				"lon": float(row.lon), "lat": float(row.lat)})
+		var amount := int(row.left)
+		var limit := Gear.full(row.id)
+		if legacy and Gear.Profile.kind(row.id) == "throw":
+			if amount != Gear.FULL:
+				return false
+			amount = 1
+		if amount > Gear.old_capacity(row.id, legacy, caps) or (Gear.Profile.capacity(row.id) == 0 and amount != Gear.FULL):
+			return false
+		while amount > 0:
+			loaded.append({"id":row.id, "left":mini(limit, amount), "lon":float(row.lon), "lat":float(row.lat)})
+			amount -= limit
 	pieces.clear()
 	_cells.clear()
 	revision += 1

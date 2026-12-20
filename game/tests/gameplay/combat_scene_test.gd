@@ -154,7 +154,7 @@ func _crossbow() -> void:
 	_button(true)
 	_button(false)
 	_check(not _kit.busy(), "空弩无箭禁止装填")
-	_check(_gear.add(ARROWS,100,2) and _gear.put_on(ARROWS), "配两支箭")
+	_check(_gear.add(ARROWS, 2) and _gear.put_on(ARROWS), "配两支箭")
 	_sync()
 	_button(true)
 	_button(false)

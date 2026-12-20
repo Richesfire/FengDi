@@ -147,6 +147,6 @@ func _retarget() -> void:
 	_kit.equip([SWORD], SWORD, "", "", "waist", true)
 	_kit.advance(2.0)
 	_check(not _kit.busy() and _kit.rig.parts.keys() == [SWORD], "移除装备后释放旧挂件")
-	_kit.equip([BOW, "w_arrow_t1"], BOW, "", "w_arrow_t1", "back", false)
-	_check(_kit.retrieve_arrow("back") and not _hero.kit_ready(true), "取箭不能被滚轮抢走")
+	_kit.equip([BOW, "w_arrow_t1"], BOW, "", "w_arrow_t1", "rear", false)
+	_check(_kit.retrieve_arrow("rear") and not _hero.kit_ready(true), "取箭不能被滚轮抢走")
 	_kit.cancel()

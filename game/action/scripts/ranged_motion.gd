@@ -71,7 +71,7 @@ func advance(kit, delta: float) -> void:
 			var model: Mesh = Rig.ARROW if arrow else Rig.mesh_for(source)
 			var origin := _rig.hand()
 			if kind == "crossbow":
-				origin = (_rig.parts[source] as Node3D).to_global(Vector3(0.045, 0, 0.10))
+				origin = (_rig.parts[source] as Node3D).to_global(Flight.bolt_offset(Rig.ARROW))
 			var damage := float(_actor.get("_weapon_damage"))
 			var receipt: Dictionary = consume.call(source, kit._arrows) if consume.is_valid() else {}
 			if receipt.is_empty():
@@ -82,9 +82,10 @@ func advance(kit, delta: float) -> void:
 				_rig.crossbow(source, false)
 			kit._rack = receipt.rack
 			kit._arrows = receipt.arrows
+			_rig.bags = receipt.get("bags", [])
 			if not arrow:
-				kit._want_id = ""
-				kit.target = "empty"
+				kit._want_id = source if receipt.get("main","")==source and source in kit._rack else ""
+				kit.target = "throw" if kit._want_id != "" else "empty"
 				_rig.parts[source].visible = false
 			else:
 				_rig.fetched.visible = false
@@ -94,11 +95,12 @@ func advance(kit, delta: float) -> void:
 			var spent := committed
 			reset(kit.current_id)
 			if spent:
-				kit._bind_style(kit._want_id, kit._want_off, false)
+				# 先让手空下来，真正探背接触下一支后再绑定手掌。
+				kit._bind_style("" if kind=="throw" else kit._want_id, kit._want_off, false)
+				if kind=="throw" and kit._want_id!="":
+					kit._plan()
 				kit.finished.emit("spent")
 			return
-	if kind == "bow":
-		_rig.draw_string(kit.current_id, pull())
 
 
 func apply(kind: String) -> void:

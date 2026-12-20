@@ -11,6 +11,11 @@ const Profile := preload("res://action/scripts/carry_profile.gd")
 const Melee := preload("res://action/scripts/melee_cycle.gd")
 const Trace := preload("res://action/scripts/blade_trace.gd")
 const Rules := preload("res://action/scripts/block_rules.gd")
+const Cover := preload("res://action/scripts/shot_cover.gd")
+const Recoil := preload("res://action/scripts/guard_recoil.gd")
+var _recoil: Recoil
+var _blocked_from := -1.0
+var cover := Cover.new()
 var melee := Melee.new()
 var _blade := Trace.new()
 const Technique := preload("res://action/scripts/combat_technique.gd")
@@ -20,7 +25,8 @@ var _chained := false
 var _close_in := 0.0
 var _sidestep := 0.0
 var _response := 0.0
-var _watch := ""
+var _watch := 0
+var _watch_attack := -1
 var _parry := ""
 var _guard_left := 0.0
 var _last_swings := {}
@@ -29,6 +35,7 @@ const Aim := preload("res://action/scripts/combat_aim.gd")
 const Flight := preload("res://action/scripts/carry_flight.gd")
 var _aim: Aim
 var _draw: Motion.Reach
+var _quiver_id := ""
 var _shot := Shot.new()
 var _aim_delay := 0.0
 var _attacking_bow: bool:
@@ -41,6 +48,7 @@ var _sidearm := "w_sword_t1"
 const CONTACT := 10.0
 const BOW_MIN := 5.5
 const BOW_RANGE := 46.0
+signal guard_contact
 signal downed(actor)
 signal challenged(actor)
 signal released(actor, victim)
@@ -86,7 +94,7 @@ var focus: CharacterBody3D
 var think := 0.0
 var line := -1
 var stance := 0
-var arrows := 30
+var arrows := 0
 var blunt := false
 var knocked_out := false
 static var _ridden := {}
@@ -99,6 +107,9 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	key = "%s:%s:%d" % [team, id, serial]
 	hero = individual
 	rank = int(spec.get("tier", 3))
+	melee.mastery.base = clampi(int(spec.get("proficiency", Melee.Mastery.tier(rank))), 0, Melee.Mastery.LIMIT)
+	if hero and spec.has("mastery"):
+		melee.mastery.points = spec.mastery
 	division = int(spec.get("division",1))
 	archer = division in [2,4]
 	horseman = division in [3,4]
@@ -119,8 +130,12 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 		ranged_id = str(spec.get("ranged", ranged_default))
 	ranged_kind = Profile.kind(ranged_id)
 	archer = archer and ranged_kind in Shot.TYPES
-	if ranged_kind == "throw":
-		arrows = 1
+	if archer:
+		if ranged_kind == "throw":
+			arrows = Profile.capacity(ranged_id)
+		else:
+			_quiver_id = Profile.first("arrows",str(spec.get("quiver","")))
+			arrows = Profile.capacity(_quiver_id)
 	_shield_choice = str(spec.get("shield", "w_shield_t1" if rank > 1 and not archer else ""))
 	_choose_weapon(horseman)
 	maximum = (95.0 if hero else 40.0) + rank * 12.0
@@ -152,7 +167,7 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 		gear["头"] = "qin_head_t2"
 	Outfit.apply(_model, gear, false)
 	var skeleton := _model.get_node("ren/Skeleton3D") as Skeleton3D
-	_rig.setup(skeleton)
+	_rig.setup(skeleton, self)
 	if archer:
 		_aim = Aim.new()
 		_aim.setup(skeleton, skeleton.find_bone("Spine"), skeleton.find_bone("Chest"))
@@ -186,18 +201,20 @@ func _choose_weapon(on_horse: bool) -> void:
 	_style = Profile.style(_weapon, _shield != "") if _weapon != "" else "empty"
 
 
-func _equip(use_ranged: bool) -> void:
+func _equip(use_ranged: bool, reaching := false) -> void:
 	var items := [_weapon] if _weapon != "" else []
 	if not _shield.is_empty():
 		items.append(_shield)
 	if archer and arrows > 0:
 		items.append(ranged_id)
 		if ranged_kind != "throw":
-			var quivers := Profile.using_style("arrows")
-			if not quivers.is_empty():
-				items.append(quivers[0])
+			_quiver_id = Profile.first("arrows", _quiver_id)
+			if not _quiver_id.is_empty():
+				items.append(_quiver_id)
 	use_ranged = use_ranged and archer and arrows > 0 and (not mounted or Profile.mounted(ranged_id))
-	_rig.present(items, ranged_id if use_ranged else _weapon, "" if use_ranged else _shield, "back")
+	_rig.bags = [{"id":ranged_id, "left":arrows}] if ranged_kind=="throw" and arrows>0 else []
+	var main := ("" if reaching else ranged_id) if use_ranged else _weapon
+	_rig.present(items, main, "" if use_ranged else _shield, "rear")
 	_order = "ranged" if use_ranged else "melee"
 	if use_ranged and ranged_kind == "crossbow":
 		_rig.crossbow(ranged_id, _shot.loaded == ranged_id)
@@ -299,6 +316,10 @@ func _play(motion: String, fade := 0.13, duration := 0.0) -> void:
 		_animation.play(clip, fade, rate)
 
 
+func prepared_shot() -> Shot:
+	return _shot if _order == "ranged" else null
+
+
 func combat_hostile() -> bool:
 	return hostile
 
@@ -316,6 +337,10 @@ func is_in_block_window() -> bool:
 
 
 func _interrupt(seconds: float) -> void:
+	_blocked_from = -1.0
+	cover.interrupt()
+	if _recoil:
+		_recoil.cancel()
 	if technique:
 		technique.stop(true)
 	_rush = 0.0
@@ -328,11 +353,14 @@ func _interrupt(seconds: float) -> void:
 	_hit = false
 	_guard_left = 0.0
 	_parry = ""
-	_watch = ""
+	_watch = 0
+	_watch_attack = -1
 	_stun = seconds
 	_rig.fetched.visible = false
 	if _order == "ranged":
 		_rig.draw_string(ranged_id, 0.0)
+		if ranged_kind == "throw":
+			_equip(false)
 		if ranged_kind == "crossbow":
 			_rig.crossbow(ranged_id, _shot.loaded == ranged_id)
 
@@ -340,14 +368,27 @@ func _interrupt(seconds: float) -> void:
 func on_weapon_clash(_direction := "") -> void:
 	if not is_in_block_window():
 		return
-	_interrupt(0.29)
+	var moment := _animation.current_animation_position
+	_interrupt(Rules.rebound_duration())
 	_cool = 0.48
-	_play("idle_weapon", 0.18)
+	_blocked_from = moment
+	_animation.pause()
+
+
+func _rebound_step() -> void:
+	var duration := Rules.rebound_duration()
+	var elapsed := duration - _stun
+	_animation.seek(Rules.rebound_position(_blocked_from, elapsed, duration), true)
+	if elapsed >= duration * 0.5:
+		_blocked_from = -1.0
+		_play("idle_weapon", duration * 0.5)
 
 
 func _covered(direction: String, source: Node3D) -> bool:
-	return melee.guarding() and source != null and Rules.covers(direction, melee.guard, global_basis.z,
-			source.global_position - global_position, _shield != "" and _order == "melee", _style == "empty")
+	if direction == "projectile" or not melee.guarding() or source == null:
+		return false
+	var incoming := source.global_position - global_position
+	return Rules.covers(direction, melee.guard, global_basis.z, incoming, _shield != "" and _order == "melee", _style == "empty")
 
 
 var _shove := Vector3.ZERO
@@ -360,14 +401,22 @@ func stagger(direction: Vector3, kick: bool) -> void:
 	_shove = direction * (3.2 if kick else 2.4)
 
 
-func take_projectile(amount: float, source: CharacterBody3D, _serial: int, _point: Vector3) -> bool:
-	if not is_instance_valid(source) or not Trace.foe(source, self):
-		return false
-	if _covered("projectile", source):
-		return false
-	var before := health
-	take_damage(amount, "projectile", source)
-	return health < before
+func projectile_shield() -> MeshInstance3D:
+	if _order != "melee" or _shield == "" or not melee.guarding() or _stun > 0.0 or is_dead():
+		return null
+	return _rig.parts.get(_shield)
+
+
+func on_projectile_block(shield_mesh: MeshInstance3D, point: Vector3) -> void:
+	_guard_feedback(shield_mesh, point)
+
+
+func _guard_feedback(prop: Node3D, point := Vector3.INF) -> void:
+	if not _recoil:
+		_recoil = Recoil.new()
+		_recoil.setup(self, _model.get_node("ren/Skeleton3D"))
+	_recoil.impact(melee.guard, null, prop, point)
+	guard_contact.emit()
 
 
 func take_damage(amount: float, direction := "", source: Node = null) -> void:
@@ -387,11 +436,13 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 			return
 		_last_swings[attacker] = serial
 		if _covered(direction, source) and source.has_method("on_weapon_clash"):
+			var prop := _rig.parts.get(_shield if _shield != "" else _weapon) as Node3D
+			_guard_feedback(prop, Vector3.INF if prop else _rig.hand())
 			source.on_weapon_clash(melee.guard)
-			_guard_left = 0.14
+			_guard_left = 0.225
 			_cool = 0.19
 			return
-		if from_player and source.has_method("on_melee_hit"):
+		if source.has_method("on_melee_hit"):
 			source.on_melee_hit()
 	health = maxf(0.0,health - amount * (1.0 - minf(0.32,(rank-1) * 0.05)))
 	if from_player:
@@ -417,12 +468,18 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 		_play("hit_empty", 0.045, _stun)
 
 
+func on_melee_hit() -> void:
+	if hero and is_in_block_window():
+		melee.mastery.earn(melee.style)
+
+
+func on_ranged_hit(kind: String) -> void:
+	if hero:
+		melee.mastery.earn(kind)
+
+
 func _sight(other: CharacterBody3D) -> bool:
-	var start := global_position + Vector3.UP * (1.84 if mounted else 1.28)
-	var finish := other.global_position + Vector3.UP * 1.05
-	var q := PhysicsRayQueryParameters3D.create(start, finish, Trace.BODY_MASK, [get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	return hit.is_empty() or hit.collider == other or (other.is_in_group("player") and other.get("mount_horse") == hit.collider)
+	return Cover.sight(self, other)
 
 
 func _attack(other: CharacterBody3D, shot: bool) -> void:
@@ -433,10 +490,10 @@ func _attack(other: CharacterBody3D, shot: bool) -> void:
 	if shot != (_order == "ranged"):
 		_equip(shot)
 	if shot and _order == "ranged":
-		_shot.begin(ranged_kind, ranged_id)
+		_shot.begin(ranged_kind, ranged_id, melee.mastery)
 		_aim_delay = 0.16
 		if _shot.phase == "fetch":
-			_draw = Motion.arrow_reach("back")
+			_draw = Motion.arrow_reach("rear", _quiver_id)
 		_show_shot()
 		return
 	var thrust := Profile.thrust_only(_weapon, _shield != "")
@@ -462,16 +519,17 @@ func _show_shot() -> void:
 	if not _attacking_bow:
 		_play("idle_weapon")
 		return
-	if _shot.phase == "fetch":
+	if _shot.phase in ["fetch","supply"]:
 		_play("idle_weapon")
 		return
-	var duration := _shot._anim(_shot._name(ranged_kind)).length / Profile.rate(ranged_id)
+	var duration := _shot._anim(_shot._name(ranged_kind)).length / _shot.tempo(ranged_id)
 	_play("shot_" + _shot.phase, 0.062, duration)
 
 
 func _free_shot() -> bool:
 	var start := projectile_start()
-	return arrows > 0 and _sight(_victim) and Flight.obstruction(self, Flight.shoulder(self, start), start).is_empty()
+	return arrows > 0 and _sight(_victim) and Flight.obstruction(self, Flight.shoulder(self, start), start).is_empty() \
+			and Flight.clear_arc(self, _victim, start, ranged_kind)
 
 
 func _shoot_step(delta: float, can_fire: bool) -> void:
@@ -482,11 +540,25 @@ func _shoot_step(delta: float, can_fire: bool) -> void:
 		_equip(false)
 		return
 	var prior := _shot.phase
+	if prior == "supply":
+		_draw.time = minf(_draw.duration, _draw.time + delta)
+		if not _draw.attached and _draw.time >= _draw.contact:
+			_draw.attached = true
+			_equip(true)
+		_aim.fetch_ammo(_draw, _rig)
+		if _draw.time >= _draw.duration:
+			_aim.reset()
+			_draw = null
+			_shot.clear()
+			_equip(true)
+			_show_shot()
+		return
 	if prior == "fetch":
 		_draw.time = minf(_draw.duration, _draw.time + delta)
-		_aim.fetch_arrow(_draw.pose, _draw.sample(), _draw.weight())
+		_aim.fetch_ammo(_draw, _rig)
 		_rig.fetched.visible = _draw.time >= _draw.contact
 		if _draw.time >= _draw.duration:
+			_aim.reset()
 			_draw = null
 			_shot._enter("ready")
 			_show_shot()
@@ -502,7 +574,7 @@ func _shoot_step(delta: float, can_fire: bool) -> void:
 	var event := _shot.tick(ranged_kind, ranged_id, delta)
 	match event:
 		Shot.LOADED:
-			_shot.begin(ranged_kind, ranged_id)
+			_shot.begin(ranged_kind, ranged_id, melee.mastery)
 		Shot.RELEASED:
 			_rig.fetched.visible = false
 			arrows -= 1
@@ -512,27 +584,36 @@ func _shoot_step(delta: float, can_fire: bool) -> void:
 			released.emit(self, _victim)
 		Shot.FINISHED:
 			_rig.fetched.visible = false
-			_shot.clear()
 			_cool = _rng.randf_range(0.32, 0.74)
-			if arrows == 0:
-				_equip(false)
-	if ranged_kind == "bow":
-		_rig.draw_string(ranged_id, _shot.pull())
-	elif ranged_kind == "crossbow":
+			if ranged_kind == "throw" and _shot.committed and arrows > 0:
+				_equip(true, true)
+				_draw = Motion.spear_reach(_rig,ranged_id)
+				_shot._enter("supply")
+			else:
+				_shot.clear()
+				if arrows == 0:
+					_equip(false)
+	if ranged_kind == "crossbow":
 		_rig.crossbow(ranged_id, _shot.loaded == ranged_id, _shot.progress())
 	var aim_weight := _shot.sight_weight(ranged_kind)
 	if aim_weight > 0.0 and is_instance_valid(_victim):
-		var target := _victim.global_position + Vector3.UP * (1.5 if Technique.rider(_victim) else 1.06)
-		_aim.sight(ranged_kind, aim_weight, target - projectile_start())
+		var origin := projectile_start()
+		var target := Flight.field_goal(_victim, origin, ranged_kind)
+		_aim.sight(ranged_kind, aim_weight, Flight.velocity_for(origin, target, ranged_kind, true))
 	else:
 		_aim.reset()
+	if ranged_kind == "bow":
+		if _rig.fetched.visible:
+			_aim.nock_arrow(_rig, ranged_id, _shot.pull())
+		elif event in [Shot.RELEASED, Shot.FINISHED]:
+			_rig.draw_string(ranged_id, 0.0)
 	if prior != _shot.phase:
 		_show_shot()
 
 
 func projectile_start() -> Vector3:
 	if ranged_kind == "crossbow" and _rig.parts.has(ranged_id):
-		return (_rig.parts[ranged_id] as Node3D).to_global(Vector3(0.045, 0, 0.10))
+		return (_rig.parts[ranged_id] as Node3D).to_global(Flight.bolt_offset(Rig.ARROW))
 	return _rig.hand()
 
 
@@ -564,23 +645,40 @@ func _strike(delta: float) -> void:
 	var chest := global_position + Vector3.UP * (1.95 if mounted else 1.23)
 	var amount := (9.0 + rank * 3.0) * (0.78 if blunt else 1.0) * Profile.power(_weapon)
 	if _blade.strike(self, _attack_serial, _attack_dir, grip, tip, chest, melee.live(), amount):
-		_hit = true
+		_hit = melee.phase == "swing"
 
 
 func reach() -> float:
 	return clampf(_rig.reach(_weapon) + 0.43 - _close_in, 0.88, 3.6) * _model.scale.x
 
 
+func watch_shot(other: CharacterBody3D, distance: float, delta: float) -> void:
+	if _shield == "" or _order != "melee" or _attacking_bow or _stun > 0.0 or (technique and technique.busy()) \
+			or melee.phase not in ["idle","guard"] or distance > BOW_RANGE or distance < reach() + 0.45:
+		return
+	var grace := cover.notice(self, other, distance, delta, maxf(0.13, 0.32 - rank * 0.026),
+			minf(0.92, 0.42 + rank * 0.09), _rng)
+	if grace > 0.0:
+		if melee.defend("down"):
+			_show_phase()
+		cover.active = true
+		_guard_left = grace
+
+
 func _react(other: CharacterBody3D, distance: float, delta: float) -> void:
 	if _attacking_bow or _stun > 0.0 or distance > 3.3 or melee.phase not in ["idle", "guard", "raise"]:
 		return
 	var incoming: Melee = other.get("melee")
-	if incoming == null or incoming.phase not in ["raise", "swing"] or not _sight(other):
-		_watch = ""
+	if incoming == null or incoming.remaining_threat() <= 0.0:
 		return
-	var threat := str(other.get_instance_id()) + incoming.direction
-	if _watch != threat:
-		_watch = threat
+	var attacker := other.get_instance_id()
+	var fresh := _watch != attacker or _watch_attack != incoming.attempt
+	# 每次可见的举刀只判断一次。方向不变的连招仍是新一刀，不能每帧重掷防御概率。
+	if (not fresh and _parry == "") or not _sight(other):
+		return
+	if fresh:
+		_watch = attacker
+		_watch_attack = incoming.attempt
 		_response = maxf(0.10, 0.28 - rank * 0.024) + _rng.randf_range(0.0, 0.07)
 		var chance := minf(0.82, 0.16 + rank * 0.075 + (0.14 if _shield != "" else 0.0))
 		_parry = Rules.counter(incoming.direction) if _rng.randf() < chance else ""
@@ -588,9 +686,12 @@ func _react(other: CharacterBody3D, distance: float, delta: float) -> void:
 	if _response <= 0.0 and _parry != "":
 		if _order == "ranged":
 			_equip(false)
+		cover.active = false
 		if melee.defend(_parry):
-			_guard_left = 0.54
 			_show_phase()
+		if melee.phase == "guard" and melee.guard == _parry:
+			# 慢武器也要等刃口过去。同向续防延长当前姿势，不反复放下再举起。
+			_guard_left = maxf(0.54, incoming.remaining_threat() + 0.06)
 		_parry = ""
 
 
@@ -610,7 +711,7 @@ func _walk(move: Vector2, dt: float, ground: Callable, passive: bool) -> void:
 		move_and_collide(_shove * dt, false, 0.002)
 		_shove = _shove.move_toward(Vector3.ZERO, dt * 10.0)
 	var n := move.length()
-	if n > 0.06:
+	if n > 0.06 or (cover.active and n > 0.0001):
 		var step := move.limit_length((speed + _rush) * dt)
 		if passive:
 			global_position += Vector3(step.x,0,step.y)
@@ -622,13 +723,13 @@ func _walk(move: Vector2, dt: float, ground: Callable, passive: bool) -> void:
 					_sidestep = 0.25
 				move_and_collide(slide, false, 0.002)
 	_refresh -= dt
-	if _refresh <= 0.0 or not is_finite(_last_y) or n > 0.06:
+	if _refresh <= 0.0 or not is_finite(_last_y) or n > 0.06 or (cover.active and n > 0.0001):
 		_last_y = ground.call(global_position.x,global_position.z)
 		_refresh = 0.4
 	if is_finite(_last_y):
 		global_position.y = _last_y
 	if _horse and mounted:
-		var gait := ("gallop" if _rush > 2.7 else "trot") if n > 0.06 else "idle"
+		var gait := ("gallop" if _rush > 2.7 else "trot") if n > 0.06 or (cover.active and n > 0.0001) else "idle"
 		if _gait.current_animation != gait:
 			_gait.play(gait,0.2)
 	velocity = (global_position - before) / maxf(dt, 0.001)
@@ -707,10 +808,13 @@ func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engag
 		return
 	_cool -= dt
 	_stun = Rules.tick_stun(_stun, dt)
+	if _blocked_from >= 0.0:
+		_rebound_step()
 	_guard_left -= dt
 	if _special(dt, other, engage, ground):
 		return
 	if melee.phase == "guard" and _guard_left <= 0.0:
+		cover.active = false
 		melee.defend("")
 		_show_phase()
 	var move := aim - point()
@@ -721,6 +825,7 @@ func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engag
 		var dist := direction.length()
 		var release := can_fire and _can_shoot(dist)
 		if engage:
+			watch_shot(other, dist, dt)
 			_react(other, dist, dt)
 		if engage and (dist <= reach() or release):
 			move = Vector2.ZERO
@@ -740,7 +845,11 @@ func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engag
 		_shoot_step(dt, can_fire and engage)
 	elif melee.phase != "idle":
 		_strike(dt)
-	if _stun > 0.0 or _attacking_bow or melee.phase != "idle":
+	if cover.active and melee.phase == "guard" and _stun <= 0.0:
+		move = move.limit_length(speed * Rules.guard_speed("guard", Vector2.UP) * dt)
+		if not mounted and melee.guarding():
+			Cover.stride(_animation, move.length_squared() > 0.000001)
+	elif _stun > 0.0 or _attacking_bow or melee.phase != "idle":
 		move = Vector2.ZERO
 	if melee.phase != "swing" or melee.progress() < Melee.COMMIT:
 		face(direction, dt)

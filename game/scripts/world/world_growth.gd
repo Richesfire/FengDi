@@ -1,6 +1,8 @@
 extends RefCounted
 ## 三垣影响学习速度。四象和技能按实践积累，普通兵不会获得个人成长记录。
 const Armies := preload("res://scripts/world/world_armies.gd")
+const Mastery := preload("res://action/scripts/weapon_mastery.gd")
+var mastery := Mastery.new()
 const ROOTS := [
 	{"id":"ziwei", "name":"紫微垣", "speed":1.2, "focus":"权术", "skills":["统御","管理","战术","口才"]},
 	{"id":"taiwei", "name":"太微垣", "speed":1.0, "focus":"技艺", "skills":["工机","工程","医术","战术","强弓"]},
@@ -75,9 +77,14 @@ func practice(skill: String, difficulty := 1.0) -> void:
 	xp[skill] = minf(value, (rank + 1) * 10.0) if rank < 10 else 0.0
 
 
+func weapon_practice(style: String) -> void:
+	if root != "" and mastery.earn(style, 1.0 + Mastery.STUDY * level("武器掌握")):
+		revision += 1
+
+
 func snapshot() -> Dictionary:
 	return {"v": 1, "root": root, "attributes": attributes.duplicate(), "effort": effort.duplicate(),
-			"levels": levels.duplicate(), "xp": xp.duplicate()}
+			"levels": levels.duplicate(), "xp": xp.duplicate(), "mastery":mastery.points.duplicate()}
 
 
 func restore(data: Variant) -> bool:
@@ -99,8 +106,9 @@ func restore(data: Variant) -> bool:
 				return false
 			if key in ["attributes", "levels"] and (not Armies._whole(value, 0) or value > (10 if key == "levels" else 100)):
 				return false
-	if data.attributes.size() != BASE.size():
+	if data.attributes.size() != BASE.size() or not Mastery.valid(data.get("mastery", {})):
 		return false
+	mastery.points = data.get("mastery", {}).duplicate()
 	root = data.root
 	attributes = data.attributes.duplicate()
 	levels = data.levels.duplicate()

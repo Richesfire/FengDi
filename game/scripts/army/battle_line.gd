@@ -2,14 +2,13 @@ extends RefCounted
 ## 战场内的战术、目标选择与弹道。行军与战斗都接收主键盘上的编组和 F 键命令。
 const Fighter := preload("res://scripts/army/field_fighter.gd")
 const Ranks := preload("res://scripts/army/march_ranks.gd")
-const Rig := preload("res://action/scripts/carry_rig.gd")
-const Flight := preload("res://action/scripts/carry_flight.gd")
+const Volley := preload("res://scripts/army/field_volley.gd")
 const Battle := preload("res://scripts/world/field_battle.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const PLAYER := Battle.PLAYER
 var actors: Array[Fighter] = []
 var orders := {}
-var bolts: Array[Dictionary] = []
+var _volley := Volley.new()
 var _game: Campaign
 var _root: Node3D
 var _hero: CharacterBody3D
@@ -37,9 +36,7 @@ func clear() -> void:
 			actor.hide()
 			actor.collision_layer = 0
 			actor.queue_free()
-	for b in bolts:
-		b.mesh.queue_free()
-	bolts.clear()
+	_volley.clear()
 	for entry: Array in _retired:
 		if is_instance_valid(entry[0]):
 			entry[0].queue_free()
@@ -59,7 +56,7 @@ func assign(actor: Fighter) -> void:
 		return
 	actor.in_battle = true
 	actor.downed.connect(_down)
-	actor.released.connect(_shoot)
+	actor.released.connect(_volley.fire)
 	actor.focus = null
 	actor.think = 0
 	actors.append(actor)
@@ -102,7 +99,7 @@ func _spawn(id: String, point: Vector2, dir: Vector2, enemy: bool, sequence: Arr
 		else:
 			a = Fighter.new()
 			_root.add_child(a)
-			var spec := _game.armies.template(unit) if not hero else {"name":unit,"tier":3,"division":1}
+			var spec := _game.armies.template(unit) if not hero else _game.armies.fighter_spec(unit)
 			a.setup(id,unit,sequence[i][2],spec,enemy,hero)
 			var offset := Ranks.offset(0,i,sequence.size())
 			var p := point + right * offset.x + dir * offset.y
@@ -296,49 +293,6 @@ func resume_layout(layout: Dictionary) -> void:
 			a._play("idle_weapon", 0.0)
 
 
-func _shoot(a: Fighter, victim: CharacterBody3D) -> void:
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = Rig.mesh_for(a.ranged_id) if a.ranged_kind == "throw" else Rig.ARROW
-	_root.add_child(mesh)
-	var start := a.projectile_start()
-	var goal := victim.global_position + Vector3.UP * (1.5 if victim is Fighter and victim.mounted else 1.06)
-	var travel: float = start.distance_to(goal) / Flight.SPEED[a.ranged_kind]
-	goal += Fighter.Trace.motion(victim).limit_length(7.5) * minf(0.6, travel * 0.8)
-	var v := Flight.velocity_for(start, goal, a.ranged_kind, true)
-	var amount: float = (11.0 + a.rank * 3.5) * Fighter.Profile.power(a.ranged_id) * Flight.POWER[a.ranged_kind]
-	mesh.global_position = start
-	mesh.global_basis = Basis(Quaternion(Vector3.RIGHT, v.normalized()))
-	bolts.append({"mesh":mesh, "v":v, "owner":a, "life":2.8, "serial":a._attack_serial, "damage":amount})
-
-
-func _flight(dt: float) -> void:
-	for i in range(bolts.size() - 1, -1, -1):
-		var b: Dictionary = bolts[i]
-		var mesh: MeshInstance3D = b.mesh
-		if not is_instance_valid(b.owner):
-			bolts.remove_at(i)
-			mesh.queue_free()
-			continue
-		var a: Fighter = b.owner
-		var next := Flight.step(mesh.global_position, b.v, dt)
-		b.v += Flight.GRAVITY * dt
-		b.life -= dt
-		var q := PhysicsRayQueryParameters3D.create(mesh.global_position, next, Fighter.Trace.BODY_MASK, [a.get_rid()])
-		q.hit_from_inside = true
-		var hit := _root.get_world_3d().direct_space_state.intersect_ray(q)
-		if not hit.is_empty() or b.life < 0.0:
-			bolts.remove_at(i)
-			mesh.queue_free()
-			var body: Variant = hit.get("collider")
-			if (body == _hero and a.hostile) or (body is Fighter and body.in_battle and body.hostile != a.hostile):
-				Flight.resolve(hit, a, b.damage, b.serial)
-				if _game.battle.current.is_empty():
-					return
-			continue
-		mesh.global_position = next
-		mesh.global_basis = Basis(Quaternion(Vector3.RIGHT,b.v.normalized()))
-
-
 func _nearest(a: Fighter) -> CharacterBody3D:
 	var best: CharacterBody3D = _hero if a.hostile else null
 	var d := a.global_position.distance_squared_to(_hero.global_position) if a.hostile else INF
@@ -390,6 +344,8 @@ func _step_actor(a: Fighter, dt: float) -> void:
 							and Fighter.Profile.spec(a._weapon).get("brace", false) == true \
 							and Fighter.Technique.charging(a.focus, a.global_basis.z) \
 							and (target - pos).normalized().dot(a.heading) > 0.95
+					if engage and not brace:
+						a.watch_shot(a.focus,pos.distance_to(target),dt)
 					a.step(dt,aim,a.focus if brace else null,false,brace,_ground)
 					return
 	a.step(dt,aim,a.focus,fire,engage,_ground)
@@ -400,7 +356,7 @@ func step(dt: float, show_marks: bool) -> String:
 		return ""
 	if retreat:
 		return "retreat"
-	_flight(dt)
+	_volley.step(dt)
 	if _game.battle.current.is_empty():
 		return ""
 	_reserves(dt)

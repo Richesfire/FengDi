@@ -4,6 +4,7 @@ const Profile := preload("res://action/scripts/carry_profile.gd")
 const Training := preload("res://action/scenes/enemy.tscn")
 const Trace := preload("res://action/scripts/blade_trace.gd")
 const Flight := preload("res://action/scripts/carry_flight.gd")
+const Line := preload("res://scripts/army/battle_line.gd")
 const TEST_ID := "w_test_custom_haft"
 var _shots_fired := 0
 
@@ -21,6 +22,9 @@ func _run() -> void:
 	await _manual()
 	await _variant()
 	await _wall_at_hand()
+	await _guard_tempo()
+	await _line_of_fire()
+	await _hold_the_line()
 	await _field()
 	print("[实物交锋] 核对 ", _checks, " 项，失败 ", _errors)
 	print("[实物交锋] ", "PASS" if _errors == 0 else "FAIL")
@@ -261,7 +265,19 @@ func _field() -> void:
 				break
 		_check(_shots_fired == was + 1 and archer.arrows == start - 1 and not archer._attacking_bow, id + " 野战只在出手时扣一次")
 		if id == THROW:
-			_check(archer._order == "melee" and not archer._rig.parts.has(THROW), "掷矛用尽后切回近战")
+			_check(start==5 and archer._order=="ranged" and archer._rig.parts[THROW].visible
+					and archer._rig.socket_for(THROW)=="RightHand","野战投手取回第二支")
+			for n in range(1,start):
+				archer._attack(_hero,true)
+				var reached := false
+				for step in 350:
+					await physics_frame
+					archer._shoot_step(1.0/60,true)
+					reached = reached or archer._shot.phase=="supply" and archer._rig.socket_for(THROW)=="UpperChest"
+					if not archer._attacking_bow:
+						break
+				_check(archer.arrows==start-1-n and _shots_fired==was+1+n and reached==(archer.arrows>0),"野战逐支抽取 "+str(n+1))
+			_check(archer._order == "melee" and not archer._rig.parts.has(THROW) and archer._rig.cases.is_empty(), "掷矛用尽后切回近战")
 		archer.queue_free()
 		await _frame(3)
 	var shooter := _spawn({"division":2},true,here + Vector3.FORWARD * 12)
@@ -269,5 +285,104 @@ func _field() -> void:
 	var victim := _spawn({"division":1},false,here + Vector3.FORWARD * 3)
 	shooter.take_damage(500.0)
 	_check(shooter.is_dead() and not shooter.is_in_group("enemy") and not Trace.foe(shooter,ally), "射手倒下仍不伤自己人")
-	_check(Flight.resolve({"collider":victim, "position":victim.global_position},shooter,8,12) and victim.health < victim.maximum,
+	_check(Flight.resolve({"collider":victim, "position":victim.global_position},shooter,8) and victim.health < victim.maximum,
 			"离弦后射手阵亡仍按原阵营命中")
+
+
+func _guard_tempo() -> void:
+	# 两刀同向，中间没有回到待机。固定决策种子，只检验守招何时生效与何时收回。
+	var here := _hero.global_position + Vector3.RIGHT * 6.0
+	var guard := _spawn({"weapon":SWORD,"shield":OFF,"tier":6}, true, here + Vector3.FORWARD * 1.39)
+	var rival := _spawn({"weapon":BACK,"shield":"","tier":3}, false, here)
+	guard.face(Vector2.DOWN,1.0)
+	rival.face(Vector2.UP,1.0)
+	var ground := func(_x,_z): return here.y
+	await _frame(4)
+	for speed: float in [0.5, 1.0, 2.0]:
+		guard._interrupt(0.0)
+		guard._rng.seed = 1
+		guard._cool = 10.0
+		var m := Fighter.Melee.new()
+		rival.melee = m
+		m.rate = speed
+		m.begin("left","back")
+		m.release()
+		var live := [0,0]
+		var defended := [0,0]
+		for tick in 350:
+			m.advance(1.0 / 60.0)
+			if m.phase == "swing" and m.serial == 1 and m.progress() >= 0.43 and not m.has_followup():
+				m.queue("left")
+				m.release()
+			guard.step(1.0 / 60.0, guard.point(), rival, false, true, ground)
+			if m.live():
+				live[m.serial-1] += 1
+				if guard._covered(m.direction,rival):
+					defended[m.serial-1] += 1
+			if m.phase == "idle":
+				break
+		_check(m.attempt == 2 and m.serial == 2 and live.min() > 0 and defended == live,
+				"%d%% 速度下同向续招各判断一次，防守不在刃口到达前结束" % roundi(speed*100))
+	guard.queue_free()
+	rival.queue_free()
+	await _frame(3)
+
+
+func _line_of_fire() -> void:
+	var here := _hero.global_position + Vector3.LEFT * 5.0
+	var archer := _spawn({"ranged":BOW,"division":2},true,here + Vector3.FORWARD * 16.0)
+	var victim := _spawn({"weapon":SWORD,"division":1},false,here)
+	archer.face(Vector2.DOWN,1.0)
+	victim.velocity = Vector3.RIGHT * 6.0
+	archer._victim = victim
+	await _frame(3)
+	var start := archer.projectile_start()
+	var goal := Flight.field_goal(victim,start,"bow")
+	var v := Flight.velocity_for(start,goal,"bow",true)
+	var middle := Flight.step(start,v,start.distance_to(goal) / (2.0 * v.length()))
+	var barrier := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = Vector3(0.15,0.37,0.15)
+	barrier.add_child(shape)
+	_scene.add_child(barrier)
+	barrier.global_position = middle
+	await _frame(3)
+	_check(archer._sight(victim) and not archer._free_shot(), "直看目标无遮挡，但预判横移后的真实弹道已被挡住")
+	barrier.queue_free()
+	await _frame(3)
+	_check(archer._free_shot(), "移开弹道上的障碍物允许出箭")
+	archer.queue_free()
+	victim.queue_free()
+	await _frame(3)
+
+
+func _hold_the_line() -> void:
+	var here := _hero.global_position + Vector3(5.0,0.0,-3.0)
+	var pike := _spawn({"weapon":PIKE,"shield":"","tier":3,"division":1}, false, here)
+	var rider := _spawn({"weapon":COUCH,"shield":"","tier":3,"division":3}, true, here + Vector3.FORWARD * 21.0)
+	var ground := func(_x,_z): return here.y
+	var line := Line.new(_scene,null,_hero,ground)
+	pike.company = Line.PLAYER
+	pike.line = 1
+	pike.face(Vector2.UP,1.0)
+	rider.face(Vector2.DOWN,1.0)
+	line.actors.assign([pike,rider])
+	line._deployed[1] = 1
+	var anchor := pike.point()
+	line.issue([1],"hold",anchor,Vector2.UP)
+	var raised := false
+	var drift := 0.0
+	await _frame(3)
+	for tick in 240:
+		await physics_frame
+		line._step_actor(pike,1.0/60)
+		line._step_actor(rider,1.0/60)
+		drift = maxf(drift,anchor.distance_to(pike.point()))
+		raised = raised or (pike.technique != null and pike.technique.kind == "brace")
+		if rider.health < rider.maximum or rider.global_position.z > here.z:
+			break
+	_check(raised and drift < 0.12, "守阵的长枪兵保持阵位迎骑，最大离位 %.3f 米" % drift)
+	_check(rider.health < rider.maximum and not pike.technique.busy(), "真实编组迎击冲骑后收枪")
+	line.clear()
+	await _frame(3)

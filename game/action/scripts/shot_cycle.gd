@@ -8,6 +8,10 @@ const LOADED := "loaded"
 const RELEASED := "released"
 const FINISHED := "finished"
 
+const Mastery := preload("res://action/scripts/weapon_mastery.gd")
+var _ready_bonus := 1.0
+var attempt := 0
+var weapon_kind := ""
 var phase := ""
 var loaded := ""
 var committed := false
@@ -25,7 +29,14 @@ func _anim(clip: StringName) -> Animation:
 	return Pose.LIB.get_animation(clip) if Pose.LIB.has_animation(clip) else LIB.get_animation(clip)
 
 
-func begin(kind: String, id: String) -> void:
+func tempo(id: String) -> float:
+	return Profile.rate(id) * (_ready_bonus if phase in ["ready", "reload"] else 1.0)
+
+
+func begin(kind: String, id: String, mastery: Mastery = null) -> void:
+	_ready_bonus = 1.0 + Mastery.RAISE * mastery.fraction(kind) if mastery else 1.0
+	attempt += 1
+	weapon_kind = kind
 	pending = false
 	committed = false
 	if kind == "crossbow" and loaded != id:
@@ -50,7 +61,7 @@ func withdraw() -> void:
 
 
 func releasing(kind: String, id: String, dt: float) -> bool:
-	return phase == "release" and not committed and _time + dt * Profile.rate(id) >= release_time(kind)
+	return phase == "release" and not committed and _time + dt * tempo(id) >= release_time(kind)
 
 
 func _name(kind: String) -> String:
@@ -74,11 +85,15 @@ func sight_weight(kind: String) -> float:
 
 
 func pull() -> float:
-	match phase:
-		"ready": return smoothstep(0.09, 0.55, _time)
+	return draw_amount(phase, _time, committed, _cancel_pull)
+
+
+static func draw_amount(stage: String, seconds: float, spent: bool, before_cancel := 1.0) -> float:
+	match stage:
+		"ready": return smoothstep(0.09, 0.55, seconds)
 		"hold": return 1.0
-		"release": return 0.0 if committed else 1.0
-		"cancel": return _cancel_pull * (1.0 - smoothstep(0.0, 0.39, _time))
+		"release": return 0.0 if spent else 1.0
+		"cancel": return before_cancel * (1.0 - smoothstep(0.0, 0.39, seconds))
 	return 0.0
 
 
@@ -95,7 +110,7 @@ func clear() -> void:
 func tick(kind: String, id: String, delta: float) -> String:
 	if phase in ["", "fetch"]:
 		return ""
-	_time += delta * Profile.rate(id)
+	_time += delta * tempo(id)
 	var length := _anim(_name(kind)).length
 	match phase:
 		"reload":

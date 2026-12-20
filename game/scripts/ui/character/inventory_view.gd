@@ -14,7 +14,6 @@ var book
 var gear: Gear
 var panel: Control
 var _target: Control
-var _extra := {}
 var _loose := false
 var _hint: Label
 var _w := 1280.0
@@ -25,22 +24,16 @@ func build(owner, width: float) -> void:
 	panel = book._body
 	gear = book._gear
 	_w = width
-	_extra.clear()
-	var ids := []
 	var rows := []
 	var counts := {"":0}
-	for id: String in gear.carried():
+	for id: String in gear.bag.stock:
 		var piece := gear.slot(id)
-		var count := gear.bag.count(id) + int(gear.worn(id))
+		var count := gear.bag.count(id)
 		counts[piece] = int(counts.get(piece, 0)) + count
 		counts[""] += count
-		if book._filter != "" and book._filter != piece:
-			continue
-		ids.append(id)
-		if gear.worn(id):
-			rows.append([id, true])
-		if gear.bag.count(id) > 0:
-			rows.append([id, false])
+		if book._filter == "" or book._filter == piece:
+			rows.append(id)
+	rows.sort()
 	UI.bands(panel)
 	_categories(counts)
 	var title: Label = book._label(panel, "行 囊" if book._filter == "" else book.FILTERS[book._filter],
@@ -51,16 +44,18 @@ func build(owner, width: float) -> void:
 	var list: Control = book._scroll_body(194, 105, 325, 327, maxi(325, rows.size() * ROW))
 	_bind(book._list, "bag")
 	for i in rows.size():
-		_entry(list, i, rows[i][0], rows[i][1])
+		_entry(list, i, rows[i])
 	if rows.is_empty():
 		book._label(list, "尚无此类物品" if book._filter != "" else "行囊空空", 0, 115, 307, 39, 21, Ink.PAPER, MID)
-		book._label(list, "可在城中市集添置行装", 0, 154, 307, 34, 15, Ink.MUTED, MID)
+		book._label(list, "点人物两侧格位查看穿戴件", 0, 154, 307, 34, 15, Ink.MUTED, MID)
 	UI.edge(panel, Vector2(205,447), Vector2(505,447))
 	_setup_figure()
 	book._detail = book._layer(panel, 207, 459, 298, 247)
 	book._detail.name = "ItemDetails"
-	var first: String = book.selected if book.selected in ids else ("" if ids.is_empty() else ids[0])
-	select(first, false, _loose and first == book.selected and _extra.has(first))
+	var first: String = book.selected
+	if first not in rows and not gear.worn(first):
+		first = "" if rows.is_empty() else rows[0]
+	select(first, false, first in rows and gear.worn(first) and (_loose or first != book.selected))
 	book._message("拖到人物或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
 
 
@@ -76,7 +71,7 @@ func _categories(counts: Dictionary) -> void:
 	_bind(band, "bag")
 	for i in book.FILTERS.size():
 		var key: String = book.FILTERS.keys()[i]
-		var b: Button = book._button(panel, "Filter" + str(i), "", 7, 113 + 48 * i, 168, 46, book._set_filter.bind(key))
+		var b: Button = book._button(panel, "Filter" + str(i), "", 7, 111 + 44 * i, 168, 43, book._set_filter.bind(key))
 		var active: bool = book._filter == key
 		UI.open_button(b, active, 23)
 		b.draw.connect(func():
@@ -101,41 +96,26 @@ func _categories(counts: Dictionary) -> void:
 	book._label(panel, "%d 钱" % book._game.money.gold, 25, 659, 148, 41, 19, Ink.GOLD)
 
 
-func _entry(list: Control, i: int, id: String, worn: bool) -> void:
-	var extra := gear.worn(id) and not worn
+func _entry(list: Control, i: int, id: String) -> void:
 	var row := gear.table.get_item(id)
-	var b: Button = book._button(list, ("Loose_" if extra else "Item_") + id, "", 0, ROW*i, 307, ROW-1, select.bind(id, false, extra))
-	if extra:
-		_extra[id] = b
-	else:
-		book._items[id] = b
+	var b: Button = book._button(list, "Item_" + id, "", 0, ROW*i, 307, ROW-1, select.bind(id, false, gear.worn(id)))
+	book._items[id] = b
 	UI.open_button(b)
-	var dur := gear.condition(id,worn)
 	b.draw.connect(func():
 		var active: bool = b.get_meta("chosen", false)
 		if b.is_hovered() or active:
 			Ink.wash(b, Rect2(Vector2.ZERO,b.size), Color("bb874a50") if active else Color("9c916731"), .28)
 			if active:
 				Ink.diamond(b, Vector2(7,26), 3.25, Ink.GOLD)
-		b.draw_line(Vector2(16,53), Vector2(304,53), Color("a39c8731"), 1.0)
-		if dur < 100:
-			b.draw_line(Vector2(16,50), Vector2(53,50), Color("7c6a5090"), 1.5)
-			b.draw_line(Vector2(16,50), Vector2(16+37.0*dur/100.0,50), book.WARN if dur < 80 else Ink.BRASS, 1.5))
+		b.draw_line(Vector2(16,53), Vector2(304,53), Color("a39c8731"), 1.0))
 	book._icon(b, id, 14, 4, 43)
-	if row.kind == "weapon":
-		b.tooltip_text = gear.effect_text(id)
-	var title: String = "箭袋" if Profile.kind(id) == "arrows" else row.name
-	var state := "已穿戴" if worn else "× %d" % gear.bag.count(id)
-	if worn and row.kind == "weapon":
-		state = "携行 " + gear.equipped_slot(id).right(1)
-		if (gear.drawn != "empty" and gear.primary() == id) or (gear.shield_ready() and gear.shield_id() == id):
-			state = "手持"
-	if Profile.kind(id) == "arrows":
-		state = ("%d 支" % gear.arrow_count(id, worn)) + ("" if worn else " ×%d" % gear.bag.count(id))
-	book._label(b, title, 64, 0, 139, 53, 17, Ink.PAPER)
-	book._label(b, state, 203, 0, 98, 53, 15, Ink.GOLD if worn else Ink.MUTED, RIGHT)
-	b.tooltip_text = "%s　耐久 %d%%" % [title, dur]
-	_bind(b, "bag", id, worn)
+	var state := "× %d" % gear.bag.count(id)
+	if Profile.capacity(id)>0:
+		state = "%d 袋\n共 %d 支" % [gear.bag.count(id), gear.loose_arrows(id)]
+	book._label(b, gear.display_name(id), 64, 0, 143, 53, 17, Ink.PAPER)
+	book._label(b, state, 207, 0, 94, 53, 15, Ink.MUTED, RIGHT)
+	b.tooltip_text = gear.effect_text(id) if row.kind == "weapon" else row.name
+	_bind(b, "bag", id)
 
 
 func _setup_figure() -> void:
@@ -165,10 +145,17 @@ func _setup_figure() -> void:
 
 func _slot(key: String, node_name: String, caption: String, pos: Vector2, glyph: int) -> void:
 	var id: String = gear.hero.equip.get(key, "")
-	var b: Button = book._button(panel, node_name, "", pos.x, pos.y, 80, 78, book._pick_slot.bind(key))
-	UI.open_button(b)
-	b.tooltip_text = "%s　%s" % [caption, "空" if id.is_empty() else gear.table.get_item(id).name]
+	var b := slot_button(book, panel, node_name, caption, pos, glyph, id, book._pick_slot.bind(key))
 	book._slots[key] = b
+	_bind(b, key, id, not id.is_empty())
+
+
+## 商铺与行囊共用图形、名称与亮起规则，拖放由各自的库存或货单处理。
+static func slot_button(owner, parent: Control, node_name: String, caption: String, pos: Vector2,
+		glyph: int, id: String, callback: Callable) -> Button:
+	var b: Button = owner._button(parent, node_name, "", pos.x, pos.y, 80, 78, callback)
+	UI.open_button(b)
+	b.tooltip_text = "%s　%s" % [caption, "空" if id.is_empty() else owner._gear.display_name(id)]
 	var glyphs := Ink.art("kit_silhouettes")
 	b.draw.connect(func():
 		var accepting := bool(b.get_meta("accepting", false))
@@ -193,10 +180,10 @@ func _slot(key: String, node_name: String, caption: String, pos: Vector2, glyph:
 			b.draw_texture_rect_region(glyphs, Rect2(19,6,42,42), Rect2(64*glyph,0,64,64), Color(tone,.80 if active else .49))
 		Ink.text(b,caption,Vector2(0,63),14, tone if active else Ink.TEXT, "body", MID, 80))
 	if not id.is_empty():
-		book._icon(b, id, 15, 2, 50)
-	_bind(b, key, id, not id.is_empty())
+		owner._icon(b, id, 15, 2, 50)
 	b.mouse_entered.connect(b.queue_redraw)
 	b.mouse_exited.connect(b.queue_redraw)
+	return b
 
 
 func _drop_art() -> void:
@@ -215,7 +202,7 @@ func _drop_art() -> void:
 
 
 func _bind(control: Control, zone: String, id := "", worn := false) -> void:
-	var source := _drag.bind(control, id, worn) if id != "" else Callable()
+	var source := _drag.bind(control, id, worn, zone) if id != "" else Callable()
 	control.set_drag_forwarding(source, _accepts.bind(zone), _receive.bind(zone))
 	if zone == "ground":
 		control.mouse_entered.connect(control.queue_redraw)
@@ -228,17 +215,19 @@ func _drag_over(event: InputEvent) -> void:
 		_target.queue_redraw()
 
 
-func _drag(_pos: Vector2, source: Control, id: String, worn: bool) -> Variant:
+func _drag(_pos: Vector2, source: Control, id: String, worn: bool, zone: String) -> Variant:
 	if book.section != "items" or not book.visible or not source.is_visible_in_tree():
 		return null
 	var ghost := Control.new()
 	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	book._rect(ghost, -31, -31, 62, 62, Color("101411df"))
 	book._icon(ghost, id, -29, -29, 58)
-	var title: String = gear.table.get_item(id).name if Profile.kind(id) != "arrows" else "箭袋 · 余 %d 支" % gear.arrow_count(id, worn)
+	var title := gear.display_name(id)
+	if Profile.capacity(id)>0:
+		title += " · 余 %d 支" % (gear.slot_count(zone) if worn else gear.arrow_count(id, false))
 	book._label(ghost, title, -120, 32, 240, 32, 16, Ink.PAPER, MID).add_theme_constant_override("outline_size", 4)
 	source.set_drag_preview(ghost)
-	return {"source": book, "revision": gear.revision, "id": id, "worn": worn}
+	return {"source": book, "revision": gear.revision, "id": id, "worn": worn, "slot":zone if worn else ""}
 
 
 func drag_changed(active: bool) -> void:
@@ -254,8 +243,14 @@ func drag_changed(active: bool) -> void:
 		_hint.text = "按住人物左右拖动转身"
 	elif data.get("worn", false):
 		_hint.text = "拖回左栏卸下　·　拖至右侧放在脚边"
+	elif gear.slot(data.id)=="杂":
+		_hint.text = "随身杂物　·　拖至右侧放在脚边"
+	elif Profile.kind(data.id)=="throw":
+		_hint.text = "每格携带一袋　·　各袋余量分别保留"
+	elif gear.can_swap_quiver(data.id, gear.equipped_slot(data.id)):
+		_hint.text = "拖到原携行格换袋　·　两袋余箭分别保留"
 	elif gear.worn(data.id):
-		_hint.text = "同款已穿戴　·　可将这件放在脚边"
+		_hint.text = "备用物品　·　拖至右侧放在脚边"
 	elif gear.destination(data.id).is_empty():
 		_hint.text = "携行已满　·　拖到指定格位替换"
 	else:
@@ -267,16 +262,16 @@ func _accepts(_point: Vector2, data: Variant, zone: String) -> bool:
 			or not book.visible or book.section != "items" or not data.get("worn") is bool:
 		return false
 	var id: String = data.get("id","")
-	if not gear.table.has_item(id) or (not gear.worn(id) if data.worn else gear.bag.count(id) < 1):
+	if not gear.table.has_item(id) or (gear.hero.equip.get(data.get("slot",""))!=id if data.worn else gear.bag.count(id) < 1):
 		return false
 	if zone == "ground":
 		return true
 	if zone == "bag":
 		return data.worn
-	if data.worn or gear.worn(id):
+	if data.worn:
 		return false
 	var dest := _destination(id) if zone == "model" else zone
-	return book._slots.has(dest) and gear.bag.can_equip("player", dest, id)
+	return book._slots.has(dest) and gear.can_wear(id,dest)
 
 
 func _destination(id: String) -> String:
@@ -296,29 +291,29 @@ func _commit(data: Dictionary, zone: String) -> void:
 		return
 	var id: String = data.id
 	if zone == "ground":
-		book._send("drop", id, "worn" if data.worn else "loose")
+		book._send("drop", id, data.slot if data.worn else "loose")
 	elif zone == "bag":
-		book._send("take_off", id)
+		book._send("take_off", id, data.slot)
 	else:
 		book.selected = id
 		_loose = false
 		book._send("wear", id, zone)
 
 
-func select(id: String, keep_slot := false, extra := false) -> void:
+func select(id: String, keep_slot := false, extra := false, selected_slot := "") -> void:
 	if not keep_slot:
 		book._replace = ""
 	_loose = extra
 	book.selected = id
 	for k in book._items:
-		UI.mark(book._items[k], id == k and not extra)
-	for k in _extra:
-		UI.mark(_extra[k], id == k and extra)
+		UI.mark(book._items[k], id == k and (not gear.worn(k) or extra))
 	var preview := gear.bag.equipped_by("player")
 	var detail: Control = book._detail
 	book._erase(detail)
 	var wearing := gear.worn(id) and not extra
 	var dest := _destination(id)
+	if wearing:
+		dest = selected_slot if gear.hero.equip.get(selected_slot)==id else gear.equipped_slot(id)
 	for key in book._slots:
 		UI.mark(book._slots[key], key == dest and not extra)
 	if id.is_empty():
@@ -329,29 +324,39 @@ func select(id: String, keep_slot := false, extra := false) -> void:
 		return
 	var item := gear.table.get_item(id)
 	var slot := gear.slot(id)
+	if item.kind=="misc":
+		book.fit_model(book._preview, preview, "")
+		book._label(detail, gear.display_name(id), 0, 0, 205, 38, 24, Ink.GOLD)
+		book._label(detail, "随身杂物", 196, 2, 101, 37, 15, Ink.MUTED, RIGHT)
+		book._label(detail, "数量  %d　　 负重  %.2f" % [gear.bag.count(id),item.weight], 0, 43, 295, 27, 16, Ink.TEXT)
+		book._note(detail,item.description,0,83,294,66,16,Ink.TEXT)
+		book._label(detail,"市价  %d 钱" % gear.price(id),0,157,295,33,17,Ink.GOLD)
+		_current_stats(detail)
+		return
 	var weapon: bool = item.kind == "weapon"
 	var worn_name: String = preview.get(dest, "")
 	var full := dest.is_empty() and weapon
 	var show := dest if not full else (gear.equipped_slot(gear.primary()) if gear.primary() != "" else "武1")
 	if not wearing:
 		preview[show] = id
-	book.fit_model(book._preview, preview, id)
+	var left := gear.slot_count(dest) if wearing else gear.arrow_count(id,false)
+	book.fit_model(book._preview, preview, id, null, show, left)
 	var req: int = item.strength
-	var dur := gear.condition(id, wearing)
 	var act := "卸下" if wearing else ("替换" if worn_name != "" else "穿戴")
 	if not wearing and weapon:
 		act = "先选携行格" if full else ("替换第%s格" if worn_name != "" else "携带至第%s格") % dest.right(1)
-	if extra:
-		act = "同款已穿戴"
+	var swap := extra and gear.can_swap_quiver(id, dest)
+	if swap:
+		act = "换用这袋箭" if Profile.kind(id)=="arrows" else "换用这袋标枪"
 	var power := int(gear.hero.strength)
-	var title: Label = book._label(detail, "箭袋" if Profile.kind(id)=="arrows" else item.name, 0, 0, 191, 38, 24, Ink.GOLD)
+	var title: Label = book._label(detail, gear.display_name(id), 0, 0, 191, 38, 24, Ink.GOLD)
 	title.add_theme_font_override("font", Ink.font("serif"))
 	book._label(detail, "%s · %s" % [Gear.LABELS[slot], book.TIER[item.tier]], 187, 2, 110, 37, 15, Ink.MUTED, RIGHT)
-	var cap := "耐久  %d%%" % dur
-	if Profile.kind(id) == "arrows":
-		cap += "　余箭 %d" % gear.arrow_count(id, wearing)
-	book._label(detail, cap, 0, 43, 196, 27, 15, book.WARN if dur < 80 else Ink.TEXT)
-	book._label(detail, "负重  %.2f" % item.weight, 183, 43, 114, 27, 15, Ink.TEXT, RIGHT)
+	var cap := "备用  %d 件" % gear.bag.count(id) if wearing else "数量  %d 件" % gear.bag.count(id)
+	if Profile.capacity(id)>0:
+		cap = gear.ammo_caption(id,dest) if wearing else "下一袋  %d / %d 支" % [left,Profile.capacity(id)]
+	book._label(detail, cap, 0, 43, 187, 27, 15, Ink.TEXT).name = "PieceQuantity"
+	book._label(detail, "负重  %.2f" % gear.piece_weight(id,left), 183, 43, 114, 27, 15, Ink.TEXT, RIGHT)
 	var stats := gear.effect_text(id) if weapon else "护头 %d　　 护身 %d　　 护腿 %d" % [item.head, item.body, item.leg]
 	var lines: Label = book._note(detail, stats, 0, 78, 298, 48, 15, Ink.TEXT)
 	lines.name = "PieceStats"
@@ -363,12 +368,17 @@ func select(id: String, keep_slot := false, extra := false) -> void:
 	var sub := "穿戴中" if wearing else "试穿中"
 	if weapon:
 		sub = "携行 " + dest.right(1) if wearing else ("四格已满" if full else "携行预览")
+	if wearing and Profile.kind(id)=="throw":
+		sub += "　此袋 %d 支" % left
 	if not wearing and worn_name != "":
-		sub = "现用 " + str(gear.table.get_item(worn_name).name)
+		sub = "现用 " + gear.display_name(worn_name)
+	if extra:
+		sub = ("身上余 %d 支" % gear.arrow_count(id)) if Profile.kind(id) == "arrows" else ("可分格携带" if Profile.kind(id)=="throw" else "行囊备用")
 	book._label(detail, sub, 0, 122, 164, 29, 15, Ink.MUTED)
 	book._label(detail, "力量 %d / 需求 %d" % [power,req], 155, 122, 142, 29, 15, book.WARN if power < req else Ink.TEXT, RIGHT)
 	var use: Button = book._button(detail, "Wear", act, 0, 159, 296, 42,
-			book._send.bind("take_off" if wearing else "wear", id, dest), true, full or extra)
+			book._send.bind("take_off" if wearing else "wear", id, dest), true, full or (extra and not gear.can_wear(id,dest)))
+	use.visible = not extra or swap or Profile.kind(id)=="throw"
 	UI.open_button(use, true, 20)
 	use.draw.connect(func():
 		var line := Ink.BRASS if use.disabled else Ink.GOLD

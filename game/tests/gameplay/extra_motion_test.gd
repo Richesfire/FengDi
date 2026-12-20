@@ -30,14 +30,14 @@ func _run() -> void:
 
 
 func _sync() -> void:
-	_kit.equip(_gear.rack(), _gear.primary() if _gear.drawn != "empty" else "", "", _gear.arrow_id(), _gear.quiver, false)
+	_kit.equip(_gear.rack(), _gear.primary() if _gear.drawn != "empty" else "", "", _gear.arrow_id(), _gear.quiver, false, _gear.throw_bags())
 
 
 func _pay(id: String, ammo: String) -> Dictionary:
 	if not _gear.consume_ranged(id, ammo):
 		return {}
 	_commits += 1
-	return {"rack":_gear.rack(), "arrows":_gear.arrow_id()}
+	return _gear.shot_receipt()
 
 
 func _shortcut(kind: String) -> void:
@@ -83,13 +83,30 @@ func _hands() -> void:
 	await create_timer(0.27).timeout
 	_check(_hero.is_blocking and _hero.weapon_hitbox.disabled and _kit._attacks.get_node("block_up").animation == "fd_fist_block", "统一格挡")
 	await _shot("Guard", Vector3(1.5, 1.56, -3.1))
+	_dummy.global_position = _hero.global_position - _hero.combat_facing() * 2.0
+	_check(_hero.try_block_incoming("up", 62, _dummy).is_empty(), "统一拳防不能挡背后")
+	_dummy.global_position = _hero.global_position + _hero.combat_facing() * 2.0
 	var serial := 63
 	for dir in moves:
 		serial += 1
 		_check(_hero.try_block_incoming(dir, serial, _dummy) == "up" and _hero.try_block_incoming(dir,serial,_dummy) == "", "统一格挡且同次去重 " + dir)
+	_dummy.global_position = Vector3(40, 0, 40)
 	_button(false, MOUSE_BUTTON_RIGHT)
 	await create_timer(0.6).timeout
 	_check(_hero.kit_ready() and _gear.drawn == "empty" and _kit.rig.socket_for(SWORD) == "Hips", "依旧空手")
+
+
+func _check_nocked(label: String) -> void:
+	var rig := _kit.rig
+	var bow := rig.parts[BOW] as Node3D
+	var arrow := rig.fetched
+	var axis := rig.hand().direction_to(rig.hand(true))
+	_check(arrow.visible and arrow.global_basis.x.angle_to(axis) < deg_to_rad(.25)
+			and arrow.global_position.distance_to(rig.hand()) < .002, "实景箭杆对齐两手 " + label)
+	var close := bow.get_child_count() == 2
+	for line: Node3D in bow.get_children():
+		close = close and line.visible and line.to_global(Vector3.RIGHT).distance_to(arrow.global_position) < .003
+	_check(close, "弓弦两端都扣在箭尾 " + label)
 
 
 func _shoot() -> void:
@@ -98,7 +115,7 @@ func _shoot() -> void:
 	_button(true)
 	_button(false)
 	_check(not _kit.busy() and not _kit.permits_melee(), "缺箭不启动")
-	_check(_gear.add(ARROWS, 92, 2) and _gear.put_on(ARROWS), "装两支余箭")
+	_check(_gear.add(ARROWS, 2) and _gear.put_on(ARROWS), "装两支余箭")
 	_sync()
 	_button(true)
 	_button(false)
@@ -110,7 +127,14 @@ func _shoot() -> void:
 	await create_timer(1.82).timeout
 	_check(_kit.ranged.phase == "hold" and _kit.rig.fetched.visible and _commits == 0, "按住不扣")
 	_check(not _kit.start_ranged() and _hero.weapon_hitbox.disabled, "保持时不能叠加")
+	_check_nocked("步弓")
 	await _shot("Bow", Vector3(3.2, 1.78, -2.18), 1.19)
+	Input.action_press("move_forward")
+	await _frame(14)
+	_check(_hero.is_moving and _kit.ranged.phase == "hold", "搭箭时仍可移动")
+	_check_nocked("行进")
+	Input.action_release("move_forward")
+	await _frame(8)
 	_button(true, MOUSE_BUTTON_RIGHT)
 	_button(false, MOUSE_BUTTON_RIGHT)
 	_button(false)
@@ -160,8 +184,10 @@ func _shoot() -> void:
 
 
 func _throw() -> void:
-	_check(_gear.add(THROW) and _gear.put_on(THROW) and _gear.add(THROW), "投掷一件，备用一件")
+	_check(_gear.add(THROW) and _gear.put_on(THROW) and _gear.add(THROW) and _gear.put_on(THROW) and _gear.add(THROW), "双袋在身，一袋备用")
 	_sync()
+	_check(_gear.ready_count()==10 and _kit.rig.cases.size()==2 and _kit.rig.parts[THROW].visible,"两袋共十支")
+	_check(_reserve_count()==9,"手持一支，背上九支")
 	_button(true)
 	await create_timer(0.71).timeout
 	_check(_kit.ranged.phase == "hold" and _gear.worn(THROW) and _commits == 2, "保持投掷")
@@ -176,10 +202,32 @@ func _throw() -> void:
 	await create_timer(0.64).timeout
 	_check(_kit.ranged.phase == "release" and _commits == 2, "松手未交接，实物仍在")
 	await create_timer(0.28).timeout
-	_check(_commits == 3 and not _gear.worn(THROW) and not _kit.rig.parts[THROW].visible, "投出隐藏")
-	await create_timer(1.1).timeout
-	_check(not _kit.busy() and _kit.unarmed() and _gear.bag.count(THROW) == 1 and _gear.drawn == "empty", "只消耗一件，收势后空手")
+	_check(_commits == 3 and _gear.ready_count()==9 and not _kit.rig.parts[THROW].visible and _reserve_count()==9, "离手扣一支，收势时不复制")
+	await create_timer(1.91).timeout
 	_check(_practice.count("强掷") == 1 and _hero.weapon_hitbox.disabled, "投掷命中无剑判定")
+	for n in range(9,0,-1):
+		_check(not _kit.busy() and _kit.held=="throw" and _gear.ready_count()==n and _reserve_count()==n-1,"手与背余量一致 "+str(n))
+		_check(_kit.rig.cases.size()==(2 if n>5 else 1), "耗尽去除空袋 "+str(n))
+		_button(true)
+		_button(false)
+		var reached := false
+		for step in 230:
+			await physics_frame
+			if _kit._main and _kit._main.kind=="throw" and not _kit._main.attached:
+				reached = _kit.rig.socket_for(THROW)=="UpperChest"
+			if not _kit.busy() and _gear.ready_count()<n:
+				break
+		_check(reached==(n>1) and _commits==13-n,"重新探背，无重复扣款 "+str(n))
+	_check(_kit.unarmed() and _gear.bag.count(THROW)==1 and _gear.drawn=="empty" and _kit.rig.cases.is_empty(),"两袋耗尽停手，不自动拆行囊备用")
+
+
+func _reserve_count() -> int:
+	var n := 0
+	for bag in _kit.rig.cases:
+		var bundle := bag.get_node_or_null("Reserve") as MultiMeshInstance3D
+		if bundle and bundle.visible:
+			n += bundle.multimesh.visible_instance_count
+	return n
 
 
 func _mounted() -> void:
@@ -192,12 +240,15 @@ func _mounted() -> void:
 	if not _hero.riding:
 		return
 	_check(_gear.add(ARROWS) and _gear.put_on(ARROWS) and _gear.draw(BOW), "换弓和整袋")
-	_gear.quiver = "back"
+	_gear.quiver = "rear"
 	_sync()
 	_button(true)
 	await create_timer(1.89).timeout
 	_check(_kit.ranged.phase == "hold" and _hero.riding and _hero.blend_node.filter_enabled, "骑射保持下半身姿势")
+	_check_nocked("骑射")
+	var mounted_cam: Vector3 = _hero._cam_base_marker_pos()
+	_check(_hero.camera_3d.position.is_equal_approx(Vector3(_hero.ranged_camera.x,mounted_cam.y,mounted_cam.z)), "骑射保留骑乘高度和距离，箭袋让出视线")
 	await _shot("Mounted", Vector3(4.9, 2.91, -4.38), 1.54)
 	_button(false)
 	await create_timer(1.22).timeout
-	_check(_commits == 4 and _gear.arrow_count(ARROWS) == 29 and _hero.riding and _hero.kit_ready(), "骑乘松开只扣一支")
+	_check(_commits == 13 and _gear.arrow_count(ARROWS) == 29 and _hero.riding and _hero.kit_ready(), "骑乘松开只扣一支")

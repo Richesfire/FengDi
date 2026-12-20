@@ -111,7 +111,7 @@ func _purchase() -> void:
 	check(not sheet.cargo.visible and not sheet.display_cart(_world,1),"不得在城里打开任意车")
 	await _shot("PartyWaiting")
 	await _tap(KEY_ESCAPE)
-	check(_game.execute("","take_off",COAT).ok and _game.gear.add(COAT,63),"准备两件不同耐久的布衣")
+	check(_game.execute("","take_off",COAT).ok and _game.gear.add(COAT),"准备两件同款布衣")
 	_ctl._apply(false,true)
 
 
@@ -190,7 +190,7 @@ func _interact() -> void:
 	check(sheet.cargo.number==1 and sheet.cargo.visible,"方向键不换车")
 	var before := _game.total_load()
 	await _click("Load_"+COAT,sheet)
-	check(_game.train.quantity(1,COAT)==1 and _game.train.condition(1,COAT)==63 and _game.train.quantity(2,COAT)==0 and is_equal_approx(_game.total_load(),before),"只放入目标车，保留耐久与重量")
+	check(_game.train.quantity(1,COAT)==1 and _game.gear.bag.count(COAT)==1 and _game.train.quantity(2,COAT)==0 and is_equal_approx(_game.total_load(),before),"只放入目标车，数量与重量守恒")
 	await _shot("WagonCargo")
 	await _tap(KEY_F)
 	check(not _world.sheet_open and _hero.is_processing_input() and not _hero.riding,"F 关闭后不误触上马")
@@ -200,7 +200,7 @@ func _interact() -> void:
 	await _tap(KEY_F)
 	check(sheet.cargo.visible and sheet.cargo.number==2 and not sheet.find_child("Unload_"+COAT,true,false),"第二辆车内没有第一辆车的货")
 	await _click("Load_"+COAT,sheet)
-	check(_game.train.condition(2,COAT)==100 and _game.train.condition(1,COAT)==63 and _game.gear.bag.count(COAT)==0,"实点第二车装货")
+	check(_game.train.quantity(2,COAT)==1 and _game.train.quantity(1,COAT)==1 and _game.gear.bag.count(COAT)==0,"实点第二车装货")
 	await _tap(KEY_ESCAPE)
 	check(not _world.sheet_open and not _world.pause_menu.visible,"Esc 返回场景")
 	await _tap(KEY_F)
@@ -218,7 +218,7 @@ func _interact() -> void:
 	check(not _world.sheet_open and _game.train.quantity(2,COAT)==0 and _game.gear.bag.count(COAT)==1,"离开车身旧点击不能转移货物")
 	check(_game.execute("","wear",COAT).ok,"穿回取出的衣装")
 	_ctl._apply(false,true)
-	print("[随军] 第 1 车耐久 ",_game.train.condition(1,COAT)," 第 2 车货量 ",_game.train.quantity(2,COAT))
+	print("[随军] 第 1 车货量 ",_game.train.quantity(1,COAT)," 第 2 车货量 ",_game.train.quantity(2,COAT))
 
 
 func _march() -> void:
@@ -387,15 +387,15 @@ func _travel_check() -> void:
 	var place := _world.recruit_street.place
 	var delta: Vector3 = _first.global_position-place.center
 	check(_line.waiting and _line.cars.size()==2 and _ctl.town().name=="栎阳" and delta.z>place.half and delta.x>20.0,"去栎阳后停靠在瓮城侧门外")
-	check(_game.train.condition(1,COAT)==63 and _line.target()==0,"跨城保留货物，在城内仍不可打开")
+	check(_game.train.quantity(1,COAT)==1 and _line.target()==0,"跨城保留货物，在城内仍不可打开")
 	var p := _first.global_position
 	await _stand(p+Vector3(2.5,0,1.0),p)
 	await _tap(KEY_F)
 	check(_world.sheet_open and _world.sheet_panel.cargo.number==1,"从新城出门找到原车")
 	await _click("Unload_"+COAT,_world.sheet_panel)
-	check(_game.gear.condition(COAT,false)==63 and _game.train.quantity(1,COAT)==0,"换城后从原车实际取回同件衣物")
+	check(_game.gear.bag.count(COAT)>=1 and _game.train.quantity(1,COAT)==0,"换城后从原车实际取回同件衣物")
 	await _tap(KEY_F)
-	print("[随军] 栎阳车位相对城心 ",delta," 货物取回耐久 ",_game.gear.condition(COAT,false))
+	print("[随军] 栎阳车位相对城心 ",delta," 货物取回数量 ",_game.gear.bag.count(COAT))
 
 
 func _town_check() -> void:

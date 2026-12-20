@@ -21,7 +21,7 @@ func _initialize() -> void:
 	_slots()
 	_full_t4()
 	_armor_value()
-	_durability()
+	_legacy_gear()
 	_strength()
 	_sell()
 	_weapons()
@@ -74,10 +74,10 @@ func soldier(str_: int = 0) -> Dictionary:
 func _signature() -> void:
 	var e := Equip.new()
 	for fn in ["load_tables", "equip", "unequip", "get_in_slot", "armor_value", "total_weight",
-			"check_strength", "durability_tick", "sell_price", "to_dict", "from_dict"]:
+			"check_strength", "sell_price", "to_dict", "from_dict"]:
 		ok(e.has_method(fn), "有合同函数 %s" % fn)
 	# 扩展
-	for fn in ["can_equip", "modifiers", "durability", "set_strength"]:
+	for fn in ["can_equip", "modifiers", "set_strength"]:
 		ok(e.has_method(fn), "有扩展函数 %s" % fn)
 
 
@@ -85,7 +85,7 @@ func _signature() -> void:
 func _load() -> void:
 	var e := Equip.new()
 	ok(e.load_tables(DATA), "load_tables(equipment.json) 成功")
-	ok(e.item_count() == 55, "共 55 件（护甲 33 + 武器 22，实际 %d）" % e.item_count())
+	ok(e.item_count() == 56, "共 56 件（护甲 33 + 武器 22 + 杂物 1，实际 %d）" % e.item_count())
 	ok(e.has_item("qin_body_t4"), "有 qin_body_t4（秦·札甲）")
 	ok(e.has_item("w_sword_t1"), "有 w_sword_t1")
 	ok(not e.has_item("没有这件"), "没有的 id → has_item false")
@@ -172,35 +172,16 @@ func _armor_value() -> void:
 	ok(near(e.total_weight(empty), 0.0, 0.001), "什么都没穿 → 负重 0")
 
 
-# 6) 耐久：0 时防护 ×0.5；挨打掉耐久；每件每场最多 −3
-func _durability() -> void:
+# 6) 旧装备记录不改变当前防护。
+func _legacy_gear() -> void:
 	var e = fresh()
 	var s := soldier(9)
 	e.equip(s, "身", "qin_body_t4")
 	e.equip(s, "肩", "qin_shoulder_t4")
 	e.equip(s, "手", "qin_arm_t4")
-	ok(e.durability(s, "身") == 100, "新穿的耐久 100")
-	ok(near(e.armor_value(s, "身"), 42.0, 0.001), "磨损前护身 42")
-
-	var d: Dictionary = s["equip"]
-	d["_dur"]["qin_body_t4"] = 0
-	ok(near(e.armor_value(s, "身"), 26.0, 0.001),
-		"耐久 0 → 身甲 32×0.5 + 完好肩甲 8 + 护臂 2 = 26（实际 %s）" % snappedf(e.armor_value(s, "身"), 0.01))
-	ok(e.durability(s, "身") == 0, "durability(身) = 0")
-
-	# 掉耐久：2 次命中 → 两件各 −1
-	var t := soldier(9)
-	e.equip(t, "身", "qin_body_t4")
-	e.equip(t, "手", "qin_arm_t4")
-	e.durability_tick(t, 2)
-	ok(e.durability(t, "身") == 99 and e.durability(t, "手") == 99, "2 次命中 → 两件各 99")
-	e.durability_tick(t, 30)
-	ok(e.durability(t, "身") == 96 and e.durability(t, "手") == 96,
-		"30 次命中 → 每件最多 −3（96 / 96）")
-	e.durability_tick(t, 0)
-	ok(e.durability(t, "身") == 96, "hits=0 不动")
-	e.durability_tick(t, 999)
-	ok(e.durability(t, "身") >= 93, "多次挨打不会变负（%d）" % e.durability(t, "身"))
+	ok(not s.equip.has("_dur") and not e.modifiers(s).has("durability"), "新穿戴只记槽位")
+	s.equip["_dur"] = {"qin_body_t4":0}
+	ok(near(e.armor_value(s, "身"), 42.0, 0.001), "旧档残值不降低护身")
 
 
 # 7) 需求力量：不足 → 该部位 ×0.6 且移动 −10%
@@ -223,13 +204,6 @@ func _strength() -> void:
 	ok(near(e.armor_value(s, "腿"), 16.6, 0.001),
 		"护腿 = 11×0.6 + 1 + 15×0.6 = 16.6（实际 %s）" % snappedf(e.armor_value(s, "腿"), 0.01))
 	ok(near(e.armor_value(s, "头"), 20.0, 0.001), "需求 0 的头盔不吃罚")
-
-	# 耐久 0 与力量不足叠乘
-	var d: Dictionary = s["equip"]
-	d["_dur"]["qin_body_t4"] = 0
-	d["_dur"]["qin_shoulder_t4"] = 0
-	ok(near(e.armor_value(s, "身"), 12.0 + 2.0, 0.001),
-		"耐久 0 + 力量不足 → 40×0.5×0.6 + 2 = 14（实际 %s）" % snappedf(e.armor_value(s, "身"), 0.01))
 
 	# 力量来源：equip._str > soldier.strength > skills["力"]
 	var q := {"equip": {}, "skills": {"力": 8}}
@@ -289,7 +263,7 @@ func _save_roundtrip() -> void:
 
 	var q := Equip.new()
 	q.from_dict(JSON.parse_string(JSON.stringify(d)))
-	ok(q.item_count() == 55, "往返后 55 件（实际 %d）" % q.item_count())
+	ok(q.item_count() == 56, "往返后 56 件（实际 %d）" % q.item_count())
 	ok(q.get_item("qin_body_t6") == e.get_item("qin_body_t6"), "往返后 qin_body_t6 一字不差")
 
 	var empty := Equip.new()
@@ -309,11 +283,7 @@ func _party_integration() -> void:
 	ok(not s.is_empty(), "party 里招到一个人")
 	ok(e.equip(s, "身", "qin_body_t3"), "给他穿 T3 身甲（写 soldier.equip）")
 	e.equip(s, "武1", "w_spear_t2")
-	ok(int(s["equip"]["_dur"]["qin_body_t3"]) == 100, "耐久记在 equip._dur 里")
-
-	# 耐久掉一点，走 party 的存档往返
-	e.durability_tick(s, 5)
-	var before: int = e.durability(s, "身")
+	ok(not s.equip.has("_dur"), "仅保存实际穿戴")
 	var dump: Variant = JSON.parse_string(JSON.stringify(p.to_dict()))
 	var q := Party.new()
 	q.load_table(TROOPS)
@@ -322,10 +292,9 @@ func _party_integration() -> void:
 	var s2: Dictionary = q.get_soldier(str(s["id"]))
 	ok(not s2.is_empty(), "取回那个人")
 	ok(str(item_in(e, s2, "身")["id"]) == "qin_body_t3", "装备还在身上（party 原样保存 equip）")
-	ok(e.durability(s2, "身") == before, "耐久也保住了（%d）" % before)
 	ok(near(e.total_weight(s2), 2.66 + 2.5, 0.01), "负重 2.66+2.5 = 5.16（实际 %s）" % snappedf(e.total_weight(s2), 0.01))
 
 	# 脱掉再存
 	e.unequip(s2, "武1")
 	ok(item_in(e, s2, "武1").is_empty(), "武1 脱掉了")
-	ok(not s2["equip"]["_dur"].has("w_spear_t2"), "脱下来的武器不再留耐久记录")
+	ok(not s2.equip.has("_dur"), "读档脱换不产生额外记录")

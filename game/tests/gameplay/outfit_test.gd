@@ -91,15 +91,13 @@ func _run() -> void:
 	_check(gear.remove("qin_shoulder_t6") and gear.worn("qin_body_t6") and gear.incoming() > shoulder_cost, "只卸披膊，身甲保留，防护减少")
 	_check(gear.put_on("qin_shoulder_t6") and is_equal_approx(gear.incoming(), shoulder_cost), "重穿肩甲恢复防护")
 	var cost := gear.incoming()
-	gear.damage_worn(3)
 	var last := "qin_body_t6"
-	_check(gear.condition(last) == 97 and gear.remove(last) and gear.put_on(last) and gear.condition(last) == 97, "脱换不恢复耐久")
-	_check(gear.remove(last) and gear.add(last, 22) and gear.put_on(last) and gear.condition(last) == 22 and gear.condition(last, false) == 97, "同款耐久独立")
-	_check(gear.repair(last) and gear.condition(last) == 80 and not gear.repair(last), "工坊修至八成")
+	_check(gear.remove(last) and gear.add(last) and gear.bag.count(last) == 2, "同款散件合并计数")
+	_check(gear.put_on(last) and gear.bag.count(last) == 1 and is_equal_approx(cost, gear.incoming()), "取出一件后保留同款备用件")
 	var original := gear.snapshot()
 	var data: Dictionary = JSON.parse_string(JSON.stringify(original, "", true, true))
 	_check(gear.restore(data), "存档解析")
-	_check(gear.snapshot() == original, "恢复后库存与逐件耐久")
+	_check(gear.snapshot() == original, "恢复后库存与装备位")
 	_check(is_equal_approx(cost, gear.incoming()), "恢复后防护")
 	_check(gear.sell(last, 2) and not gear.sell(last, 2) and gear.worn(last), "不出售身上装备")
 	_check(gear.movement() == 0.9 and gear.incoming() < 1.0 and gear.weight() > 25.0, "负重、力量和防护")
@@ -112,13 +110,13 @@ func _run() -> void:
 	legacy.used = {"qin_body_t4":[62]}
 	legacy.equipped = {"身":"qin_body_t5"}
 	legacy.dur = {"qin_body_t5":71}
-	_check(gear.restore(legacy) and gear.worn("qin_shoulder_t5") and gear.condition("qin_shoulder_t5") == 71, "旧档已穿披膊保留磨损")
-	_check(gear.bag.count("qin_shoulder_t4") == 2 and gear.condition("qin_shoulder_t4", false) == 62, "散件成对拆分")
+	_check(gear.restore(legacy) and gear.worn("qin_shoulder_t5") and not gear.snapshot().has("dur"), "旧档已穿披膊保留并移除旧字段")
+	_check(gear.bag.count("qin_shoulder_t4") == 2 and not gear.snapshot().has("used"), "散件成对拆分")
 	var split := gear.snapshot()
 	_check(gear.restore(split) and gear.snapshot() == split and legacy.stock.size() == 1, "二次读档不增发，不改入参")
 	var train := preload("res://scripts/army/wagon_train.gd").new()
 	var cargo := {"gear":legacy,"v":2,"carts":2,"food":[],"cargo":{"2":{"qin_body_t6":[93, 35]}}}
-	_check(train.restore(cargo, gear, []) and train.condition(2, "qin_shoulder_t6") == 35 and train.quantity(2, "qin_shoulder_t6") == 2 and is_equal_approx(train.weight(), 10.64), "按原车和每件耐久拆分，重量守恒")
+	_check(train.restore(cargo, gear, []) and train.quantity(2, "qin_body_t6") == 2 and train.quantity(2, "qin_shoulder_t6") == 2 and is_equal_approx(train.weight(), 10.64), "按原车和件数拆分，重量守恒")
 	cargo.gear = split
 	cargo.cargo = train.manifest()
 	_check(train.restore(cargo, gear, []) and train.manifest() == cargo.cargo, "再次读取车上散件不重复拆分")

@@ -14,8 +14,6 @@ const March := preload("res://scripts/army/march.gd")
 const Money := preload("res://scripts/items/economy.gd")
 const Ground := preload("res://scripts/items/ground_stock.gd")
 const Train := preload("res://scripts/army/wagon_train.gd")
-const CART_PRICE := 600
-const PACK_PRICE := 150
 const HERO_MAX := 6
 const LEGACY := "taiwei"
 const QUICK := ["quiver", "shield", "draw", "select_extra"]
@@ -120,7 +118,7 @@ func origin_options() -> Array:
 	for entry in result:
 		var kit := PackedStringArray()
 		for id in _starting.get(entry.id, []):
-			kit.append(gear.table.get_item(id).name.trim_prefix("秦·"))
+			kit.append(gear.display_name(id).trim_prefix("秦·"))
 		entry["kit"] = "、".join(kit) if not kit.is_empty() else "无随身行装"
 	return result
 
@@ -342,33 +340,34 @@ func _debit(amount: int) -> bool:
 
 
 ## 位置与可达性由主世界提供。落地只搬移实物，绝不进入辎重或商铺。
-func drop_piece(id: String, on_body: bool, lon: float, lat: float) -> Dictionary:
+func drop_piece(id: String, on_body: bool, lon: float, lat: float, slot := "") -> Dictionary:
 	if active_battle or rules.origin == "":
 		return _no("当前无法丢弃物品")
-	if not ground.place(gear, id, on_body, lon, lat):
+	if not ground.place(gear, id, on_body, lon, lat, slot):
 		return _no("物品或落点已改变")
-	return _ok("已放下%s，靠近按 F 捡回" % gear.table.get_item(id).name)
+	return _ok("已放下%s，靠近按 F 捡回" % gear.display_name(id))
 
 
 func collect_piece(key: int) -> Dictionary:
 	if active_battle or rules.origin == "" or not ground.pieces.has(key):
 		return _no("当前无法拾取")
-	var row := gear.table.get_item(ground.pieces[key].id)
-	if gear.weight() + float(row.weight) > personal_capacity() * March.OVERLOAD_HARD + 0.000001:
+	var id: String = ground.pieces[key].id
+	var mass := gear.piece_weight(id, ground.pieces[key].left)
+	if gear.weight() + mass > personal_capacity() * March.OVERLOAD_HARD + 0.000001:
 		return _no("行囊过重，腾出一些余量再捡")
 	if not ground.recover(gear, key):
 		return _no("物品已不在原处")
-	return _ok("已捡回%s" % row.name)
+	return _ok("已捡回%s" % gear.display_name(id))
 
 
-## 仅由主场景在实体马车交互中调用。逐车核对库存、载重与耐久。
+## 仅由主场景在实体马车交互中调用。逐车核对库存、载重与余箭。
 func transfer_cargo(number: int, id: String, put: bool) -> Dictionary:
 	if active_battle:
 		return _no("交战中无法装卸马车")
 	var reason := train.move_item(gear, number, id, put, personal_capacity() * March.OVERLOAD_HARD)
 	if reason != "":
 		return _no(reason)
-	var title: String = gear.table.get_item(id).name
+	var title: String = gear.display_name(id)
 	return _ok("%s已装上第 %d 辆马车" % [title, number] if put else "已取回%s" % title)
 
 
@@ -431,26 +430,20 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 				return _no("行囊已满，可先把散件装车" if carts > 0 else "行囊已满，可在市集购买驮具或马车")
 			if gear.buy(id):
 				practice("交易", 0.5)
-				return _ok("购入%s，可在行囊中穿戴" % gear.table.get_item(id).name)
+				return _ok("已购入%s" % gear.display_name(id))
 		"sell":
 			var income := gear.resale(id, effective("交易"))
 			if gear.sell(id, effective("交易")):
 				practice("交易", 0.5)
-				return _ok("售出%s，得 %d 钱" % [gear.table.get_item(id).name, income])
+				return _ok("售出%s，得 %d 钱" % [gear.display_name(id), income])
 		"wear":
 			if gear.slot(id) in Gear.SLOTS and gear.destination(id) == "" and arg == "":
 				return _no("携行四格已满，请先选择要替换的一格")
 			if gear.put_on(id, arg):
-				return _ok(("已携带%s" if gear.slot(id) in Gear.SLOTS else "已穿戴%s") % gear.table.get_item(id).name)
+				return _ok(("已携带%s" if gear.slot(id) in Gear.SLOTS else "已穿戴%s") % gear.display_name(id))
 		"take_off":
-			if gear.remove(id):
-				return _ok("已卸下%s" % gear.table.get_item(id).name)
-		"repair":
-			var bill := gear.repair_price(id)
-			if gear.repair(id):
-				practice("工机")
-				return _ok("已整修至八成，花费 %d 钱" % bill)
-			return _no("钱不足" if bill > money.gold else "耐久已达八成")
+			if gear.remove(id, arg):
+				return _ok("已卸下%s" % gear.display_name(id))
 		"craft", "upgrade":
 			var cost := upgrade_price(arg)
 			if count < 1 or count > armies.available(id) or arg not in armies.branches(id) or cost <= 0:
@@ -463,6 +456,7 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 					return _no("盘缠不足，每套需要 %d 钱" % cost)
 				money.gold -= cost * count
 				uniforms[arg] = stock+count
+				practice("工机", sqrt(float(count)))
 				return _ok("已打造 %d 套%s军装，花费 %d 钱" % [count,armies.template(arg).name,cost*count])
 			if stock < count:
 				return _no("请先在铁匠铺打造对应军装")
@@ -483,11 +477,11 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 				practice("后勤", 0.5)
 				return _ok("备下%s，现有 %d 种军粮" % [money.food_name(id), food.size()])
 		"cart":
-			if carts < Train.MAX_CARTS and _debit(CART_PRICE):
+			if carts < Train.MAX_CARTS and _debit(money.price_of("cart")):
 				train.count += 1
 				return _ok("马车已在城外候命。出城后对准车身，短按 F 装卸。")
 		"pack":
-			if not pack and _debit(PACK_PRICE):
+			if not pack and _debit(money.price_of("pack")):
 				pack = true
 				return _ok("装好驮具，载重增加 15")
 		"gift":
@@ -504,7 +498,7 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 				return _ok("犒赏 %d 人，士气升至 %d" % [men, morale])
 		"draw":
 			if gear.draw(id):
-				return _ok("已收起" if id == "empty" else str(gear.table.get_item(id).name))
+				return _ok("已收起" if id == "empty" else str(gear.display_name(id)))
 			return _no("没有其他已携带的主手，可按 I 配置")
 		"shield":
 			if gear.switch_shield():
@@ -512,13 +506,13 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 			return _no("请先在携行格中装备盾牌")
 		"select_extra":
 			if gear.select_extra(id):
-				return _ok("已收起盾牌" if Gear.Profile.kind(id) == "shield" and not gear.use_shield else "已选用%s" % gear.table.get_item(id).name)
+				return _ok("已收起盾牌" if Gear.Profile.kind(id) == "shield" and not gear.use_shield else "已选用%s" % gear.display_name(id))
 			return _no("当前无法换用这件副手")
 		"quiver":
 			if gear.has_arrows():
-				gear.quiver = "back" if gear.quiver == "waist" else "waist"
+				gear.quiver = "rear" if gear.quiver == "waist" else "waist"
 				gear.revision += 1
-				return _ok("改从背后取箭" if gear.quiver == "back" else "改从腰间取箭")
+				return _ok("改从后腰取箭" if gear.quiver == "rear" else "改从腰侧取箭")
 		"pace":
 			fast = not fast
 			return _ok("独行时改用%s" % ("快马" if fast else "常速"))
@@ -571,6 +565,16 @@ func snapshot() -> Dictionary:
 		data["battle"] = battle.snapshot()
 	if not ground.pieces.is_empty():
 		data["drops"] = ground.pieces.values().duplicate(true)
+	var sizes := train.ammo_sizes()
+	if not sizes.is_empty():
+		data["cargo_sizes"] = sizes
+	if data.has("drops"):
+		var caps := {}
+		for row in data.drops:
+			if Gear.Profile.capacity(row.id) > 0:
+				caps[row.id] = Gear.full(row.id)
+		if not caps.is_empty():
+			data["drop_sizes"] = caps
 	var ammo := train.ammo_manifest()
 	if not ammo.is_empty():
 		data["cargo_ammo"] = ammo
@@ -614,7 +618,9 @@ func restore(data: Variant) -> bool:
 				or order.pay < bounds.x or order.pay > bounds.y:
 			return false
 	var found := Ground.new()
-	if not found.restore(data.get("drops", []), gear):
+	var caps: Variant = data.get("drop_sizes", {})
+	var legacy: bool = data.get("gear") is Dictionary and data.gear.get("v") in [1,2,3,4]
+	if not Gear.valid_sizes(caps) or not found.restore(data.get("drops", []), gear, legacy, caps):
 		return false
 	var politics := War.new(_clock, region, rules)
 	if not politics.restore(data.get("war")):

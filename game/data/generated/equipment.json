@@ -2,10 +2,9 @@
   "schema": 1,
   "generated_by": "tools/config/gen_equipment.py",
   "sources": {
-    "armor": "config/护甲属性表_秦.xlsx",
-    "weapon": "config/武器配置表.xlsx"
+    "items": "config/物品配置表.xlsx"
   },
-  "note": "修改护甲或武器工作簿后，运行 config/同步配置表.bat。",
+  "note": "改动物品配置表后运行 config/同步配置表.bat。",
   "slots": {
     "armor": [
       "头",
@@ -23,9 +22,6 @@
     ]
   },
   "rules": {
-    "armor_durability_max": 100,
-    "durability_battle_loss": "1–3 点/场（按被打中次数加权；本脚本不动，代码里做）",
-    "durability_zero_armor_mult": 0.5,
     "strength_short_armor_mult": 0.6,
     "strength_short_move_mult": 0.9,
     "sell_price": "基础价 × 0.5 × (1 + 交易 × 0.03)",
@@ -36,7 +32,8 @@
   "count": {
     "armor": 33,
     "weapon": 22,
-    "total": 55
+    "misc": 1,
+    "total": 56
   },
   "items": [
     {"kind": "armor", "id": "qin_helm_t1", "name": "秦·布巾", "slot": "头", "head": 4, "body": 0, "leg": 0, "weight": 0.25, "price": 20, "strength": 0, "tier": 1},
@@ -87,12 +84,13 @@
     {"id": "w_bow_t1", "name": "猎弓", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 70, "strength": 0, "combat": {"style": "bow", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_bow_t1"}},
     {"id": "w_bow_t2", "name": "角弓", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 210, "strength": 0, "combat": {"style": "bow", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_bow_t2"}},
     {"id": "w_bow_t3", "name": "强弓", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 0.8, "price": 630, "strength": 0, "combat": {"style": "bow", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_bow_t3"}},
-    {"id": "w_arrow_t1", "name": "箭（30 支）", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t1"}},
-    {"id": "w_arrow_t2", "name": "精箭（30 支）", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t2"}},
-    {"id": "w_arrow_t3", "name": "铁镞箭（30 支）", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t3"}},
-    {"id": "w_javelin_t1", "name": "掷矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t1"}},
-    {"id": "w_javelin_t2", "name": "铁掷矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t2"}},
-    {"id": "w_javelin_t3", "name": "重掷矛", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.2, "price": 40, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t3"}},
-    {"id": "w_crossbow_t1", "name": "木弩", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.7, "price": 210, "strength": 0, "combat": {"style": "crossbow", "shield_style": "", "thrust": false, "ride": false, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_crossbow_t1"}}
+    {"id": "w_arrow_t1", "name": "箭袋", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t1", "capacity": 30}},
+    {"id": "w_arrow_t2", "name": "精箭袋", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t2", "capacity": 30}},
+    {"id": "w_arrow_t3", "name": "铁镞箭袋", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 1.0, "price": 30, "strength": 0, "combat": {"style": "arrows", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_arrow_t3", "capacity": 30}},
+    {"id": "w_javelin_t1", "name": "掷矛", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 6.0, "price": 200, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t1", "capacity": 5}},
+    {"id": "w_javelin_t2", "name": "铁掷矛", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 6.0, "price": 200, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t2", "capacity": 5}},
+    {"id": "w_javelin_t3", "name": "重掷矛", "slot": "武", "kind": "weapon", "tier": 3, "head": 0, "body": 0, "leg": 0, "weight": 6.0, "price": 200, "strength": 0, "combat": {"style": "throw", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_javelin_t3", "capacity": 5}},
+    {"id": "w_crossbow_t1", "name": "木弩", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.7, "price": 210, "strength": 0, "combat": {"style": "crossbow", "shield_style": "", "thrust": false, "ride": false, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_crossbow_t1"}},
+    {"id": "misc_linen", "name": "麻布", "price": 18, "description": "成卷的粗麻布，可买卖、装车或丢在脚边。", "kind": "misc", "slot": "杂", "weight": 0.4, "tier": 1, "head": 0, "body": 0, "leg": 0, "strength": 0}
   ]
 }

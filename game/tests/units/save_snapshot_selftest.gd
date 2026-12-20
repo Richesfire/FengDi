@@ -93,7 +93,7 @@ func _equip_success() -> void:
 	ok(str(eq.get_in_slot(s, "身").get("id", "")) == "qin_body_t4", "装备账：身上是札甲")
 	ok(inv.count("qin_body_t4") == 0, "库存账：可分配数归 0")
 	ok(inv.equipped_by("s_1").get("身", "") == "qin_body_t4", "库存账：记着 s_1 穿着")
-	ok(int(s["equip"]["_dur"]["qin_body_t4"]) == 100, "耐久也是新装的 100")
+	ok(not s.equip.has("_dur"), "只记录装备格")
 
 	# 第二件给同一个人另一格？（甲只能进身，这里换成头盔 + 靴子）
 	inv.add_item("qin_helm_t4", 1)
@@ -109,12 +109,9 @@ func _equip_duplicate() -> void:
 	var s := soldier("s_1")
 	inv.add_item("qin_body_t4", 1)
 	inv.equip_to(s, "身", "qin_body_t4", eq)
-	eq.durability_tick(s, 5)
-	var dur_before: int = eq.durability(s, "身")
 	ok(bool(inv.equip_to(s, "身", "qin_body_t4", eq)), "同一件再穿一次 → 成功（幂等）")
 	ok(inv.count("qin_body_t4") == 0, "没有把库存扣成负数")
 	ok(inv.total("qin_body_t4") == 1, "总数还是 1")
-	ok(eq.durability(s, "身") == dur_before, "耐久没被重置（%d）" % dur_before)
 
 
 # 4) 失败：库存没货 → 两本账都不动
@@ -169,10 +166,9 @@ func _equip_rollback() -> void:
 	var u := soldier("s_3")
 	inv.add_item("qin_body_t4", 1)
 	inv.equip_to(u, "身", "qin_body_t4", eq)
-	eq.durability_tick(u, 3)
 	var before2 := j(u["equip"])
 	ok(not bool(inv.equip_to(u, "身", "qin_body_t6", eq)), "换 T6（库存没有）→ 失败")
-	ok(j(u["equip"]) == before2, "换装失败后身上还是原来那件 T4，耐久也还在（%s）" % j(u["equip"]))
+	ok(j(u["equip"]) == before2, "换装失败后身上还是原来那件 T4（%s）" % j(u["equip"]))
 	ok(inv.equipped_by("s_3").get("身", "") == "qin_body_t4", "库存账仍记着 T4")
 
 	# 5d 两件都买了：换装成功，旧的回库

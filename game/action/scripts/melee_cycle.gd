@@ -2,6 +2,7 @@ extends RefCounted
 ## 玩家、演武场和野战每个实体各有一个实例。只有物理步推进战斗时间。
 ## 动作片段服从同一节拍；镜头、走路、AI 思考时间不参与判定。
 const Rules := preload("res://action/scripts/block_rules.gd")
+const Mastery := preload("res://action/scripts/weapon_mastery.gd")
 const DIRECTIONS := ["left", "right", "up", "thrust"]
 # 起手、主段、收势、顺势再提。单位为秒，不包含玩家按住蓄势的停留。
 const TEMPO := {
@@ -19,8 +20,11 @@ const COMMIT := 0.15
 const BUFFER_OPEN := 0.25
 const FEINT_GRACE := 0.21
 
+signal guard_changed(raised: bool)
 var style := "back"
 var rate := 1.0
+var mastery := Mastery.new()
+var _form := 0.0
 var phase := "idle"
 var direction := ""
 var guard := ""
@@ -33,15 +37,28 @@ var queued_release := false
 # 连招窗口前的长按先记住方向，窗口开启前松手仍算一次过早的轻点。
 var _held_next := ""
 var pending_guard := ""
+# 每次举起即有独立编号，变招和同向续招也计入。serial 仍只对真正挥出的刀递增。
+var attempt := 0
 var serial := 0
 var _feint := 0.0
 
 
+func _pace(stage: String) -> float:
+	match stage:
+		"raise": return rate * (1.0 + Mastery.RAISE * _form)
+		"swing": return rate * (1.0 + Mastery.STRIKE * _form)
+		"recover": return rate * (1.0 + Mastery.RECOVER * _form)
+	return 1.0
+
+
 func _enter(next: String, state: String, seconds: float) -> void:
+	var toggled := (phase == "guard") != (next == "guard")
 	phase = next
 	clip = state
 	elapsed = 0.0
-	duration = seconds / rate if next in ["raise", "swing", "recover"] else seconds
+	duration = seconds / _pace(next)
+	if toggled:
+		guard_changed.emit(phase == "guard")
 
 
 func clear_input() -> void:
@@ -61,11 +78,13 @@ func reset() -> void:
 
 
 func begin(which: String, weapon: String, chain := false, midway := false) -> void:
+	attempt += 1
 	var from := direction
 	var feint := _feint > 0.0
 	clear_input()
 	guard = ""
 	style = weapon
+	_form = mastery.fraction(style)
 	direction = which
 	var pace: Vector4 = TEMPO[style]
 	var seconds := pace.x
@@ -152,6 +171,16 @@ func progress() -> float:
 func end_of_cut() -> float:
 	var window: Vector2 = Rules.STRIKE_WINDOWS[direction]
 	return window.y
+
+
+## 从当前姿势立即松手，到刃口不再有效还剩多久。蓄力时不预测玩家何时松手。
+func remaining_threat() -> float:
+	if phase == "raise":
+		var pace: Vector4 = TEMPO[style]
+		return duration - elapsed + pace.y * end_of_cut() / _pace("swing")
+	if phase == "swing":
+		return maxf(0.0, duration * end_of_cut() - elapsed)
+	return 0.0
 
 
 func live() -> bool:

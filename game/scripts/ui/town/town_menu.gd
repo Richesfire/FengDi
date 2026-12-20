@@ -5,7 +5,7 @@ signal dismissed
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const OPTIONS := [
 	["market", "市集", "选择商家"],
-	["forge", "铁匠铺", "整修与打造"],
+	["forge", "铁匠铺", "试装与打造"],
 	["army", "军务", "名册与犒赏"],
 	["inn", "客舍", "结识与邀约"],
 	["post", "驿站", "收发书信"],

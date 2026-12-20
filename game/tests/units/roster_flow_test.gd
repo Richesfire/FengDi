@@ -268,7 +268,7 @@ func _step3_card() -> void:
 		var cell: Variant = slots[slot]
 		ok(typeof(cell) == TYPE_DICTIONARY, "槽位 %s 是字典（空槽是 {}）" % str(slot))
 		if typeof(cell) == TYPE_DICTIONARY and not (cell as Dictionary).is_empty():
-			need_dict(cell, "槽位 %s 内容" % str(slot), ["id", "name", "need", "strength_ok", "durability"])
+			need_dict(cell, "槽位 %s 内容" % str(slot), ["id", "name", "need", "strength_ok"])
 
 	var armor := need_dict(card.get("armor", null), "card.armor", ["head", "body", "leg"])
 	for k in ["head", "body", "leg"]:

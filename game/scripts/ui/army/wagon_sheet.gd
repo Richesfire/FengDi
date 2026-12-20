@@ -149,8 +149,7 @@ func refresh(reset := false) -> void:
 		for id: String in _game.gear.ids:
 			var n := _game.gear.bag.count(id) if i == 0 else _game.train.quantity(number,id)
 			if n > 0:
-				var dur := _game.gear.condition(id,false) if i == 0 else _game.train.condition(number,id)
-				_add_row(i,id,n,dur)
+				_add_row(i,id,n)
 				total += n
 		if total == 0:
 			var empty := Control.new()
@@ -165,7 +164,7 @@ func refresh(reset := false) -> void:
 		_lists[i].set_deferred("scroll_vertical",before)
 
 
-func _add_row(side: int,id: String,n: int,dur: int) -> void:
+func _add_row(side: int,id: String,n: int) -> void:
 	var put := side == 0
 	var row := Control.new()
 	row.custom_minimum_size = Vector2(415,ROW-3)
@@ -182,17 +181,17 @@ func _add_row(side: int,id: String,n: int,dur: int) -> void:
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(icon)
 	else:
-		_label(row,"剑",3,3,42,42,21,GOLD,HORIZONTAL_ALIGNMENT_CENTER)
-	_label(row,item.name,54,0,191,25,16,INK)
-	var details := "负重 %.2f　耐久 %d%%" % [item.weight,dur]
-	if Profile.kind(id) == "arrows":
+		_label(row,item.name.left(1),3,3,42,42,21,GOLD,HORIZONTAL_ALIGNMENT_CENTER)
+	_label(row,_game.gear.display_name(id),54,0,191,25,16,INK)
+	var details := "每件负重 %.2f" % item.weight
+	if Profile.capacity(id) > 0:
 		var left := _game.gear.arrow_count(id, false) if put else _game.train.arrow_count(number, id)
-		details = "余箭 %d / 30　耐久 %d%%" % [left, dur]
-	_label(row,details,54,24,207,23,13,MUTED if dur>=80 else WARN)
+		details = "下一袋 %d / %d 支　重 %.2f" % [left, Profile.capacity(id), _game.gear.piece_weight(id, left)]
+	_label(row,details,54,24,207,23,13,MUTED)
 	_label(row,"× %d" % n,248,0,65,47,16,GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 	var action := _button(row,("Load_" if put else "Unload_") + id,"装车 →" if put else "← 取回",
 			Vector2(323,4),Vector2(89,39),_move.bind(number,id,put))
-	action.tooltip_text = "每次转移一件，优先取耐久较低的物品"
+	action.tooltip_text = "每次转移一件"
 
 
 func _move(index: int,id: String,put: bool) -> void:

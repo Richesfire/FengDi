@@ -1,0 +1,56 @@
+{
+  "currency": {
+    "unit": "钱",
+    "denom": 1,
+    "money_per_weight": 1000
+  },
+  "recruit": {
+    "min": 30,
+    "max": 80,
+    "base": 30,
+    "per_tier": 10,
+    "note": "05 §2 招募 30–80/人；这里按阶位线性 T1=30 … T6=80，与 troops.json 的 cost 同一条公式"
+  },
+  "upgrade": {
+    "base": 100,
+    "power": 2,
+    "note": "05 §2 升级到 T*n* = 100 × n²（T2=400、T4=1600、T6=3600）"
+  },
+  "gift_morale": {
+    "per_point_per_man": 20,
+    "note": "05 §2 给钱提士气 = 20 钱 × 点数 × 人数（40 人补 20 点 = 16000）"
+  },
+  "industry": [
+    {
+      "id": "workshop",
+      "name": "工坊",
+      "cost": 5000,
+      "income": 1500,
+      "swing": 0.0
+    },
+    {
+      "id": "farm",
+      "name": "田庄",
+      "cost": 3000,
+      "income": 900,
+      "swing": 0.0
+    },
+    {
+      "id": "trading_house",
+      "name": "商号",
+      "cost": 8000,
+      "income": 2200,
+      "swing": 0.4
+    }
+  ],
+  "loot": {
+    "min": 300,
+    "max": 2000,
+    "note": "05 §3 战场缴获 300–2000/场（未实现掷骰：归战斗结算）"
+  },
+  "bounty": {
+    "min": 200,
+    "max": 2000,
+    "note": "05 §3 任务赏金 200–2000（任务系统未做）"
+  }
+}

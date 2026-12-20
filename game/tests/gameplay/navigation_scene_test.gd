@@ -309,7 +309,7 @@ func _talent_checks() -> void:
 
 func _inventory_checks() -> void:
 	await create_timer(.25).timeout
-	if not check(_book.page=="bag" and _book._items.size()==3 and _book._slots.size()==10 and is_instance_valid(_book._preview),"军户三件行装与十处格位"):
+	if not check(_book.page=="bag" and _book._items.is_empty() and _game.gear.carried().size()==3 and _book._slots.size()==10 and is_instance_valid(_book._preview),"军户初装只在十处格位显示"):
 		return
 	var original := _game.gear.snapshot()
 	var middle := _book._preview.get_global_rect().get_center().x
@@ -327,11 +327,11 @@ func _inventory_checks() -> void:
 	await _tap(KEY_RIGHT)
 	check(_book._filter=="头" and _book._items.is_empty() and _book._slots.size()==10,"方向键转入空分类仍能看人物格位")
 	await _click("SlotBody")
-	check(_book.selected=="qin_body_t2" and _book._items.has("qin_body_t2") and _book._slots["身"].get_meta("chosen",false),"从空分类直接查看穿戴中的身甲")
+	check(_book.selected=="qin_body_t2" and not _book._items.has("qin_body_t2") and _book._slots["身"].get_meta("chosen",false),"从空分类直接查看穿戴中的身甲")
 	for key: String in ["身","武1","武2",""]:
 		await _click("Filter"+str(Book.FILTERS.keys().find(key)))
-		var ids := _game.gear.carried().filter(func(id):return key=="" or _game.gear.slot(id)==key)
-		check(_book._filter==key and not ids.is_empty() and _book._items.size()==ids.size() and ids.all(func(id):return _book._items.has(id)),"只列匹配分类的行装 "+key)
+		var ids := _game.gear.bag.stock.keys().filter(func(id):return key=="" or _game.gear.slot(id)==key)
+		check(_book._filter==key and _book._items.size()==ids.size() and ids.all(func(id):return _book._items.has(id)),"只列匹配分类的行装 "+key)
 	await _click("Carry1")
 	check(_book.selected=="w_sword_t1" and _book._detail.has_node("PieceStats"),"第一携行格对应开局短剑")
 	check(_game.gear.snapshot()==original and _book.section=="items" and _book._buttons.is_empty(),"分类和格位只查看，不改变装备或进入其他页面")

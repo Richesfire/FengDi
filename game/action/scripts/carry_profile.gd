@@ -1,11 +1,11 @@
 extends RefCounted
-## 唯一数据源是 config/武器配置表.xlsx。换模型、配盾与招式不依赖物品编号前缀。
+## 唯一数据源是 config/物品配置表.xlsx。换模型、配盾与招式不依赖物品编号前缀。
 const Paths := preload("res://scripts/core/game_paths.gd")
 const REACH := {"side":"switch_left", "back":"switch_up", "bow":"switch_up", "pole":"switch_up",
-		"throw":"switch_up", "crossbow":"switch_up", "waist":"switch_down"}
+		"throw":"switch_up", "crossbow":"switch_up", "waist":"switch_down", "rear":"switch_down"}
 const DESC := {
 	"side":"单手剑　四向劈刺", "back":"双手剑　四向劈刺",
-	"shield":"下滚轮切盾　格挡时按 E 盾击", "arrows":"每袋 30 支　R 切换取箭位置",
+	"shield":"下滚轮切盾　格挡时按 E 盾击", "arrows":"R 切换腰侧和后腰",
 	"bow":"弓　配箭后按住左键，松开发射，右键取消",
 	"crossbow":"弩　左键装填，再按左键瞄准，松开发射",
 	"throw":"投掷　按住左键准备，松开投出，右键取消",
@@ -79,25 +79,62 @@ static func using_style(name: String) -> Array[String]:
 	return out
 
 
+static func catalog(query := "") -> Array[String]:
+	if _rows.is_empty():
+		spec("_init")
+	var result: Array[String] = []
+	var exact := query.strip_edges().to_lower()
+	for id: String in _rows:
+		if id == exact or title(id).to_lower() == exact:
+			result.push_front(id)
+		elif matches(id, query):
+			result.append(id)
+	return result
+
+
+static func pair_with(extra: String, preferred := "") -> String:
+	var off := kind(extra)
+	for group: Array in [[preferred], catalog()]:
+		for id: String in group:
+			if off == "shield" and accepts_shield(id):
+				return id
+			if off == "arrows" and kind(id) in ["bow", "crossbow"]:
+				return id
+	return ""
+
+
+static func first(style_name: String, preferred := "") -> String:
+	if preferred != "" and style(preferred) == style_name:
+		return preferred
+	var ids := using_style(style_name)
+	return "" if ids.is_empty() else ids[0]
+
+
 static func title(id: String) -> String:
 	spec(id)
 	return _names.get(id, "")
 
 
 static func matches(id: String, query: String) -> bool:
-	var text := query.strip_edges()
+	var text := query.strip_edges().replace("　"," ").replace("\t"," ")
 	if text.is_empty():
 		return true
-	var search := "%s %s %s" % [title(id), id, description(id)]
+	var search := "%s %s %s %s" % [title(id), id, description(id), model(id)]
+	if kind(id) == "throw":
+		search += " 标枪 标枪袋"
 	if thrust_only(id):
 		search += " 上下刺"
 	if primary(id):
 		search += " 可骑乘" if mounted(id) else " 限步战"
 		if accepts_shield(id):
 			search += " 可配盾"
-		elif text == "不可配盾":
-			return true
+		if style(id) == "polearm":
+			search += " 四向劈刺"
 	for token in text.split(" ", false):
+		if token in ["可配盾", "不可配盾"]:
+			if not primary(id) or accepts_shield(id) != (token == "可配盾"):
+				return false
+			continue
 		if search.findn(token) < 0:
 			return false
 	return true
@@ -108,7 +145,11 @@ static func model(id: String) -> String:
 
 
 static func primary(id: String) -> bool:
-	return kind(id) in REACH and kind(id) != "waist"
+	return kind(id) in REACH and kind(id) not in ["waist", "rear"]
+
+
+static func capacity(id: String) -> int:
+	return int(spec(id).get("capacity", 0))
 
 
 static func accepts_shield(id: String) -> bool:
@@ -160,6 +201,8 @@ static func tags(id: String) -> PackedStringArray:
 
 static func description(id: String) -> String:
 	var body: String = DESC.get(style(id), "")
+	if capacity(id) > 0:
+		body = "每袋 %d 支　" % capacity(id) + body
 	if accepts_shield(id) and style(id) != style(id, true):
 		body += "　配盾" + ("上下刺" if style(id, true) == "pole" else "单手剑")
 	if primary(id) and (not is_equal_approx(rate(id), 1.0) or not is_equal_approx(power(id), 1.0)):

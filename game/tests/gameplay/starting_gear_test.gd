@@ -44,7 +44,7 @@ func _initialize() -> void:
 		check(game.choose_origin(id, "tianshi") and game.money.gold == EXPECT[id][0] and game.growth.root == "tianshi", "出身与根骨 " + id)
 		check(gear.carried().size() == EXPECT[id][1].size() and gear.bag.stock.is_empty(), "没有附赠或重复物品 " + id)
 		for item in EXPECT[id][1]:
-			check(gear.worn(item) and gear.bag.total(item) == 1 and gear.condition(item) == 100, "穿戴 " + item)
+			check(gear.worn(item) and gear.bag.total(item) == 1, "穿戴 " + item)
 		check(gear.drawn == ("empty" if id == "poor" else "side") and gear.shield_ready() == (id == "military"), "主手副手 " + id)
 		var snap := game.snapshot()
 		check(not game.choose_origin("merchant", "ziwei") and game.snapshot() == snap and game.money.gold == EXPECT[id][0], "不可重选")
@@ -74,7 +74,7 @@ func _json(data: Dictionary) -> Dictionary:
 func _rack(game: Campaign) -> void:
 	var gear := game.gear
 	for item in ["w_bow_t1","w_arrow_t1"]:
-		check(gear.add(item, 53) and gear.put_on(item), "单独占格 " + item)
+		check(gear.add(item) and gear.put_on(item), "单独占格 " + item)
 	check(gear.rack().size() == 4 and gear.has_arrows() and gear.drawn == "bow" and not gear.shield_ready(), "剑盾弓箭四格")
 	var original := gear.snapshot()
 	var weight := gear.weight()
@@ -82,17 +82,17 @@ func _rack(game: Campaign) -> void:
 		check(game.execute("", "draw", gear.next_main()).ok and gear.drawn == ("side" if i % 2 == 0 else "bow")
 				and gear.shield_ready() == (i % 2 == 0), "仅轮换主手")
 	check(gear.snapshot() == original and gear.weight() == weight and not gear.shield_ready(), "轮换不复制物品、箭袋与盾互不干扰")
-	check(game.execute("", "quiver").ok and gear.quiver == "back" and game.execute("", "draw", gear.next_main()).ok, "背后箭袋")
+	check(game.execute("", "quiver").ok and gear.quiver == "rear" and game.execute("", "draw", gear.next_main()).ok, "后腰箭袋")
 	check(game.execute("", "shield").ok and not gear.shield_ready() and gear.worn("w_shield_t1"), "收盾留在携行格")
 	check(game.execute("", "draw", "empty").ok and gear.drawn == "empty" and gear.restore(_json(gear.snapshot())), "收纳中读档")
 	check(game.execute("", "draw", gear.primary()).ok and not gear.shield_ready() and gear.primary() == "w_sword_t1", "拔出时保持收盾")
-	check(gear.add("w_sword_t2", 18) and not gear.put_on("w_sword_t2"), "携行已满不暗中卸下")
+	check(gear.add("w_sword_t2") and not gear.put_on("w_sword_t2"), "携行已满不暗中卸下")
 	check(game.execute("", "wear", "w_sword_t2", "武3").ok and gear.primary() == "w_sword_t2"
-			and gear.condition("w_bow_t1", false) == 53 and gear.condition("w_sword_t2") == 18, "替换一格，保留磨损")
+			and gear.bag.count("w_bow_t1") == 1 and gear.bag.count("w_sword_t2") == 0, "替换一格，旧件回到行囊")
 	check(gear.draw(gear.next_main()) and gear.primary() == "w_sword_t1" and gear.draw(gear.next_main())
 			and gear.primary() == "w_sword_t2", "两把同类武器按实物轮换")
 	check(gear.remove("w_sword_t2") and gear.primary() == "w_sword_t1" and gear.remove("w_sword_t1") and gear.drawn == "empty", "卸下最后主手")
-	check(gear.put_on("w_bow_t1") and gear.condition("w_bow_t1") == 53 and gear.remove("w_arrow_t1") and not gear.has_arrows(), "重新入格不修复且箭袋独立")
+	check(gear.put_on("w_bow_t1") and gear.bag.count("w_bow_t1") == 0 and gear.remove("w_arrow_t1") and not gear.has_arrows(), "重新入格且箭袋独立")
 	var safe := gear.snapshot()
 	for pair in [["main","w_sword_t2"], ["stowed",2], ["arrows","w_shield_t1"], ["shield","w_arrow_t1"], ["quiver","left"]]:
 		var invalid := safe.duplicate(true)
@@ -132,7 +132,11 @@ func _migrate() -> void:
 	var gear := game.gear
 	var old := {"v":1, "stock":{}, "equipped":{"武1":"w_sword_t1","武2":"w_shield_t1"},
 			"dur":{"w_sword_t1":12,"w_shield_t1":87},"used":{},"drawn":"side","last_drawn":"side","use_shield":true,"quiver":"back"}
-	check(gear.restore(_json(old)) and gear.shield_ready() and gear.condition("w_sword_t1") == 12, "旧档剑盾状态")
+	check(gear.restore(_json(old)) and gear.shield_ready() and not gear.snapshot().has("dur"), "旧档剑盾状态")
+	check(gear.quiver == "rear" and gear.snapshot().quiver == "rear" and old.quiver == "back", "旧一版背挂迁移为后腰，原档不变")
+	var recent := gear.snapshot()
+	recent.quiver = "back"
+	check(gear.restore(recent) and gear.snapshot().quiver == "rear", "旧版背挂只在读档时迁移")
 	old.drawn = "back"
 	old.last_drawn = "back"
 	check(gear.restore(old) and gear.drawn == "empty" and gear.next_main() == "w_sword_t1" and not gear.worn("w_greatsword_t1"), "旧虚拟备用不造物")

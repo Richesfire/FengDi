@@ -1,5 +1,6 @@
 extends SkeletonModifier3D
-## 放到装备及步战动作之后，只修改朝向。绝不能把上一帧的胸、腰坐标写回新姿势。
+## 在当前步态上做取箭、搭弦与瞄准。绝不能把上一帧的胸、腰坐标写回新姿势。
+const Motion := preload("res://action/scripts/loadout_motion.gd")
 var turn := Vector2.ZERO
 var _sk: Skeleton3D
 var _chain: Array[int] = []
@@ -8,10 +9,10 @@ var _left: int
 var _direction := Vector3.ZERO
 var _weight := 0.0
 var _bow := false
-var _fetch: Animation
-var _arm: Array[Vector2i] = []
-var _reach := 0.0
-var _sample := 0.0
+var _fetch: Motion.Reach
+var _rig: Motion.Rig
+var _bow_id := ""
+var _pull := 0.0
 
 
 func setup(sk: Skeleton3D, spine: int, chest: int) -> void:
@@ -31,22 +32,23 @@ func sight(kind: String, amount: float, direction: Vector3) -> void:
 	_bow = kind == "bow"
 
 
-## 野战弓手复用玩家的背取箭片段，只混合右臂，不覆盖左手的弓和下身骑姿。
-func fetch_arrow(pose: Animation, time: float, weight: float) -> void:
-	_reach = weight
-	if pose != _fetch:
-		_fetch = pose
-		_arm.clear()
-		for key: String in ["RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand"]:
-			var track := pose.find_track(NodePath("ren/Skeleton3D:" + key), Animation.TYPE_ROTATION_3D)
-			if track >= 0:
-				_arm.append(Vector2i(_sk.find_bone(key), track))
-	_sample = time
+## 在当前步态求值后取箭。左右手与马背下身姿势独立。
+func fetch_ammo(draw: Motion.Reach, rig: Motion.Rig) -> void:
+	_fetch = draw
+	_rig = rig
+
+
+func nock_arrow(rig: Motion.Rig, id: String, pull: float) -> void:
+	_rig = rig
+	_bow_id = id
+	_pull = pull
 
 
 func reset() -> void:
 	_weight = 0.0
-	_reach = 0.0
+	_bow_id = ""
+	_fetch = null
+	_rig = null
 	turn = Vector2.ZERO
 
 
@@ -61,10 +63,13 @@ func _rotate(total: Quaternion) -> void:
 func _process_modification() -> void:
 	if _chain.is_empty():
 		return
-	if _reach > 0.0:
-		for link: Vector2i in _arm:
-			var q := _fetch.rotation_track_interpolate(link.y, _sample)
-			_sk.set_bone_pose_rotation(link.x, _sk.get_bone_pose_rotation(link.x).slerp(q, _reach))
+	if _fetch:
+		if _fetch.kind=="throw":
+			Motion.apply_spear(_sk, _rig, _fetch)
+		else:
+			Motion.apply_arrow(_sk, _rig, _fetch)
+	elif _bow_id != "" and _rig.fetched.visible:
+		_rig.draw_string(_bow_id, _pull)
 	if not turn.is_zero_approx():
 		_rotate(Quaternion(Vector3.UP, turn.x) * Quaternion(Vector3.RIGHT, -turn.y))
 	if _weight <= 0.0 or _direction.is_zero_approx():

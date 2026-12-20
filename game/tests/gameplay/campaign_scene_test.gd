@@ -92,14 +92,20 @@ func _store(shop:String) -> void:
 
 
 func _drag_trade(id:String, source:int) -> void:
-	var row := _book.trade.find_child(("Item_" if source==0 else "Bag_")+id,true,false) as Button
-	if not check(row!=null,"可拖动 "+id):
-		return
+	await _shop_drag(("Item_" if source==0 else "Bag_")+id,"Bag" if source==0 else "Store")
+
+
+func _shop_drag(from: String, to: String) -> void:
 	var panel := _book.trade
-	panel._lists[source].ensure_control_visible(row)
+	var row := panel.find_child(from,true,false) as Control
+	var dst := panel.find_child(to,true,false) as Control
+	if not check(row != null and dst != null,"拖动 "+from+" → "+to):
+		return
+	for scroll in panel._lists:
+		if scroll.is_ancestor_of(row):
+			scroll.ensure_control_visible(row)
 	await _frames(4)
 	var start := row.get_global_transform_with_canvas()*(row.size*0.5)
-	var dst := panel._lists[1-source]
 	var end := dst.get_global_transform_with_canvas()*(dst.size*0.5)
 	for i in 7:
 		var mm := InputEventMouseMotion.new()
@@ -214,7 +220,7 @@ func _run() -> void:
 	await _click("Wear")
 	check(not _game.gear.worn("w_sword_t1") and _game.gear.bag.count("w_sword_t1") == 1, "卸下初始佩剑归库")
 	await _click("Wear")
-	await _click("Item_qin_body_t3")
+	await _click("SlotBody")
 	check(_book._preview.rig.socket_for("w_sword_t1") == "RightHand" and _book._preview.rig.socket_for("w_shield_t1") == "LeftUpperArm", "试装与实景挂点一致")
 	var pole_set := {"武1":"w_spear_t2", "武2":"w_shield_t1"}
 	_book.fit_model(_book._preview, pole_set, "w_spear_t2")
@@ -237,7 +243,9 @@ func _run() -> void:
 	check(not _game.gear.use_shield and _hero.loadout.busy(), "连滚只发起一次收盾动作")
 	await _wait_kit()
 	check(not _hero.loadout.shield and not _game.gear.use_shield, "连滚两格只收盾一次")
-	await create_timer(0.32).timeout
+	# 滚轮防连拨使用真实毫秒。加速测试里的场景秒数可能先于鼠标的静止间隔到期。
+	while Time.get_ticks_msec() - _hero._wheel_last < _hero.WHEEL_REST_MS:
+		await process_frame
 	await _mouse(MOUSE_BUTTON_WHEEL_DOWN, Vector2(640, 360))
 	await _wait_kit()
 	check(_hero.loadout.shield and _game.gear.use_shield, "再滚出盾")
@@ -260,14 +268,16 @@ func _run() -> void:
 	await _wait_kit()
 	check(_hero.loadout.shield and _hero.loadout.single(), "直接换回剑盾")
 	var maxhp := float(_hero.max_health)
+	var dressed := _game.gear.snapshot()
 	_hero.take_damage(30)
-	check(maxhp - _hero.health < 30 and _game.gear.condition("qin_body_t3") == 99, "伤害减免和耐久")
+	check(maxhp - _hero.health < 30 and _game.gear.snapshot() == dressed, "伤害减免且装备状态不变")
 	await create_timer(0.55).timeout
 	await _wait()
 	await _business()
 	_save_check()
 	await _route()
 	await _four_slots()
+	await _store_dressing()
 	print("[城镇实测] 核对 ", _checks, " 项，失败 ", _errors)
 	print("[城镇实测] ", "PASS" if _errors == 0 else "FAIL")
 	quit(0 if _errors == 0 else 1)
@@ -390,16 +400,19 @@ func _business() -> void:
 
 func _save_check() -> void:
 	var snap: Dictionary = JSON.parse_string(JSON.stringify(_world._save_snapshot(), "", true, true))
-	# 分钟余量和各国独立时钟可能在 JSON 十进制往返时发生末位差，读档须忠实恢复磁盘数值。
+	# 分钟余量、各国时钟和战线计时在 JSON 十进制往返时可能有末位差。回读必须精确等于磁盘值。
 	var expected := _game.snapshot()
 	for key in ["field", "heal"]:
 		check(snap.campaign.has(key) and absf(expected[key] - snap.campaign[key]) < 1e-11, "计时余量精度 " + key)
 		expected[key] = snap.campaign[key]
-	for nation: String in expected.war.states:
-		var saved: Array = snap.campaign.war.states.get(nation, [])
-		if check(saved.size() == expected.war.states[nation].size() and absf(expected.war.states[nation][2] - saved[2]) < 1e-11,
-				"势力时钟精度 " + nation):
-			expected.war.states[nation][2] = saved[2]
+	# states 的第 3 项是地方日进度，fronts 的第 3 项是两国交战轮次内的进度。
+	for group in ["states", "fronts"]:
+		for id: String in expected.war[group]:
+			var row: Array = expected.war[group][id]
+			var saved: Array = snap.campaign.war[group].get(id, [])
+			if check(saved.size() == row.size() and absf(row[2] - saved[2]) < 1e-11,
+					"战局时钟精度 %s %s" % [group, id]):
+				row[2] = saved[2]
 	var clock := Clock.new()
 	clock.restore(snap.t, snap.world_time)
 	var army := Armies.new(clock)
@@ -407,7 +420,7 @@ func _save_check() -> void:
 	var game := Campaign.new(clock, army, hire, _game.region)
 	check(snap.v == 5 and army.load_catalog() and army.restore(snap.armies) and hire.setup() and hire.restore(snap.recruitment)
 			and game.setup() and game.restore(snap.campaign) and game.snapshot() == expected, "主档跨实例还原")
-	check(game.gear.shield_ready() and game.money.gold == _game.money.gold and game.gear.condition("qin_body_t3") == 99
+	check(game.gear.shield_ready() and game.money.gold == _game.money.gold and game.gear.worn("qin_body_t3")
 			and game.effective("医术") == 2 and game.growth.root == "ziwei", "装备状态、英雄与根骨保留")
 	var old := snap.duplicate(true)
 	old.erase("campaign")
@@ -496,7 +509,7 @@ func _four_slots() -> void:
 	check(_game.gear.rack() == ["w_sword_t1", "w_arrow_t1", "w_shield_t1", "w_bow_t1"]
 			and _game.gear.drawn == "bow" and _game.gear.bag.count("w_greatsword_t1") == 1, "替换双手剑，剑盾弓箭共存")
 	await _click("Filter"+str(Book.FILTERS.keys().find("武2")))
-	check(_book._items.has("w_arrow_t1") and _book._items.has("w_shield_t1") and not _book._items.has("w_bow_t1"),"箭袋与盾可从副手分类查看")
+	check(_book._items.is_empty() and _game.gear.worn("w_arrow_t1") and _game.gear.worn("w_shield_t1"),"已携行的箭袋与盾只在格位显示")
 	await _click("Carry4")
 	check(_book._filter=="" and _book.selected=="w_bow_t1" and _book._slots.size()==10 and _book._slots["武4"].get_meta("chosen",false),"第四携行位跨分类定位弓并保留十格")
 	await _shot("FourSlots")
@@ -513,6 +526,10 @@ func _four_slots() -> void:
 	Input.parse_input_event(press)
 	await create_timer(1.82).timeout
 	check(_ctl._reticle.visible and _hero.loadout.ranged.phase == "hold", "主世界按住出现准星")
+	check(_ctl._reticle.get_global_rect().get_center().distance_to(root.get_visible_rect().get_center()) < 0.51,
+			"准星不受弹药文本、字体和窗口大小影响")
+	check(_hero.camera_3d.position.is_equal_approx(_hero.ranged_camera), "主世界远程让开箭袋")
+	await _shot("WorldBowAim")
 	await _tap(KEY_I)
 	press = press.duplicate()
 	press.pressed = false
@@ -522,12 +539,12 @@ func _four_slots() -> void:
 	check(not _hero.loadout.busy() and not _ctl._reticle.visible, "打开时立即收回并隐藏准星")
 	check(_game.gear.arrow_count("w_arrow_t1") == 30, "开行囊无损取消")
 	await _tap(KEY_ESCAPE)
-	for source in ["waist","back"]:
-		if source == "back":
+	for source in ["waist","rear"]:
+		if source == "rear":
 			await _tap(KEY_R)
 		var left := _game.gear.arrow_count("w_arrow_t1")
 		await _mouse(MOUSE_BUTTON_LEFT, Vector2(640,360))
-		check(_game.gear.quiver == source and _hero.loadout.action == "arrow" and _hero.loadout.active_clip == ("switch_down" if source == "waist" else "switch_up"), "主世界取箭 " + source)
+		check(_game.gear.quiver == source and _hero.loadout.action == "arrow" and _hero.loadout.active_clip == "switch_down" and _hero.loadout.rig.socket_for("w_arrow_t1") == "Hips", "主世界取箭 " + source)
 		await create_timer(0.82).timeout
 		check(_hero.loadout.rig.fetched.visible and not _hero.is_attacking and _hero.weapon_hitbox.disabled, "取箭后没有近战判定")
 		check(_game.gear.arrow_count("w_arrow_t1") == left, "取箭不扣库存")
@@ -537,4 +554,67 @@ func _four_slots() -> void:
 	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(640,360))
 	await _wait_kit()
 	check(_hero.loadout.shield and _hero.loadout.held == "side" and not _hero.loadout.rig.fetched.visible, "滚轮换回剑盾，箭自动归位")
+	await create_timer(0.92).timeout
+	check(_hero.camera_3d.position.is_equal_approx(_hero.cam_default_marker.position), "换剑后恢复战役机位")
 	await _shot("WorldKit")
+
+
+func _store_dressing() -> void:
+	var g := _game.gear
+	var before := g.snapshot()
+	var money := _game.money.gold
+	await _store("market")
+	var p := _book.trade
+	check(p._slots.size()==10 and p.find_children("PrimaryBand","",true,false).size()==1, "两份清单只用一列共同分类")
+	await _click("TradeFilter"+str(p._keys.find("armor")),p)
+	check(p.find_child("Item_qin_helm_t2",true,false)!=null and p.find_child("Bag_qin_body_t1",true,false)!=null
+			and p.find_child("Item_w_bow_t1",true,false)==null and p.find_child("Bag_w_greatsword_t1",true,false)==null,
+			"右栏衣甲分类同时筛选商铺和行囊")
+	await _shop_drag("Item_qin_helm_t2","SlotBody")
+	check(not p.order.dirty(), "商铺拖入错误格位不下单")
+	await _shop_drag("Item_qin_helm_t2","SlotHead")
+	check(p.order.outfit.worn("qin_helm_t2") and p.order.owned("qin_helm_t3")==1 and p.order.owned("qin_helm_t2")==0
+			and p.find_child("Bag_qin_helm_t2",true,false)==null and p.order.quote().net==-70, "新头盔直穿，原头盔归右栏")
+	await _shop_drag("SlotHead","Store")
+	check(p.order.lines.is_empty() and not p.order.outfit.worn("qin_helm_t2") and not p._model._equipped.has("头"),"直穿商品拖回撤销并更新外观")
+	await _shop_drag("Bag_qin_body_t1","TradeFitting")
+	check(p.order.outfit.worn("qin_body_t1") and p.order.owned("qin_body_t3")==1, "行囊散件可直接拖到人物")
+	await _shop_drag("SlotBody","Bag")
+	check(not p.order.outfit.worn("qin_body_t1") and p.order.owned("qin_body_t1")==1, "衣甲拖回右栏卸下")
+	await _click("TradeFilter0",p)
+	await _shop_drag("Carry2","Store")
+	check(p.order.sold("w_arrow_t1")==1 and p._net.text.begins_with("+"), "携行箭袋可直接卖出")
+	await _shop_drag("Item_w_arrow_t1","Carry2")
+	check(p.order.outfit.arrow_count("w_arrow_t1")==28 and p.order.lines.is_empty(), "拖回已射两支的原箭袋")
+	await _click("UndoAll",p)
+	check(not p.order.dirty() and g.snapshot()==before and _game.money.gold==money, "撤销不动真实行装")
+	await _shop_drag("Carry1","Carry4")
+	check(p.order.outfit.equipped_slot("w_sword_t1")=="武4" and p.order.outfit.equipped_slot("w_bow_t1")=="武1", "携行格之间可直接交换")
+	await _tap(KEY_ESCAPE)
+	check(g.snapshot()==before and _game.money.gold==money,"关闭商店还原换装与买卖")
+	await _store("market")
+	await _shop_drag("Bag_qin_body_t1","SlotBody")
+	await _shop_drag("Carry2","Bag")
+	check(not _book.trade._confirm.disabled and _book.trade.order.quote().net==0,"只换装也能完成")
+	await _click("Complete",_book.trade)
+	await _wait_kit()
+	check(g.worn("qin_body_t1") and g.bag.count("qin_body_t3")==1 and g.arrow_count("w_arrow_t1",false)==28
+			and not _hero.loadout.rig.parts.has("w_arrow_t1") and _game.money.gold==money,"完成后实景和库存同步，换装免费")
+	await _store("market")
+	await _shop_drag("Item_w_javelin_t1","Carry2")
+	await _shop_drag("Item_w_javelin_t1","Carry3")
+	var basket := _book.trade.order
+	check(basket.bought("w_javelin_t1")==2 and basket.outfit.ready_count()==10 and _book.trade._model.rig.cases.size()==2,"商铺两袋同款合并十支")
+	await _shop_drag("Carry3","Store")
+	check(basket.bought("w_javelin_t1")==1 and basket.outfit.ready_count()==5,"只撤销第二袋")
+	await _click("TradeFilter"+str(_book.trade._keys.find("misc")),_book.trade)
+	await _shop_drag("Item_misc_linen","Bag")
+	check(basket.bought("misc_linen")==1 and _book.trade._use.disabled,"杂物独立分类，不能试穿")
+	await _shop_drag("Bag_misc_linen","Store")
+	await _click("TradeFilter0",_book.trade)
+	await _shop_drag("Item_qin_helm_t1","SlotHead")
+	await _shot("TradeOutfit")
+	await _click("Complete",_book.trade)
+	await _wait_kit()
+	check(g.worn("w_javelin_t1") and g.worn("qin_helm_t1") and _game.money.gold==money-g.price("w_javelin_t1")-g.price("qin_helm_t1")
+			and _hero.loadout.rig.parts.has("w_javelin_t1") and g.bag.count("qin_helm_t3")==1, "商铺直接购入并装备，实景同步")

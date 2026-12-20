@@ -21,13 +21,13 @@ static func covers(attack: String, guard: String, facing: Vector3, incoming: Vec
 		shield: bool, fists := false) -> bool:
 	if guard.is_empty():
 		return false
-	if fists:
-		return attack in MIRROR
 	var delta := Vector2(incoming.x, incoming.z)
 	if delta.length_squared() > 0.001:
 		var dot := Vector2(facing.x, facing.z).normalized().dot(delta.normalized())
 		if dot < (0.08 if shield else 0.22):
 			return false
+	if fists:
+		return attack in MIRROR
 	if attack == "projectile":
 		return shield
 	return matches(attack, guard)
@@ -82,10 +82,26 @@ static func sync_strike(hitbox: CollisionShape3D, area: Area3D, live: bool, amou
 	if hitbox.disabled == live:
 		hitbox.disabled = not live
 
+static func rebound_duration(stall := 0.25) -> float:
+	return maxf(0.22, stall + 0.04)
+
+
+static func pull_speed(moment: float, duration: float) -> float:
+	return clampf(moment * 1.6 / (duration * 0.40), 0.0, 2.2)
+
+
+## 野战兵直接采样 AnimationPlayer。与动画树相同，前一成停刀，接着四成二次减速回弹。
+static func rebound_position(moment: float, elapsed: float, duration: float) -> float:
+	var span := duration * 0.40
+	var t := clampf((elapsed - duration * 0.10) / span, 0.0, 1.0)
+	var travel := pull_speed(moment, duration) * span * (1.0 - pow(1.0 - t, 3.0)) / 3.0
+	return maxf(0.0, moment - travel)
+
+
 static func rebound(actor: Node, tree: AnimationTree, playback: AnimationNodeStateMachinePlayback, blend: NodePath, stall: float, finish: Callable) -> Tween:
-	var duration := maxf(0.22, stall + 0.04)
+	var duration := rebound_duration(stall)
 	var pull := duration * 0.40
-	var speed := clampf(playback.get_current_play_position() * 1.6 / pull, 0.0, 2.2)
+	var speed := pull_speed(playback.get_current_play_position(), duration)
 	tree.set("parameters/rebound/scale", 0.0)
 	var tween := actor.create_tween()
 	tween.tween_interval(duration * 0.10)

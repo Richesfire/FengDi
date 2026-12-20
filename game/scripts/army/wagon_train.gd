@@ -8,7 +8,7 @@ const LIMIT := CAPACITY * March.OVERLOAD_HARD
 const MAX_CARTS := 1000000
 var count := 0
 var provisions: Array = []
-var _goods := {}  # 车号 -> 模板编号 -> 逐件耐久，低耐久先取
+var _goods := {}  # 车号 -> 模板编号 -> 件数
 var _ammo := {} # 与同车同款散件一起排序，旧档缺省满袋。
 var _loads := {}  # 只由货单计算，禁止从存档读入重量
 
@@ -36,11 +36,7 @@ func heaviest() -> float:
 
 
 func quantity(number: int, id: String) -> int:
-	return _goods.get(number, {}).get(id, []).size() if has_cart(number) else 0
-
-
-func condition(number: int, id: String) -> int:
-	return int(_goods[number][id][0]) if quantity(number, id) > 0 else -1
+	return int(_goods.get(number, {}).get(id, 0)) if has_cart(number) else 0
 
 
 func move_item(gear: Gear, number: int, id: String, put: bool, load_limit: float) -> String:
@@ -48,44 +44,36 @@ func move_item(gear: Gear, number: int, id: String, put: bool, load_limit: float
 		return "队中没有这辆马车"
 	if not gear.table.has_item(id):
 		return "没有这件物品"
-	var mass := float(gear.table.get_item(id).weight)
+	var left := gear.arrow_count(id, false) if put else arrow_count(number, id)
+	var mass := gear.piece_weight(id, left)
 	if put:
 		if gear.bag.count(id) <= 0:
 			return "请先卸下身上的装备" if gear.worn(id) else "行囊中没有这件物品"
 		if load_of(number) + mass > LIMIT + 0.000001:
 			return "这辆马车已装不下，可换一辆车"
-		var arrows := gear.arrow_count(id, false)
-		var dur := gear.take_loose(id)
-		if dur < 0:
+		if not gear.take_loose(id):
 			return "行囊中已无此物"
 		if not _goods.has(number):
 			_goods[number] = {}
-		var stack: Array = _goods[number].get(id, [])
-		var index := stack.bsearch(dur)
-		if arrows > 0:
+		_goods[number][id] = quantity(number, id) + 1
+		if left > 0 and left < Gear.full(id):
 			var book: Dictionary = _ammo.get(number, {})
-			while index < stack.size() and stack[index] == dur and Gear.remaining(book, id, index) < arrows:
-				index += 1
-			Gear.insert_ammo(book, id, index, arrows)
-			if not book.is_empty():
-				_ammo[number] = book
-		stack.insert(index, dur)
-		_goods[number][id] = stack
+			Gear.insert_ammo(book, id, left)
+			_ammo[number] = book
 		_loads[number] = snappedf(load_of(number) + mass, 0.000001)
 	else:
 		if quantity(number, id) == 0:
 			return "车上没有这件物品"
 		if gear.weight() + mass > load_limit + 0.000001:
 			return "随身行囊已装不下"
-		if not gear.add(id, condition(number, id), arrow_count(number, id)):
+		if not gear.add(id, arrow_count(number, id)):
 			return "无法取回物品"
-		var stack: Array = _goods[number][id]
-		stack.pop_front()
+		_goods[number][id] -= 1
 		if _ammo.has(number):
 			Gear.pop_ammo(_ammo[number], id)
 			if _ammo[number].is_empty():
 				_ammo.erase(number)
-		if stack.is_empty():
+		if _goods[number][id] == 0:
 			_goods[number].erase(id)
 		if _goods[number].is_empty():
 			_goods.erase(number)
@@ -97,6 +85,13 @@ func move_item(gear: Gear, number: int, id: String, put: bool, load_limit: float
 
 func arrow_count(number: int, id: String) -> int:
 	return Gear.remaining(_ammo.get(number, {}), id)
+
+
+func ammo_sizes() -> Dictionary:
+	var result := {}
+	for items: Dictionary in _goods.values():
+		result.merge(Gear.capacities(items))
+	return result
 
 
 func ammo_manifest() -> Dictionary:
@@ -137,50 +132,46 @@ func restore(data: Dictionary, gear: Gear, food_ids: Array) -> bool:
 		if number < 1 or number > total or not stock[key] is Dictionary or stock[key].is_empty():
 			return false
 		var items := {}
-		var mass := 0.0
 		for id in stock[key]:
 			var pieces: Variant = stock[key][id]
-			if not id is String or not gear.table.has_item(id) or not pieces is Array or pieces.is_empty():
+			if not id is String or not gear.table.has_item(id):
 				return false
-			mass += float(gear.table.get_item(id).weight) * pieces.size()
-			if mass > LIMIT + 0.000001:
-				return false
-			var sorted := []
-			for dur in pieces:
-				if not Armies._whole(dur, 0) or dur > 100:
+			# 旧档每件写一个值，迁移只取数组长度。新货单每种物品只有一个正整数。
+			if pieces is Array:
+				if gear_data is Dictionary and gear_data.get("v") in [4, Gear.VERSION]:
 					return false
-				sorted.append(int(dur))
-			sorted.sort()
-			items[id] = sorted
+				for value in pieces:
+					if not Armies._whole(value, 0) or value > 100:
+						return false
+				pieces = pieces.size()
+			if not Armies._whole(pieces) or pieces > 10000000:
+				return false
+			items[id] = int(pieces)
 			if split_sets and Gear.OLD_SETS.has(id):
 				var guard: String = Gear.OLD_SETS[id]
 				if stock[key].has(guard):
 					return false
-				items[guard] = sorted.duplicate()
-				mass += float(gear.table.get_item(guard).weight) * pieces.size()
-				if mass > LIMIT + .000001:
-					return false
-		loads[number] = snappedf(mass, 0.000001)
+				items[guard] = int(pieces)
 		goods[number] = items
 	var extra: Variant = data.get("cargo_ammo", {})
-	if not extra is Dictionary:
+	var caps: Variant = data.get("cargo_sizes", {})
+	if not extra is Dictionary or not Gear.valid_sizes(caps):
 		return false
-	var ammo := {}
 	for key in extra:
 		if not stock.has(key) or not extra[key] is Dictionary or extra[key].is_empty():
 			return false
-		var counts := {}
-		for id in stock[key]:
-			counts[id] = stock[key][id].size()
-		if not Gear.valid_ammo(extra[key], counts):
+	var legacy: bool = gear_data is Dictionary and gear_data.get("v") in [1,2,3,4]
+	var ammo := {}
+	for number: int in goods:
+		var partial := {}
+		if not Gear.restore_ammo(extra.get(str(number), {}), goods[number], partial, legacy, caps):
 			return false
-		for id in extra[key]:
-			for i in stock[key][id].size():
-				if int(stock[key][id][i]) != goods[int(key)][id][i]:
-					return false
-		ammo[int(key)] = {}
-		for id in extra[key]:
-			ammo[int(key)][id] = extra[key][id].map(func(n): return int(n))
+		if not partial.is_empty():
+			ammo[number] = partial
+		var mass := gear.stock_weight(goods[number], partial)
+		if mass > LIMIT + .000001:
+			return false
+		loads[number] = snappedf(mass, 0.000001)
 	_ammo = ammo
 	count = int(total)
 	provisions = food

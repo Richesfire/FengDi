@@ -24,6 +24,12 @@ func _start() -> void:
 	_game.practice("武器掌握",5.8)
 	_game.practice("统御",2.5)
 	_game.practice("教练",4.0)
+	for n in 123:
+		_game.growth.weapon_practice("polearm")
+		if n%2==0:
+			_game.growth.weapon_practice("bow")
+		if n%5==0:
+			_game.growth.weapon_practice("side")
 	armies.register("guest.xianyang","季蘅","hero",29,"player")
 	armies.register("guest.chen","杜羽","hero",38,"player")
 	_hero = Walker.new()
@@ -153,6 +159,29 @@ func _run() -> void:
 		check(_book._skill=="武器掌握","缩放后点技能")
 		await _tap(KEY_LEFT)
 		await _click("Star_盾防")
+	await _click("OpenMastery")
+	await create_timer(.22).timeout
+	check(is_instance_valid(_book._arms) and not is_instance_valid(_book._stars),"兵器星图单独浏览")
+	if is_instance_valid(_book._arms):
+		for k: String in Growth.Mastery.KEYS:
+			await _click("Mastery_"+k)
+			check(_book._arms.selected==k and _book._arms._progress.text.contains("熟练度"),"实点熟练度 "+k)
+			var detail := _book._arms._detail
+			check(detail.get_visible_line_count()==detail.get_line_count() and detail.get_minimum_size().x<=detail.size.x,"效果完整 "+k)
+		await _tap(KEY_RIGHT)
+		check(_book._arms.selected=="side","七类首尾相接")
+		await _click("Mastery_pole")
+		root.size = Vector2i(1280,720)
+		await _frames(8)
+		check(_book._arms.selected=="pole" and _book._arms._detail.text.contains("长矛"),"重排时保留长杆")
+		await _shot("MasteryPole")
+		await _click("Mastery_bow")
+		await _shot("MasteryBow")
+		await _mouse(MOUSE_BUTTON_RIGHT,Vector2(701,328))
+		check(_book._skill=="盾防" and is_instance_valid(_book._stars),"返回原星位")
+		await _click("OpenMastery")
+		await _click("BackToStars")
+		check(is_instance_valid(_book._stars) and _book._skill=="盾防","按钮返回星宿")
 	var dismissed := []
 	_book.dismissed.connect(func(): dismissed.append(true))
 	await _tap(KEY_TAB)

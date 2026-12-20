@@ -85,7 +85,7 @@ func soldier_card(id: String) -> Dictionary:
 			"name": str(it.get("name", "")),
 			"need": req,
 			"strength_ok": req <= have,
-			"durability": int(equipment.durability(s, slot)),
+
 		}
 
 	var st: Dictionary = equipment.check_strength(s)

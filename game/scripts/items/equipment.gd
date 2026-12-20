@@ -1,11 +1,10 @@
 extends RefCounted
-## 装备、耐久、负重和穿戴条件。由 tools/config/gen_equipment.py 从 config/护甲属性表_秦.xlsx 与武器定义生成装备表。
+## 装备、负重和穿戴条件。由 tools/config/gen_equipment.py 从 config/物品配置表.xlsx 生成装备和随身杂物。
 ##
 ## 落在士兵身上的状态全在 soldier["equip"] 这个字典里（party.gd 原样保存它）：
 ##     equip = {
 ##         "头": "qin_helm_t4", "身": "...", "手": "...", "腿": "...", "内衬": "...",
 ##         "武1": "w_sword_t2", "武2": "...", "武3": "", "武4": "",
-##         "_dur": { "qin_helm_t4": 87, ... },   # 每件自己的耐久（0–100）
 ##         "_str": 9                             # 青龙·力；不填就顺着 soldier 上找
 ##     }
 ## 下划线开头的键归装备系统管，别地方别写。
@@ -18,11 +17,8 @@ const WEAPON_SLOTS := ["武1", "武2", "武3", "武4"]
 const SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
 const PARTS := ["head", "body", "leg"]
 
-const DUR_MAX := 100
-const DUR_ZERO_ARMOR_MULT := 0.5      # 04 §4：耐久 0 → 防护 ×0.5
 const STR_SHORT_ARMOR_MULT := 0.6     # 04 §6：力量不足 → 该部位 ×0.6
 const STR_SHORT_MOVE_MULT := 0.9      # 04 §6：且移动 −10%
-const DUR_LOSS_PER_ITEM_MAX := 3      # 04 §4：每场 −1~3
 
 var _items: Dictionary = {}           # id -> item dict
 
@@ -30,7 +26,7 @@ const _ARMOR := "armor"
 const _WEAPON := "weapon"
 
 
-# ---------------------------------------------------------------- 合同（11 个）
+# ---------------------------------------------------------------- 装备数据
 
 ## 读装备表。成功 true；失败 false 并打印原因（不动已有的表）。
 ## path 可给 "res://data/generated/equipment.json" 或 "generated/equipment.json"。
@@ -68,7 +64,7 @@ func load_tables(path: String = DATA) -> bool:
 			printerr("[equip] load_tables: 护甲 %s 槽位「%s」 不认识" % [id, slot])
 			bad += 1
 			continue
-		if kind != _ARMOR and kind != _WEAPON:
+		if kind not in [_ARMOR, _WEAPON, "misc"] or (kind == "misc" and slot != "杂"):
 			printerr("[equip] load_tables: %s 的 kind=「%s」不认识" % [id, kind])
 			bad += 1
 			continue
@@ -84,7 +80,7 @@ func load_tables(path: String = DATA) -> bool:
 	return true
 
 
-## 穿上。槽位/物品不存在 → false；同一件重复穿 → true（耐久不清零）。
+## 穿上。槽位/物品不存在 → false；同一件重复穿 → true。
 ## 力量不够**不拦**（04 §6：照穿，但该部位 ×0.6 且移动 −10%，见 check_strength）。
 func equip(soldier: Dictionary, slot: String, item_id: String) -> bool:
 	if not SLOTS.has(slot):
@@ -94,6 +90,8 @@ func equip(soldier: Dictionary, slot: String, item_id: String) -> bool:
 		printerr("[equip] equip: 没有装备 %s" % item_id)
 		return false
 	var it: Dictionary = _items[item_id]
+	if it["kind"] == "misc":
+		return false
 	if it["kind"] == _ARMOR and str(it["slot"]) != slot:
 		printerr("[equip] equip: %s 是「%s」的，不能穿到「%s」" % [item_id, str(it["slot"]), slot])
 		return false
@@ -102,14 +100,7 @@ func equip(soldier: Dictionary, slot: String, item_id: String) -> bool:
 		return false
 
 	var eq := _equip_of(soldier, true)
-	var dur: Dictionary = eq.get("_dur", {})
-	var old := str(eq.get(slot, ""))
-	if old != "" and old != item_id:
-		dur.erase(old)          # 换下来那件不再留耐久（它不在身上了）
 	eq[slot] = item_id
-	if not dur.has(item_id):
-		dur[item_id] = DUR_MAX
-	eq["_dur"] = dur
 	return true
 
 
@@ -124,8 +115,6 @@ func unequip(soldier: Dictionary, slot: String) -> bool:
 	var old := str(eq.get(slot, ""))
 	if old == "":
 		return false
-	var dur: Dictionary = eq.get("_dur", {})
-	dur.erase(old)
 	eq[slot] = ""
 	return true
 
@@ -144,7 +133,7 @@ func get_in_slot(soldier: Dictionary, slot: String) -> Dictionary:
 
 
 ## 某个部位的防护值（"头"/"身"/"腿"，也收 "head"/"body"/"leg"）。
-## 五件护甲**都算**（护臂也有护身/护腿），逐件乘耐久系数与力量系数。
+## 六处衣甲按实际部位累加，力量不足只影响对应部件。
 func armor_value(soldier: Dictionary, part: String) -> float:
 	var key := _part_key(part)
 	if key == "":
@@ -161,8 +150,6 @@ func armor_value(soldier: Dictionary, part: String) -> float:
 		var v := float(int(it[key]))
 		if v <= 0.0:
 			continue
-		if _durability_of(eq, id) <= 0:
-			v *= DUR_ZERO_ARMOR_MULT
 		if int(it["strength"]) > have:
 			v *= STR_SHORT_ARMOR_MULT
 		total += v
@@ -203,31 +190,6 @@ func check_strength(soldier: Dictionary) -> Dictionary:
 		"short": short,
 		"move_mult": 1.0 if short.is_empty() else STR_SHORT_MOVE_MULT,
 	}
-
-
-## 挨打掉耐久：hits 次命中，轮流摊到身上的装备上，每件每次调用最多掉 3（04 §4 的 −1~3）。
-func durability_tick(soldier: Dictionary, hits: int) -> void:
-	if hits <= 0:
-		return
-	var eq := _equip_of(soldier, false)
-	if eq.is_empty():
-		return
-	var worn: Array = []
-	for slot in SLOTS:
-		var id := str(eq.get(slot, ""))
-		if id != "" and _items.has(id):
-			worn.append(id)
-	if worn.is_empty():
-		return
-	var dur: Dictionary = eq.get("_dur", {})
-	var loss := {}
-	for i in hits:
-		var id: String = worn[i % worn.size()]
-		loss[id] = mini(int(loss.get(id, 0)) + 1, DUR_LOSS_PER_ITEM_MAX)
-	for id in loss.keys():
-		var cur := int(dur.get(id, DUR_MAX))
-		dur[id] = maxi(0, cur - int(loss[id]))
-	eq["_dur"] = dur
 
 
 ## 卖价 = 基础价 × 0.5 × (1 + 交易 × 0.03)（04 §5）。四舍五入到整数。
@@ -272,6 +234,8 @@ static func _item_row(r: Dictionary, id: String, kind: String) -> Dictionary:
 		"price": int(r.get("price", 0)),
 		"strength": int(r.get("strength", 0)),
 	}
+	if kind == "misc":
+		row["description"] = str(r.get("description", ""))
 	if kind == _WEAPON and r.get("combat") is Dictionary:
 		row["combat"] = r.combat.duplicate(true)
 	return row
@@ -286,17 +250,10 @@ func can_equip(soldier: Dictionary, slot: String, item_id: String) -> bool:
 	var it: Dictionary = _items[item_id]
 	if it["kind"] == _ARMOR:
 		return str(it["slot"]) == slot
-	return WEAPON_SLOTS.has(slot)
+	return it["kind"] == _WEAPON and WEAPON_SLOTS.has(slot)
 
 
-## T1 事实.md 里约过的旧接口，保留：{armor:{head,body,leg}, damage, weight, durability:{id:耐久}}。
 func modifiers(soldier: Dictionary) -> Dictionary:
-	var eq := _equip_of(soldier, false)
-	var dur := {}
-	for slot in SLOTS:
-		var id := str(eq.get(slot, ""))
-		if id != "" and _items.has(id):
-			dur[id] = _durability_of(eq, id)
 	return {
 		"armor": {
 			"head": armor_value(soldier, "头"),
@@ -305,18 +262,7 @@ func modifiers(soldier: Dictionary) -> Dictionary:
 		},
 		"damage": 0.0,          # 04 没定武器伤害，等战斗侧（03）给；别在这里编
 		"weight": total_weight(soldier),
-		"durability": dur,
 	}
-
-
-
-## 某槽位的耐久（空槽 −1）。
-func durability(soldier: Dictionary, slot: String) -> int:
-	var eq := _equip_of(soldier, false)
-	var id := str(eq.get(slot, ""))
-	if id == "" or not _items.has(id):
-		return -1
-	return _durability_of(eq, id)
 
 
 ## 设青龙·力（不设就顺着 soldier["strength"] / soldier.skills["力"] 找，都没有算 0）。
@@ -356,13 +302,6 @@ func _equip_of(soldier: Dictionary, create: bool) -> Dictionary:
 		soldier["equip"] = {}
 		return soldier["equip"]
 	return {}
-
-
-func _durability_of(eq: Dictionary, item_id: String) -> int:
-	var dur: Variant = eq.get("_dur", {})
-	if typeof(dur) != TYPE_DICTIONARY:
-		return DUR_MAX
-	return clampi(int(dur.get(item_id, DUR_MAX)), 0, DUR_MAX)
 
 
 func _part_key(part: String) -> String:

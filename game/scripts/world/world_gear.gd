@@ -1,24 +1,22 @@
 extends RefCounted
-## 主角的行囊。库存只在 Inventory 记数量，磨损与持有件对应，静态模板不进档。
+## 行囊按模板堆叠，穿戴件独占格位。开封的箭袋与标枪袋按携行格保存余量。
 const Equip := preload("res://scripts/items/equipment.gd")
 const Inventory := preload("res://scripts/items/inventory.gd")
 const Money := preload("res://scripts/items/economy.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
-const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬"}
-const LIMIT := 80
-const VERSION := 3
+const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬", "杂": "杂物"}
+const VERSION := 5
 const OLD_SETS := {"qin_body_t4":"qin_shoulder_t4", "qin_body_t5":"qin_shoulder_t5", "qin_body_t6":"qin_shoulder_t6"}
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const SLOTS := Equip.WEAPON_SLOTS
 var table := Equip.new()
 var bag := Inventory.new()
-var hero := {"id": "player", "strength": 5, "equip": {"_dur": {}}}
+var hero := {"id": "player", "strength": 5, "equip": {}}
 var _money: Money
-const FULL := 30
-var _worn_ammo := {}  # 身上的开封箭袋。未记录即为满袋。
-var _loose_ammo := {} # 与散件耐久使用同一顺序，省略末尾满袋。
-var _used := {}   # 仅存非全新散件，售出或替换时先取磨损较大的那一件。
+const FULL := 30 # 早期无弹药物品的存档占位值。实际每袋支数由物品表指定。
+var _worn_ammo := {}  # 携行格 → 余量。允许同款标枪分袋佩挂。
+var _loose_ammo := {} # 同类弹药先取余量少的，完整箭袋只记数量。
 var ids: Array = []
 var revision := 0
 # 四个携行格记录实物，切换只改变选中的编号。收起时仍保留原来的剑和盾。
@@ -59,8 +57,13 @@ func has_arrows() -> bool:
 	return _arrows != ""
 
 
+func display_name(id: String) -> String:
+	var title := str(table.get_item(id).get("name", ""))
+	return title + "袋" if Profile.kind(id) == "throw" and not title.ends_with("袋") else title
+
+
 func effect_text(id: String) -> String:
-	return Profile.description(id)
+	return str(table.get_item(id).get("description", "")) if slot(id) == "杂" else Profile.description(id)
 
 
 func rack() -> Array[String]:
@@ -75,7 +78,7 @@ func rack() -> Array[String]:
 func choices(kind := "main") -> Array[String]:
 	var result: Array[String] = []
 	for id in rack():
-		if (Profile.primary(id) if kind == "main" else Profile.kind(id) == kind):
+		if id not in result and (Profile.primary(id) if kind == "main" else Profile.kind(id) == kind):
 			result.append(id)
 	return result
 
@@ -177,9 +180,11 @@ func equipped_slot(id: String) -> String:
 
 func destination(id: String) -> String:
 	var category := slot(id)
+	if category == "杂":
+		return ""
 	if category not in SLOTS:
 		return category
-	if worn(id):
+	if worn(id) and Profile.kind(id) != "throw":
 		return equipped_slot(id)
 	for key in SLOTS:
 		if hero.equip.get(key, "") == "":
@@ -204,7 +209,7 @@ func slot(id: String) -> String:
 	var row := table.get_item(id)
 	if row.is_empty():
 		return ""
-	if row.kind == "armor":
+	if row.kind in ["armor", "misc"]:
 		return row.slot
 	return "武1" if Profile.primary(id) else "武2"
 
@@ -221,185 +226,270 @@ func carried() -> Array:
 	return out
 
 
+static func full(id: String) -> int:
+	var size := Profile.capacity(id)
+	return size if size > 0 else FULL
+
+
+func slot_count(key: String) -> int:
+	var id: String = hero.equip.get(key, "")
+	return int(_worn_ammo.get(key, Profile.capacity(id)))
+
+
 func arrow_count(id: String, on_body := true, index := 0) -> int:
-	if Profile.kind(id) != "arrows":
+	if Profile.capacity(id) == 0:
 		return 0
 	if on_body:
-		return int(_worn_ammo.get(id, FULL)) if worn(id) else 0
+		return slot_count(equipped_slot(id))
 	if index < 0 or index >= bag.count(id):
 		return 0
 	return remaining(_loose_ammo, id, index)
 
 
+## 同款标枪先用靠前的一格。手中这一支仍算在当前袋里，真正离手才销账。
+func throw_bags(garments := {}, preview_slot := "", preview_left := -1) -> Array:
+	var out := []
+	for key in SLOTS:
+		var id: String = (hero.equip if garments.is_empty() else garments).get(key, "")
+		if Profile.kind(id) == "throw":
+			var left := slot_count(key) if hero.equip.get(key)==id else full(id)
+			out.append({"id":id, "slot":key, "left":preview_left if key==preview_slot and preview_left>0 else left})
+	return out
+
+
+func ready_count() -> int:
+	if drawn in ["bow", "crossbow"]:
+		return arrow_count(_arrows)
+	return equipped_units(_main) if drawn=="throw" else 0
+
+
+## 同款已装备弹药共用一个战斗计数。行囊、辎重和不同型号不汇入此数。
+func equipped_units(id: String) -> int:
+	var count := 0
+	for key in SLOTS:
+		if hero.equip.get(key) == id:
+			count += slot_count(key)
+	return count
+
+
+func ammo_caption(id: String, key: String) -> String:
+	var count := rack().count(id)
+	if count>1 and Profile.kind(id)=="throw":
+		return "%d 袋合计  %d / %d 支" % [count,equipped_units(id),count*Profile.capacity(id)]
+	return "余量  %d / %d 支" % [slot_count(key),Profile.capacity(id)]
+
+
+func shot_receipt() -> Dictionary:
+	return {"rack":rack(), "arrows":_arrows, "bags":throw_bags(), "main":_main if not _stowed else ""}
+
+
+func loose_arrows(id: String) -> int:
+	return units(_loose_ammo, id, bag.count(id))
+
+
+static func units(book: Dictionary, id: String, count: int) -> int:
+	var capacity := Profile.capacity(id)
+	var total := count * capacity
+	for left: int in book.get(id, []):
+		total -= capacity - left
+	return total
+
+
 static func remaining(book: Dictionary, id: String, index := 0) -> int:
 	var rows: Array = book.get(id, [])
-	return int(rows[index]) if index < rows.size() else FULL
+	return int(rows[index]) if index >= 0 and index < rows.size() else full(id)
 
 
-static func insert_ammo(book: Dictionary, id: String, index: int, left: int) -> void:
-	var rows: Array = book.get(id, [])
-	if left == FULL and index >= rows.size():
+static func insert_ammo(book: Dictionary, id: String, left: int) -> void:
+	if left == full(id):
 		return
-	while rows.size() < index:
-		rows.append(FULL)
-	rows.insert(index, left)
+	var rows: Array = book.get(id, [])
+	rows.insert(rows.bsearch(left), left)
 	book[id] = rows
 
 
 static func pop_ammo(book: Dictionary, id: String) -> int:
 	if not book.has(id):
-		return FULL
+		return full(id)
 	var left := int(book[id].pop_front())
 	if book[id].is_empty():
 		book.erase(id)
 	return left
 
 
-static func valid_ammo(book: Variant, counts: Dictionary) -> bool:
-	if not book is Dictionary:
+## 保存当时的袋容量。改过表再读档时按原来的总支数重装，防止凭空补发。
+static func capacities(stock: Dictionary, worn_items := {}) -> Dictionary:
+	var caps := {}
+	for id: String in stock.keys() + worn_items.values():
+		var size := Profile.capacity(id)
+		if size > 0:
+			caps[id] = size
+	return caps
+
+
+static func old_capacity(id: String, legacy: bool, caps: Dictionary) -> int:
+	if legacy:
+		return 1 if Profile.kind(id) == "throw" else FULL
+	return int(caps.get(id, full(id)))
+
+
+static func valid_sizes(caps: Variant) -> bool:
+	if not caps is Dictionary:
 		return false
-	for id in book:
-		if not counts.has(id) or Profile.kind(id) != "arrows" or not book[id] is Array \
-				or book[id].is_empty() or book[id].size() > counts[id]:
+	for id in caps:
+		if not id is String or Profile.capacity(id) == 0 or not Armies._whole(caps[id]) or caps[id] > 999:
 			return false
-		for amount in book[id]:
-			if not Armies._whole(amount) or amount > FULL:
-				return false
 	return true
 
 
-## 只在游戏动作到达出手帧时调用，携行格若已变化则整次作废。
+static func pack_units(stock: Dictionary, book: Dictionary, id: String, amount: int) -> void:
+	var capacity := Profile.capacity(id)
+	var rest := amount % capacity
+	stock[id] = int(stock.get(id, 0)) + amount / capacity + int(rest != 0)
+	if rest > 0:
+		insert_ammo(book, id, rest)
+
+
+## 旧散装标枪一件只值一支。按库存和车厢分别转换，不遍历成千上万件满袋物品。
+static func restore_ammo(source: Variant, stock: Dictionary, result: Dictionary, legacy: bool, caps: Dictionary) -> bool:
+	if not source is Dictionary:
+		return false
+	for id in source:
+		if not stock.has(id) or Profile.capacity(id) <= 0 or (legacy and Profile.kind(id) == "throw") \
+				or not source[id] is Array or source[id].is_empty() or source[id].size() > stock[id]:
+			return false
+	for id: String in stock.keys():
+		var size := Profile.capacity(id)
+		if size == 0:
+			continue
+		var old := old_capacity(id, legacy, caps)
+		var total := int(stock[id]) * old
+		var rows := []
+		for left in source.get(id, []):
+			if not Armies._whole(left) or left > old:
+				return false
+			total -= old - int(left)
+			if left < old:
+				rows.append(int(left))
+		if old != size:
+			stock.erase(id)
+			pack_units(stock, result, id, total)
+		elif not rows.is_empty():
+			rows.sort()
+			result[id] = rows
+	return true
+
+
 func consume_ranged(main: String, ammo: String) -> bool:
 	if main != _main or drawn not in ["bow", "crossbow", "throw"] or not worn(main):
 		return false
-	var spent := main
-	if drawn in ["bow", "crossbow"]:
-		if ammo == "" or ammo != _arrows or arrow_count(ammo) == 0:
-			return false
-		var left := arrow_count(ammo) - 1
-		if left > 0:
-			_worn_ammo[ammo] = left
-			revision += 1
-			return true
-		spent = ammo
-	# 直接销掉当前件，避免把同款备用件的耐久或余量一起取走。
-	if not bag.unequip_from(hero, equipped_slot(spent), table):
+	if drawn != "throw" and (ammo == "" or ammo != _arrows):
 		return false
-	bag.remove_item(spent)
-	_worn_ammo.erase(spent)
-	if spent == main:
-		_stowed = true
-		_off_mode = false
-	_match_slots("")
+	var spent := main if drawn == "throw" else ammo
+	var key := equipped_slot(spent)
+	var left := slot_count(key)
+	if left <= 0:
+		return false
+	if left > 1:
+		_worn_ammo[key] = left - 1
+	else:
+		if not bag.unequip_from(hero, key, table):
+			return false
+		bag.remove_item(spent)
+		_worn_ammo.erase(key)
+		if spent == main and not worn(main):
+			_stowed = true
+			_off_mode = false
+		_match_slots("")
 	revision += 1
 	return true
 
 
-func add(id: String, durability := 100, left := FULL) -> bool:
-	if left != FULL and (Profile.kind(id) != "arrows" or left < 1 or left > FULL):
+func add(id: String, left := -1) -> bool:
+	if not table.has_item(id):
 		return false
-	if not table.has_item(id) or durability < 0 or durability > 100:
+	if left == -1:
+		left = full(id)
+	if left != full(id) and (left < 1 or left >= Profile.capacity(id)):
 		return false
 	bag.add_item(id)
-	_put_used(id, durability, left)
+	insert_ammo(_loose_ammo, id, left)
 	revision += 1
 	return true
 
 
-## 只允许取出行囊散件。返回取出那件的耐久，负值表示库存不足。
-func take_loose(id: String) -> int:
+func take_loose(id: String) -> bool:
 	if not table.has_item(id) or not bag.remove_item(id):
-		return -1
+		return false
+	pop_ammo(_loose_ammo, id)
 	revision += 1
-	return _take_used(id)
+	return true
 
 
-## 丢弃时必须取中选的那件。穿戴件不能先混入同名散件再按磨损排序。
-func take_piece(id: String, on_body: bool) -> Dictionary:
+## 两袋即便同款也要从指定格取，不能误卖或误丢另一袋。
+func take_piece(id: String, on_body: bool, requested := "") -> Dictionary:
 	if not table.has_item(id):
 		return {}
-	var left := arrow_count(id, on_body) if Profile.kind(id) == "arrows" else FULL
 	if not on_body:
-		var loose := take_loose(id)
-		return {} if loose < 0 else {"id": id, "dur": loose, "left": left}
-	var dest := equipped_slot(id)
-	if dest == "":
-		return {}
-	var dur := condition(id)
-	if not bag.unequip_from(hero, dest, table):
+		var next := remaining(_loose_ammo, id)
+		return {"id":id, "left":next} if take_loose(id) else {}
+	var dest := equipped_slot(id) if requested == "" else requested
+	var left := int(_worn_ammo.get(dest, full(id)))
+	var held := dest == equipped_slot(_main)
+	if dest == "" or hero.equip.get(dest) != id or not bag.unequip_from(hero, dest, table):
 		return {}
 	bag.remove_item(id)
-	_worn_ammo.erase(id)
+	_worn_ammo.erase(dest)
+	if held and not _stowed:
+		_off_mode = shield_ready()
+		_stowed = true
+	elif id == _shield:
+		_off_mode = false
 	if dest in SLOTS:
 		_match_slots("")
 	revision += 1
-	return {"id": id, "dur": dur, "left": left}
+	return {"id": id, "left": left}
 
 
-func _put_used(id: String, durability: int, left := FULL) -> void:
-	var used: Array = _used.get(id, [])
-	var index := used.bsearch(durability)
-	if Profile.kind(id) == "arrows":
-		while index < _loose_ammo.get(id, []).size() and loose_condition(id, index) == durability \
-				and remaining(_loose_ammo, id, index) < left:
-			index += 1
-		insert_ammo(_loose_ammo, id, index, left)
-	if durability < 100:
-		if not _used.has(id):
-			_used[id] = []
-		_used[id].insert(index, durability)
+func can_swap_quiver(id: String, dest: String) -> bool:
+	return Profile.capacity(id) > 0 and dest in SLOTS and hero.equip.get(dest) == id \
+			and bag.count(id) > 0 and slot_count(dest) != arrow_count(id, false)
 
 
-func _take_used(id: String) -> int:
-	pop_ammo(_loose_ammo, id)
-	if not _used.has(id):
-		return 100
-	var dur := int(_used[id].pop_front())
-	if _used[id].is_empty():
-		_used.erase(id)
-	return dur
-
-
-func loose_condition(id: String, index: int) -> int:
-	var pieces: Array = _used.get(id,[])
-	return int(pieces[index]) if index >= 0 and index < pieces.size() else 100
-
-
-func condition(id: String, on_body := true) -> int:
-	if on_body and worn(id):
-		return table.durability(hero, equipped_slot(id))
-	return int(_used[id][0]) if _used.has(id) else 100
+func can_wear(id: String, dest: String) -> bool:
+	if dest.is_empty() or not table.can_equip(hero, dest, id):
+		return false
+	if hero.equip.get(dest) == id:
+		return can_swap_quiver(id, dest)
+	return (not worn(id) or Profile.kind(id) == "throw") and bag.count(id) > 0
 
 
 func put_on(id: String, requested := "") -> bool:
 	var dest := destination(id) if requested == "" else requested
-	if dest == "" or worn(id) or not bag.can_equip("player", dest, id):
+	if not can_wear(id, dest):
 		return false
 	var previous: String = hero.equip.get(dest, "")
-	var old := condition(previous) if previous != "" else 100
-	if not bag.equip_to(hero, dest, id, table):
+	var old_left := int(_worn_ammo.get(dest, full(previous)))
+	if previous != id and not bag.equip_to(hero, dest, id, table):
 		return false
-	_put_used(previous, old, _worn_ammo.get(previous, FULL))
-	_worn_ammo.erase(previous)
-	var left := remaining(_loose_ammo, id)
-	if left < FULL:
-		_worn_ammo[id] = left
-	hero.equip._dur[id] = _take_used(id)
+	var left := pop_ammo(_loose_ammo, id)
+	if previous != "":
+		insert_ammo(_loose_ammo, previous, old_left)
+	_worn_ammo.erase(dest)
+	if left < full(id):
+		_worn_ammo[dest] = left
 	if dest in SLOTS:
 		_match_slots(id)
 	revision += 1
 	return true
 
 
-func remove(id: String) -> bool:
-	var dest := equipped_slot(id)
-	if dest == "":
+func remove(id: String, requested := "") -> bool:
+	var dest := equipped_slot(id) if requested == "" else requested
+	if dest == "" or hero.equip.get(dest) != id or not bag.unequip_from(hero, dest, table):
 		return false
-	var dur := condition(id)
-	if not bag.unequip_from(hero, dest, table):
-		return false
-	_put_used(id, dur, _worn_ammo.get(id, FULL))
-	_worn_ammo.erase(id)
+	insert_ammo(_loose_ammo, id, _worn_ammo.get(dest, full(id)))
+	_worn_ammo.erase(dest)
 	if dest in SLOTS:
 		_match_slots("")
 	revision += 1
@@ -419,54 +509,44 @@ func buy(id: String) -> bool:
 
 
 func resale(id: String, trade: int, index := 0) -> int:
+	return resale_piece(id, trade, remaining(_loose_ammo, id, index))
+
+
+func resale_piece(id: String, trade: int, left: int) -> int:
 	var full := table.sell_price(id, clampi(trade, 0, 10)) if table.has_item(id) else 0
-	if full > 0 and Profile.kind(id) == "arrows":
-		return maxi(1, floori(full * float(remaining(_loose_ammo, id, index)) / FULL))
+	if full > 0 and Profile.capacity(id) > 0:
+		return maxi(1, floori(full * float(left) / Profile.capacity(id)))
 	return full
 
 
 func sell(id: String, trade: int) -> bool:
 	var income := resale(id, trade)
-	if income <= 0 or _money.gold > Armies.MAX_EXACT - income or not bag.remove_item(id):
+	if income <= 0 or _money.gold > Armies.MAX_EXACT - income or not take_loose(id):
 		return false
-	_take_used(id)
 	_money.gold += income
-	revision += 1
 	return true
 
 
-func repair_price(id: String) -> int:
-	if not worn(id) and bag.count(id) == 0:
-		return 0
-	var points := LIMIT - condition(id)
-	return _money.repair_cost(id, points) if points > 0 else 0
+func piece_weight(id: String, left := -1) -> float:
+	var mass := float(table.get_item(id).weight)
+	if left >= 0 and Profile.kind(id) == "throw":
+		mass *= float(left) / full(id)
+	return mass
 
 
-func repair(id: String) -> bool:
-	var bill := repair_price(id)
-	if bill <= 0 or bill > _money.gold:
-		return false
-	if worn(id):
-		hero.equip._dur[id] = LIMIT
-	else:
-		var left := remaining(_loose_ammo, id)
-		_take_used(id)
-		_put_used(id, LIMIT, left)
-	_money.gold -= bill
-	revision += 1
-	return true
-
-
-func damage_worn(hits: int) -> void:
-	if hits > 0:
-		table.durability_tick(hero, mini(3, hits) * bag.equipped_by("player").size())
-		revision += 1
+func stock_weight(stock: Dictionary, part: Dictionary) -> float:
+	var total := 0.0
+	for id: String in stock:
+		var n := int(stock[id])
+		total += piece_weight(id, units(part, id, n)) if Profile.kind(id) == "throw" else piece_weight(id) * n
+	return total
 
 
 func weight() -> float:
-	var total := _money.wallet_weight() + table.total_weight(hero)
-	for id in bag.stock:
-		total += float(table.get_item(id).weight) * int(bag.stock[id])
+	var total := (_money.wallet_weight() if _money else 0.0) + table.total_weight(hero) + stock_weight(bag.stock, _loose_ammo)
+	for key: String in _worn_ammo:
+		var id: String = hero.equip[key]
+		total += piece_weight(id, _worn_ammo[key]) - piece_weight(id)
 	return total
 
 
@@ -484,7 +564,7 @@ func outgoing() -> float:
 	if held.is_empty() or drawn != style():
 		return 1.0
 	var value := float(held.tier) * 0.08
-	return Profile.power(_main) * (1.0 + value * (0.5 if condition(held.id) == 0 else 1.0))
+	return Profile.power(_main) * (1.0 + value)
 
 
 func movement() -> float:
@@ -492,14 +572,16 @@ func movement() -> float:
 
 
 static func empty_snapshot() -> Dictionary:
-	return {"v": VERSION, "stock": {}, "equipped": {}, "dur": {}, "used": {}, "main": "",
+	return {"v": VERSION, "stock": {}, "equipped": {}, "main": "",
 			"shield": "", "arrows": "", "stowed": true, "off_mode": false, "quiver": "waist"}
 
 
 func snapshot() -> Dictionary:
 	var data := {"v": VERSION, "stock": bag.stock.duplicate(), "equipped": bag.equipped_by("player"),
-			"dur": hero.equip._dur.duplicate(), "used": _used.duplicate(true), "main": _main,
-			"shield": _shield, "arrows": _arrows, "stowed": _stowed, "off_mode": _off_mode, "quiver": quiver}
+			"main": _main, "shield": _shield, "arrows": _arrows, "stowed": _stowed, "off_mode": _off_mode, "quiver": quiver}
+	var caps := capacities(data.stock, data.equipped)
+	if not caps.is_empty():
+		data["ammo_sizes"] = caps
 	if not _loose_ammo.is_empty():
 		data["loose_ammo"] = _loose_ammo.duplicate(true)
 	if not _worn_ammo.is_empty():
@@ -528,12 +610,12 @@ func _selection(data: Dictionary, by_slot: Dictionary) -> Dictionary:
 		var last: Variant = data.get("last_drawn", "back")
 		var hand: Variant = data.get("drawn", "back")
 		if last not in valid or hand not in [last, "empty"] or not data.get("use_shield", true) is bool \
-				or data.get("quiver", "waist") not in ["waist","back"]:
+				or data.get("quiver", "waist") not in ["waist","rear","back"]:
 			return {}
 		return {"main": old, "shield": shields[0] if not shields.is_empty() and data.get("use_shield", true) else "",
 				"arrows": arrows[0] if not arrows.is_empty() else "", "quiver": data.get("quiver", "waist"),
 				"stowed": old == "" or hand != Profile.kind(old)}
-	if not data.get("stowed") is bool or data.get("quiver") not in ["waist","back"]:
+	if not data.get("stowed") is bool or data.get("quiver") not in ["waist","rear","back"]:
 		return {}
 	if not data.get("off_mode", false) is bool or (data.get("off_mode", false) and not data.stowed):
 		return {}
@@ -545,56 +627,53 @@ func _selection(data: Dictionary, by_slot: Dictionary) -> Dictionary:
 
 
 func restore(data: Variant) -> bool:
-	if not data is Dictionary or (data.get("v") != 1 and data.get("v") != 2 and data.get("v") != VERSION):
+	if not data is Dictionary or not Armies._whole(data.get("v")) or data.v > VERSION:
 		return false
-	for key in ["stock", "equipped", "dur", "used"]:
-		if not data.get(key) is Dictionary:
-			return false
+	if not data.get("stock") is Dictionary or not data.get("equipped") is Dictionary:
+		return false
 	var stock := {}
-	var used := {}
 	var by_slot := {}
-	var dur := {}
 	for id in data.stock:
 		if not id is String or not table.has_item(id) or not Armies._whole(data.stock[id]) or data.stock[id] > 10000000:
 			return false
 		stock[id] = int(data.stock[id])
-	for id in data.used:
-		var entries: Variant = data.used[id]
-		if not stock.has(id) or not entries is Array or entries.size() > stock[id] or entries.is_empty():
-			return false
-		used[id] = []
-		for value in entries:
-			if not Armies._whole(value, 0) or value >= 100:
-				return false
-			used[id].append(int(value))
-		used[id].sort()
 	for key in data.equipped:
 		var id: Variant = data.equipped[key]
-		if key not in Equip.SLOTS or not id is String or id in dur or not table.has_item(id) \
-				or not Armies._whole(data.dur.get(id), 0) or data.dur[id] > 100:
+		if key not in Equip.SLOTS or not id is String or not table.has_item(id) \
+				or (id in by_slot.values() and (data.v < 5 or Profile.kind(id) != "throw")):
 			return false
 		if key in SLOTS:
 			if table.get_item(id).kind != "weapon" or (data.v == 1 and key != slot(id)):
 				return false
 		elif key != slot(id):
 			return false
-		dur[id] = int(data.dur[id])
 		by_slot[key] = id
-	if dur.size() != data.dur.size():
-		return false
-	var loose: Variant = data.get("loose_ammo", {})
+	var legacy: bool = data.v < 5
+	var caps: Variant = data.get("ammo_sizes", {})
 	var wearing: Variant = data.get("worn_ammo", {})
-	if not valid_ammo(loose, stock) or not wearing is Dictionary:
+	var partial := {}
+	if not valid_sizes(caps) or not wearing is Dictionary \
+			or not restore_ammo(data.get("loose_ammo", {}), stock, partial, legacy, caps):
 		return false
-	for id in loose:
-		for i in used.get(id, []).size():
-			if int(data.used[id][i]) != used[id][i]:
-				return false
-	for id in wearing:
-		if not dur.has(id) or Profile.kind(id) != "arrows" or not Armies._whole(wearing[id]) or wearing[id] >= FULL:
+	var used := {}
+	for key in wearing:
+		var dest: Variant = by_slot.find_key(key) if legacy else key
+		if not by_slot.has(dest) or not Armies._whole(wearing[key]):
 			return false
-	# v1/v2 披膊原属整甲。只改通过校验的局部副本，散件与穿戴件保留各自磨损。
-	if data.v != VERSION:
+		var id: String = by_slot[dest]
+		if Profile.capacity(id) == 0 or wearing[key] >= old_capacity(id, legacy, caps):
+			return false
+	for key in by_slot:
+		var id: String = by_slot[key]
+		if Profile.capacity(id) == 0:
+			continue
+		var left := int(wearing.get(id if legacy else key, old_capacity(id, legacy, caps)))
+		if left < full(id):
+			used[key] = left
+		elif left > full(id):
+			pack_units(stock, partial, id, left - full(id))
+	# 仅 v1/v2 将披膊算在整甲内。v3 已分件，旧 dur 和 used 不再参与装备属性。
+	if data.v <= 2:
 		if by_slot.has("肩"):
 			return false
 		for coat: String in OLD_SETS:
@@ -603,11 +682,8 @@ func restore(data: Variant) -> bool:
 				return false
 			if stock.has(coat):
 				stock[guard] = stock[coat]
-				if used.has(coat):
-					used[guard] = used[coat].duplicate()
 			if by_slot.get("身") == coat:
 				by_slot["肩"] = guard
-				dur[guard] = dur[coat]
 	var selected := _selection(data, by_slot)
 	if selected.is_empty():
 		return false
@@ -616,17 +692,12 @@ func restore(data: Variant) -> bool:
 	_arrows = selected.arrows
 	_stowed = selected.stowed
 	_off_mode = selected.get("off_mode", false)
-	quiver = selected.quiver
-	_used = used
-	_worn_ammo = wearing.duplicate()
-	_loose_ammo = loose.duplicate(true)
-	for id in _worn_ammo:
-		_worn_ammo[id] = int(_worn_ammo[id])
-	for id in _loose_ammo:
-		_loose_ammo[id] = _loose_ammo[id].map(func(n): return int(n))
+	# 旧档把箭袋记为背挂。仅迁移挂位，保留已选箭种和各袋余量。
+	quiver = "rear" if selected.quiver == "back" else selected.quiver
+	_worn_ammo = used
+	_loose_ammo = partial
 	bag.stock = stock
 	bag.equipped = {"player": by_slot} if not by_slot.is_empty() else {}
 	hero.equip = by_slot.duplicate()
-	hero.equip["_dur"] = dur
 	revision += 1
 	return true

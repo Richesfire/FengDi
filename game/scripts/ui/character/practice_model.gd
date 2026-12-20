@@ -37,12 +37,15 @@ var style := ""
 var item := ""
 var prefix := ""
 var shield := false
+var shield_id := ""
+var arrows_id := ""
+var quiver := "rear"
+var _fetch: Loadout.Reach
 var clip := ""
 var _clock := 0.0
-var _bow_draw := 0.0
 var _projectile := MeshInstance3D.new()
-var _release_basis := Transform3D.IDENTITY
-var _release_dir := Vector3.FORWARD
+var _launch_origin := Vector3.ZERO
+var _launch_velocity := Vector3.ZERO
 var _javelin: ArrayMesh
 var plan: Array = []
 var duration := 0.0
@@ -84,8 +87,10 @@ func choose(which: int, use_shield := true, chosen := "") -> void:
 	if family not in ["", "empty"] and variants.is_empty():
 		item = ""
 		family = "empty"
-	shield = use_shield and Profile.accepts_shield(item)
-	var off := "w_shield_t1" if shield else ""
+	shield_id = Profile.first("shield", shield_id)
+	arrows_id = Profile.first("arrows", arrows_id)
+	shield = use_shield and not shield_id.is_empty() and Profile.accepts_shield(item)
+	var off := shield_id if shield else ""
 	style = Profile.style(item, shield) if item != "" else family
 	prefix = Profile.PREFIX.get(style, "")
 	var kit := []
@@ -93,11 +98,12 @@ func choose(which: int, use_shield := true, chosen := "") -> void:
 		kit.append(item)
 	if shield:
 		kit.append(off)
-	if style in ["bow", "crossbow"]:
-		kit.append("w_arrow_t1")
+	if style in ["bow", "crossbow"] and not arrows_id.is_empty():
+		kit.append(arrows_id)
 	carry.fetched.hide()
 	_projectile.hide()
-	carry.present(kit, item, off, "back")
+	_fetch = null
+	carry.present(kit, item, off, quiver)
 	clip = ""
 	if style == "throw":
 		_javelin = carry.mesh_for(item)
@@ -110,7 +116,12 @@ func summary() -> String:
 		return "素色交领短衫　·　无甲胄"
 	if style == "empty":
 		return "徒手　·　四向攻击、统一格挡" if index == 8 else "当前配置没有这类兵器"
-	return Profile.title(item) + "　·　" + Profile.description(item)
+	var title := Profile.title(item)
+	if shield:
+		title += " · " + Profile.title(shield_id)
+	elif style in ["bow", "crossbow"] and arrows_id != "":
+		title += " · " + Profile.title(arrows_id)
+	return title + "　·　" + Profile.description(item)
 
 
 func idle() -> String:
@@ -140,7 +151,7 @@ func actions() -> Dictionary:
 		if not shield and Profile.spec(item).get("brace", false):
 			list["brace"] = "架矛"
 		if Profile.spec(item).get("couch", false):
-			list["couch"] = "收枪冲刺"
+			list["couch"] = "骑枪冲刺"
 		list["walk"] = "走路"
 	list["idle"] = "待机"
 	return list
@@ -159,6 +170,9 @@ func sequence(id: String) -> Array:
 		return [["jump", 0.0]]
 	if id in ["demo", "hold", "cancel"]:
 		var shots := [[prefix+"ready", 0.0], [prefix+"hold", 1.16 if id == "hold" else .53]]
+		if style == "bow":
+			# 取箭只覆盖待机片的右臂，保留这套人物自己的指骨、持弓手与站姿。
+			shots.push_front([idle(), 0.0])
 		if id == "demo":
 			if style == "crossbow":
 				shots.push_front([prefix+"reload", 0.0])
@@ -213,23 +227,18 @@ func sample(id: String, seconds: float) -> void:
 				or (id.ends_with("_release") and _clock < Shot.release_time(style)))
 		carry.crossbow(item, loaded, _clock / player.current_animation_length if id.ends_with("_reload") else 0.0)
 	elif style == "bow":
-		_bow_draw = 1.0 if id.ends_with("_hold") else 0.0
-		if id.ends_with("_ready"):
-			_bow_draw = smoothstep(.09,.55,_clock)
-		elif id.ends_with("_cancel"):
-			_bow_draw = 1.0 - smoothstep(0.0,.39,_clock)
-		elif id.ends_with("_release"):
-			_bow_draw = 1.0 if _clock < 2.0/24.0 else 0.0
-		carry.fetched.visible = _bow_draw > .001
-		carry.draw_string(item, _bow_draw)
+		if _fetch and id == idle():
+			_fetch.time = clampf(seconds, 0.0, _fetch.duration)
+			carry.fetched.visible = _fetch.time >= _fetch.contact and carry.parts.has(arrows_id)
+			carry.draw_string(item, 0.0)
+			Loadout.apply_arrow(skeleton, carry, _fetch)
+			return
+		var stage := id.trim_prefix(prefix)
+		var amount := Shot.draw_amount(stage, _clock, _clock >= Shot.release_time(style))
+		carry.fetched.visible = stage == "ready" or amount > 0.0
+		carry.draw_string(item, amount)
 	elif style == "throw":
-		carry.parts[item].visible = not (id.ends_with("_recover") or (id.ends_with("_release") and _clock >= 6.0/24.0))
-
-
-func sync_string() -> void:
-	# 骨骼附件在动画求值后才收到新姿势。静止、单帧预览也同步更新弦。
-	if style == "bow" and _bow_draw > .001:
-		carry.draw_string(item, _bow_draw)
+		carry.parts[item].visible = not (id.ends_with("_recover") or (id.ends_with("_release") and _clock >= Shot.release_time(style)))
 
 
 func _joint(key: String) -> Transform3D:
@@ -241,7 +250,8 @@ func plan_action(key: String) -> void:
 	duration = 0.0
 	_launch_time = -1.0
 	_projectile.hide()
-	var cache_key := "%s.%s.%s.%s" % [index, item, key, shield]
+	_fetch = Loadout.arrow_reach(quiver, arrows_id) if style == "bow" and key in ["demo", "hold", "cancel"] else null
+	var cache_key := "%s.%s.%s.%s.%s" % [index, item, key, shield, quiver + arrows_id if _fetch else ""]
 	var record := not _samples.has(cache_key)
 	bounds = PackedVector3Array([Vector3(-.43,-.105,0),Vector3(.43,2.02,0)]) if record else _samples[cache_key]
 	var rows := sequence(key)
@@ -254,7 +264,13 @@ func plan_action(key: String) -> void:
 		var reverse := part.size() > 2
 		var speed := Profile.rate(item) if style in Shot.TYPES and key != "idle" else 1.0
 		var span := source.length / speed
-		if key in DIRS and style in Melee.TEMPO:
+		if i == 0 and _fetch:
+			span = _fetch.duration
+			speed = 1.0
+		elif key == "block":
+			span = Melee.GUARD_RAISE if i == 0 else Melee.GUARD_RETURN
+			speed = source.length / span
+		elif key in DIRS and style in Melee.TEMPO:
 			var pace: Vector4 = Melee.TEMPO[style]
 			span = [pace.x, pace.y, pace.z][i] / Profile.rate(item)
 			speed = source.length / span
@@ -268,7 +284,7 @@ func plan_action(key: String) -> void:
 		if record:
 			var n := clampi(ceili(span*24.0), 2, 26)
 			for j in range(n+1):
-				sample(name_, source.length*float(j)/n)
+				sample(name_, span*speed*float(j)/n)
 				_measure()
 	if record:
 		_samples[cache_key] = bounds
@@ -285,6 +301,10 @@ func _measure() -> void:
 			bounds.append(p + Vector3.DOWN * .11)
 		else:
 			bounds.append(p)
+	if carry.fetched.visible and _fetch and clip == idle():
+		var shaft := _joint("RightHand") * carry.fetched.transform
+		bounds.append(shaft.origin)
+		bounds.append(shaft * (Vector3.RIGHT * Carry.ARROW.get_aabb().end.x))
 	var part := carry.parts.get(item) as MeshInstance3D
 	if not part or not part.visible:
 		return
@@ -302,9 +322,9 @@ func _prepare_flight(id: String) -> void:
 	var start := _joint("RightHand").origin
 	var aim := start.direction_to(_joint("LeftHand").origin) if bow else _joint("RightHand").basis.x.normalized()
 	if style == "crossbow":
-		start = _joint("RightHand") * Vector3(0.045,0,0.10)
-	_release_dir = aim
-	_release_basis = Transform3D(Basis(Quaternion(Vector3.RIGHT, aim)),start)
+		start = _joint("RightHand") * Flight.bolt_offset(Carry.ARROW)
+	_launch_origin = start
+	_launch_velocity = aim * float(Flight.SPEED[style])
 	_projectile.mesh = _javelin if style == "throw" else Carry.ARROW
 
 
@@ -323,6 +343,10 @@ func seek_seconds(t: float) -> void:
 		var dt := t - _launch_time
 		_projectile.visible = dt >= 0.0 and dt <= .21
 		if _projectile.visible:
-			var speed: float = Flight.SPEED[style]
-			var displacement := _release_dir * (speed*dt) + Vector3.DOWN * (4.9*dt*dt)
-			_projectile.transform = _release_basis.translated(displacement)
+			# 时间轴可任意拖回。按实战的箭尖轨迹直接求这一帧，不累积上次采样的位移。
+			var stretch := Flight.length_scale(_projectile.mesh, style)
+			var reach := _projectile.get_aabb().end.x * stretch
+			var travel := dt + reach / float(Flight.SPEED[style])
+			var tip := Flight.step(_launch_origin, _launch_velocity, travel)
+			var axis := (_launch_velocity + Flight.GRAVITY * travel).normalized()
+			_projectile.transform = Flight.at_tip(tip, axis, stretch, reach)

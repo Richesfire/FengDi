@@ -246,6 +246,48 @@ func _run() -> void:
 	quit(1 if errors else 0)
 
 
+func _bow_preview() -> void:
+	var model := gallery.figure
+	var initial := model.arrows_id
+	for place in ["rear", "waist"]:
+		model.quiver = place
+		for arrows in Figure.Profile.using_style("arrows"):
+			model.arrows_id = arrows
+			model.choose(6)
+			model.plan_action("demo")
+			var rig := model.carry
+			var reach := model._fetch
+			var label := "%s %s" % [arrows, place]
+			check(rig.socket_for(arrows) == "Hips" and reach.clip == "switch_down", "箭袋挂腰、右手探腰 " + label)
+			model.seek_seconds(reach.contact - .001)
+			check(not rig.fetched.visible and not model._projectile.visible, "触箭前不露箭 " + label)
+			model.seek_seconds(reach.contact)
+			var hand := model._joint("RightHand")
+			var arrow := hand * rig.fetched.transform
+			var tail := rig.seat_for(arrows) * (Vector3.RIGHT * rig.mesh_for(arrows).get_aabb().end.x)
+			check(rig.fetched.visible and hand.origin.distance_to(rig.arrow_grip(arrows)) < .002
+					and arrow.origin.distance_to(tail) < .002, "右手摸到这一袋、箭尾对准袋中原位 " + label)
+			var clear := true
+			for i in 31:
+				model.seek_seconds(lerpf(reach.contact, reach.duration, i / 30.0))
+				var shaft := model._joint("RightHand") * rig.fetched.transform
+				var tip := shaft * (Vector3.RIGHT * rig.ARROW.get_aabb().end.x)
+				var points := Geometry3D.get_closest_points_between_segments(model._joint("Hips").origin,
+						model._joint("UpperChest").origin, shaft.origin, tip)
+				clear = clear and rig.fetched.visible and points[0].distance_to(points[1]) > .125
+			check(clear, "抽箭时不扫过躯干、搭箭时不断帧 " + label)
+			model.seek_seconds(model._launch_time - .001)
+			check(rig.fetched.visible and not model._projectile.visible, "离弦前仍握箭 " + label)
+			model.seek_seconds(model._launch_time + .001)
+			check(not rig.fetched.visible and model._projectile.visible, "离弦时只有一支箭 " + label)
+			model.seek_seconds(reach.contact)
+			var again := model._joint("RightHand") * rig.fetched.transform
+			check(again.origin.distance_to(arrow.origin) < .0001 and again.basis.x.angle_to(arrow.basis.x) < .001
+					and not model._projectile.visible, "反拖回接触帧还原手中箭 " + label)
+	model.arrows_id = initial
+	model.quiver = "rear"
+
+
 func _gallery_checks() -> void:
 	var g := gallery
 	var model := g.figure
@@ -270,20 +312,32 @@ func _gallery_checks() -> void:
 				check(motion != null and motion.get_track_count() >= 50,"角色与指骨轨道 "+name_)
 				model.seek_seconds(segment[1]+segment[2]*.53)
 				check(model.clip==name_ and model._joint("Head").is_finite(),"动作采样 "+name_)
+			if verb=="block":
+				check(is_equal_approx(model.plan[0][2],Figure.Melee.GUARD_RAISE)
+						and is_equal_approx(model.plan[1][2],Figure.Melee.GUARD_RETURN),"举起、放下与实战节奏一致 "+id)
 			if verb=="demo":
 				model.seek_seconds(model._launch_time-.001)
 				check(not model._projectile.visible,"未离手")
 				model.seek_seconds(model._launch_time+.01)
 				check(model._projectile.visible and model._projectile.position.is_finite(),"按放箭或投掷帧出手")
+				var first := model._projectile.transform
+				var size := model._projectile.get_aabb().size.x * first.basis.x.length()
+				var length := 0.515 if model.style == "crossbow" else model._projectile.get_aabb().size.x
+				check(is_equal_approx(size, length),model.style + " 离手后保持实物长度")
+				model.seek_seconds(model._launch_time+.16)
+				check(model._projectile.basis.x.normalized().y < first.basis.x.normalized().y, model.style + " 飞行中尖端随重力下垂")
+				model.seek_seconds(model._launch_time+.01)
+				check(first.is_equal_approx(model._projectile.transform),model.style + " 倒拖时间轴还原同一轨迹")
 			if verb=="cancel":
 				check(model._launch_time<0 and not model._projectile.visible,"取消无投射物")
 		if category in [1,4]:
-			g._toggle_shield()
+			g._toggle_accessory()
 			check(not model.shield,"可卸盾")
 			g.run("block")
 			check(model.plan[0][0].begins_with(model.prefix),"无盾格挡用当前动作 "+id)
-			g._toggle_shield()
+			g._toggle_accessory()
 			check(model.shield and model.plan[0][0]=="dun_block_up","可重新配盾")
+	_bow_preview()
 	print("[界面] 演武实际片段 ",touched.size())
 	g.select(1)
 	await frames(4)
@@ -313,7 +367,7 @@ func _gallery_checks() -> void:
 	await click(g._reset)
 	check(is_equal_approx(g._scale,1.0) and g._shift.is_zero_approx(),"复位视角")
 	await click(g._tabs[3])
-	check(g.figure.index==3 and not g._shield.visible,"鼠标切枪")
+	check(g.figure.index==3 and not g._accessory.visible,"鼠标切枪")
 	await click(g._moves[0])
 	check(g.current=="up","上刺")
 	if DisplayServer.get_name() != "headless":

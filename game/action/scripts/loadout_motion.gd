@@ -69,6 +69,7 @@ class Reach:
 	var gap := 0.0
 	var grip := Vector3.ZERO
 	var turns := {}
+	var links: Array[Vector2i] = []
 
 	# 走动时起点也在更新。跨过 180 度仍沿上一帧的旋向，不在半途改走另一侧。
 	func blend(slot: int, a: Basis, b: Basis, u: float) -> Basis:
@@ -84,11 +85,15 @@ class Reach:
 			return absf(time - contact)
 		return duration - time if taking else time
 
+	# 两种起手行程不同。交接后沿同一段原片取样，总时长与出箭节奏保持一致。
+	func arrow_time() -> float:
+		return (time - contact) * (pose.length + FADE) / (duration - contact)
+
 	func sample() -> float:
 		if kind in ["shield", "bow"]:
 			return time * pose.length / duration
 		if kind == "arrow":
-			return clampf(time - contact, 0.0, pose.length)
+			return clampf(arrow_time(), 0.0, pose.length)
 		var t := maxf(0.0, (time - contact) / (duration - contact))
 		# 背取片中段转腕快，首尾有停留。把时间留给越过肩峰的弧线。
 		if clip == "switch_up":
@@ -97,7 +102,7 @@ class Reach:
 
 	func weight() -> float:
 		if kind == "arrow":
-			return smoothstep(0.0, FADE, minf(time, duration - time))
+			return smoothstep(0.0, contact, time) * (1.0 - smoothstep(pose.length, pose.length + FADE, arrow_time()))
 		if kind in ["shield", "bow"]:
 			return smoothstep(0.0, .135, minf(time, duration - time))
 		return smoothstep(0.0, contact, time) * smoothstep(0.0, .142, duration - time)
@@ -161,7 +166,7 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree, co
 		if not library.has_animation(key + "_recover"):
 			var reverse: Animation = CharacterMotion.reversed_clip(library.get_animation(key))
 			library.add_animation(key + "_recover", reverse)
-	rig.setup(_sk)
+	rig.setup(_sk, actor)
 	ranged.setup(actor, _sk, rig)
 	_long = _sk.get_node("WeaponSocket/Weapon")
 	_long.visible = false
@@ -186,7 +191,7 @@ func start_ranged() -> bool:
 		return false
 	if held == "bow" and not retrieve_arrow(_quiver):
 		return false
-	ranged.begin(held, current_id)
+	ranged.begin(held, current_id, _actor.melee.mastery)
 	return true
 
 
@@ -261,8 +266,9 @@ func _bind_style(id: String, off: String, smooth: bool) -> void:
 					_actor.set("last_anim_state", goal)
 
 
-func equip(items: Array, main: String, off: String, arrows: String, place: String, animate: bool) -> void:
-	var changed := _rack != items or _quiver != place
+func equip(items: Array, main: String, off: String, arrows: String, place: String, animate: bool, bags := []) -> void:
+	var changed := _rack != items or _quiver != place or rig.bags != bags
+	rig.bags = bags
 	_rack = items.duplicate()
 	_want_id = main if main in items and Profile.primary(main) else ""
 	_want_off = off if off in items and Profile.kind(off) == "shield" and (_want_id == "" or Profile.accepts_shield(_want_id)) else ""
@@ -301,20 +307,22 @@ func _visible_rack() -> Array:
 	return visible
 
 
-static func arrow_reach(place: String) -> Reach:
+static func arrow_reach(place: String, arrows: String) -> Reach:
 	var arrow := Reach.new()
 	arrow.kind = "arrow"
-	arrow.item = place
+	arrow.item = arrows
 	arrow.taking = true
 	arrow.attached = false
-	arrow.clip = REACH[place]
+	arrow.clip = REACH["rear" if place == "rear" else "waist"]
 	arrow.pose = SET.get_animation(arrow.clip)
-	arrow.contact = FADE
+	arrow.contact = 0.20 if place == "rear" else 0.17
 	arrow.duration = arrow.pose.length + FADE * 2.0
 	return arrow
 
 
 func _reach(kind: String, id: String, taking: bool, chain := false) -> Reach:
+	if kind == "throw" and taking and not chain:
+		return spear_reach(rig,id)
 	var r := Reach.new()
 	r.kind = kind
 	r.item = id
@@ -397,7 +405,7 @@ func retrieve_arrow(source: String) -> bool:
 	if busy() or held != "bow" or _arrows == "" or source != _quiver:
 		return false
 	rig.fetched.visible = false
-	_main = arrow_reach(source)
+	_main = arrow_reach(source, _arrows)
 	_sync_action()
 	return true
 
@@ -500,13 +508,13 @@ func _blend_step(delta: float) -> void:
 
 
 # 原骨架的肩、肘、掌分别位于 Shoulder、UpperArm、Hand。只转关节，保留骨长和原片腕向。
-func _place_hand(links: Array, target_pos: Vector3, start: Array = [], weight := 1.0, guide := Vector3.ZERO, r: Reach = null) -> void:
+static func _place_hand(sk: Skeleton3D, links: Array, target_pos: Vector3, start: Array = [], weight := 1.0, guide := Vector3.ZERO, r: Reach = null) -> void:
 	var root: int = links[0].x
 	var elbow: int = links[1].x
 	var palm: int = links[3].x
-	var a := _sk.get_bone_global_pose(root)
-	var b := _sk.get_bone_global_pose(elbow)
-	var c := _sk.get_bone_global_pose(palm)
+	var a := sk.get_bone_global_pose(root)
+	var b := sk.get_bone_global_pose(elbow)
+	var c := sk.get_bone_global_pose(palm)
 	var u := b.origin - a.origin
 	var v := c.origin - b.origin
 	var axis := (target_pos - a.origin).normalized()
@@ -537,12 +545,12 @@ func _place_hand(links: Array, target_pos: Vector3, start: Array = [], weight :=
 		a.basis = r.blend(0, Basis(turn_a) * first.basis, a.basis, weight)
 		b.basis = r.blend(1, Basis(turn_b) * second.basis, b.basis, weight)
 		c.basis = r.blend(2, last.basis, c.basis, weight)
-	_sk.set_bone_global_pose(root, a)
-	_sk.set_bone_global_pose(elbow, b)
-	_sk.set_bone_global_pose(palm, c)
+	sk.set_bone_global_pose(root, a)
+	sk.set_bone_global_pose(elbow, b)
+	sk.set_bone_global_pose(palm, c)
 
 
-func _draw_part(r: Reach, links: Array, base: Transform3D, start: Array) -> void:
+static func _draw_part(_sk: Skeleton3D, rig: Rig, _chest: int, r: Reach, links: Array, base: Transform3D, start: Array) -> void:
 	var palm: int = links[3].x
 	var hand := _sk.get_bone_global_pose(palm)
 	var seat := rig.seat_for(r.item)
@@ -551,7 +559,7 @@ func _draw_part(r: Reach, links: Array, base: Transform3D, start: Array) -> void
 	var body := _sk.get_bone_global_pose(_chest).basis * _sk.get_bone_global_rest(_chest).basis.inverse()
 	var goal := hand.origin
 	if not start.is_empty():
-		_place_hand(links, seat * r.grip)
+		_place_hand(_sk, links, seat * r.grip)
 		# 空手往返时绕开胸口和头侧，不让几根骨骼各自的最短旋转把手甩到身后。
 		var u := r.weight()
 		var arc := Vector3(0, .03, .13)
@@ -562,7 +570,7 @@ func _draw_part(r: Reach, links: Array, base: Transform3D, start: Array) -> void
 			guide = Vector3(-.48, .0, .0)
 		var sweep := sin(PI * u) * smoothstep(0.0, .55, distance)
 		goal = base.origin.lerp(seat * r.grip, u) + body * arc * sweep
-		_place_hand(links, goal, start, u, body * guide * sweep, r)
+		_place_hand(_sk, links, goal, start, u, body * guide * sweep, r)
 		return
 	else:
 		var reach := 1.0 - smoothstep(0.0, .38, t)
@@ -573,7 +581,7 @@ func _draw_part(r: Reach, links: Array, base: Transform3D, start: Array) -> void
 			# 杆长超过臂展。先向右让开头肩，再转杆和滑手。
 			goal += body * Vector3.LEFT * (.36 * sin(PI * t) * smoothstep(0.0, .26, 1.0 - t))
 	if not goal.is_equal_approx(hand.origin):
-		_place_hand(links, goal)
+		_place_hand(_sk, links, goal)
 		hand = _sk.get_bone_global_pose(palm)
 	if not r.attached:
 		return
@@ -593,7 +601,70 @@ func _draw_part(r: Reach, links: Array, base: Transform3D, start: Array) -> void
 	part.transform = hand.affine_inverse() * at
 
 
+## 实战、野战弓手和演武共用同一伸手曲线。只在手指接触箭杆前后校正右臂，保留步态与骑姿。
+static func apply_arrow(sk: Skeleton3D, carry: Rig, r: Reach) -> void:
+	if r.links.is_empty():
+		for key: String in ARM:
+			var track := r.pose.find_track(NodePath("ren/Skeleton3D:" + key), Animation.TYPE_ROTATION_3D)
+			r.links.append(Vector2i(sk.find_bone(key), track))
+	var amount := r.weight()
+	var sample := r.sample()
+	for link: Vector2i in r.links:
+		var pose := r.pose.rotation_track_interpolate(link.y, sample)
+		sk.set_bone_pose_rotation(link.x, sk.get_bone_pose_rotation(link.x).slerp(pose, amount))
+	if not carry.parts.has(r.item):
+		return
+	var delta := r.arrow_time()
+	var grip := carry.arrow_grip(r.item)
+	var hand := sk.get_bone_global_pose(r.links[3].x)
+	# 手掌先捏住露在袋口外的箭，沿袋轴提起，随后交还原片的肩肘轨迹。
+	var align := smoothstep(r.contact * 0.57, r.contact, r.time) * (1.0 - smoothstep(0.035, 0.205, delta))
+	if align > 0.0:
+		var away := carry.seat_for(r.item).basis.x.normalized()
+		var target := grip + away * (0.19 * smoothstep(0.0, 0.16, delta))
+		_place_hand(sk, r.links, hand.origin.lerp(target, align))
+		hand = sk.get_bone_global_pose(r.links[3].x)
+	if delta >= 0.0:
+		carry.guide_arrow(r.item, hand, delta)
+
+
+static func spear_reach(carry: Rig, id: String) -> Reach:
+	var r := Reach.new()
+	r.item = id
+	r.kind = "throw"
+	r.clip = REACH.throw
+	r.pose = SET.get_animation(r.clip)
+	r.taking = true
+	r.grip = carry.grip_for(id)
+	r.contact = .25
+	r.duration = .715
+	return r
+
+
+## 野战和玩家共用探背原片、触杆位置、转腕与滑握过程。
+static func apply_spear(sk: Skeleton3D, carry: Rig, r: Reach) -> void:
+	if r.links.is_empty():
+		for key: String in ARM:
+			var track := r.pose.find_track(NodePath("ren/Skeleton3D:" + key), Animation.TYPE_ROTATION_3D)
+			r.links.append(Vector2i(sk.find_bone(key), track))
+	var base := sk.get_bone_global_pose(r.links[3].x)
+	var start := []
+	if r.time < r.contact:
+		start = [sk.get_bone_global_pose(r.links[0].x),sk.get_bone_global_pose(r.links[1].x),base]
+	for link: Vector2i in r.links:
+		var pose := r.pose.rotation_track_interpolate(link.y,r.sample())
+		var amount := r.weight() if start.is_empty() or link.x == r.links[2].x else 1.0
+		sk.set_bone_pose_rotation(link.x,sk.get_bone_pose_rotation(link.x).slerp(pose,amount))
+	_draw_part(sk,carry,sk.find_bone("UpperChest"),r,r.links,base,start)
+
+
 func _apply_reach(r: Reach) -> void:
+	if r.kind == "throw" and r.start.is_empty():
+		apply_spear(_sk, rig, r)
+		return
+	if r.kind == "arrow":
+		apply_arrow(_sk, rig, r)
+		return
 	var links: Array = _tracks[r.clip]
 	var sample := r.sample()
 	var amount := r.weight()
@@ -607,7 +678,7 @@ func _apply_reach(r: Reach) -> void:
 		base[link.x] = original
 	var idle_hand := _sk.get_bone_global_pose(links[3].x)
 	var start := []
-	if r.kind not in ["arrow", "bow", "shield"] and r.time < r.contact:
+	if r.kind not in ["bow", "shield"] and r.time < r.contact:
 		start = [_sk.get_bone_global_pose(links[0].x), _sk.get_bone_global_pose(links[1].x), idle_hand]
 		amount = 1.0
 	for link: Vector2i in links:
@@ -625,8 +696,8 @@ func _apply_reach(r: Reach) -> void:
 				var gap := r.gap * (1.0 - smoothstep(contact, contact + .25, sample))
 				xf = xf.translated_local(Vector3(0, 0, -gap))
 			rig.parts[r.item].transform = xf
-	elif r.kind != "arrow":
-		_draw_part(r, links, idle_hand, start)
+	else:
+		_draw_part(_sk, rig, _chest, r, links, idle_hand, start)
 
 
 func _process_modification() -> void:
@@ -640,6 +711,8 @@ func _process_modification() -> void:
 		_apply_reach(_main)
 	if _off:
 		_apply_reach(_off)
+	if held == "bow" and ranged.phase not in ["", "fetch"]:
+		rig.draw_string(current_id, ranged.pull())
 	if _main or _off:
 		for idx: int in _upper:
 			_last[idx] = _sk.get_bone_pose_rotation(idx)

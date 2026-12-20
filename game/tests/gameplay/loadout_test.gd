@@ -207,12 +207,15 @@ func _run() -> void:
 	_check(not _kit.busy() and not _hero.has_weapon and _kit.rig.socket_for(SWORD) == "Hips" and not _hero.is_blocking and _hero.weapon_hitbox.disabled, "受击中断收纳")
 	_kit.equip(["w_bow_t1"], "w_bow_t1", "", "", "waist", false)
 	_check(not _kit.retrieve_arrow("waist"), "没有箭袋不可取箭")
-	for place in ["waist", "back"]:
+	for place in ["waist", "rear"]:
 		_kit.equip(["w_bow_t1","w_arrow_t1",SWORD,OFF], "w_bow_t1", "", "w_arrow_t1", place, false)
-		_check(_kit.rig.socket_for("w_bow_t1") == "LeftHand" and _kit.rig.socket_for("w_arrow_t1") == ("Hips" if place == "waist" else "UpperChest"), "实际弓和箭袋 " + place)
+		_check(_kit.rig.socket_for("w_bow_t1") == "LeftHand" and _kit.rig.socket_for("w_arrow_t1") == "Hips", "实际弓和箭袋 " + place)
 		_check(_kit.retrieve_arrow(place) and not _kit.retrieve_arrow(place), "同帧仅一次 " + place)
-		_check(_kit.active_clip == ("switch_down" if place == "waist" else "switch_up"), "取箭 " + place)
-		await create_timer(0.2).timeout
+		_check(_kit.active_clip == "switch_down", "取箭 " + place)
+		var contact: float = _kit._main.contact
+		await create_timer(contact * 0.4).timeout
+		_check(not _kit.rig.fetched.visible, "尚未摸到箭，不提前出现 " + place)
+		await create_timer(contact * 0.6 + 0.055).timeout
 		_check(_kit.rig.fetched.visible and _hero.weapon_hitbox.disabled, "取箭可见，无近战误判")
 		await _shot("Fetch" + place.capitalize(), Vector3(-2.9,1.64,2.9), 1.06)
 		await create_timer(0.66).timeout

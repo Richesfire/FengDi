@@ -10,6 +10,10 @@ const Melee := preload("res://action/scripts/melee_cycle.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const Loadout := preload("res://action/scripts/loadout_motion.gd")
 const Technique := preload("res://action/scripts/combat_technique.gd")
+const Cover := preload("res://action/scripts/shot_cover.gd")
+var _cover := Cover.new()
+var _cover_left := 0.0
+var _cover_rng := RandomNumberGenerator.new()
 var melee := Melee.new()
 @onready var technique := Technique.new()
 var _rig := Loadout.Rig.new()
@@ -34,6 +38,7 @@ const BlockRules = preload("res://action/scripts/block_rules.gd")
 @onready var health_fill: Sprite3D = get_node_or_null("HealthBar/Fill") as Sprite3D
 
 ## 演练场近战陪练使用与行囊、野战完全相同的武器表编号。
+@export_range(0, 300) var proficiency := 0
 @export var weapon_id := "w_greatsword_t1"
 @export var shield_id := ""
 @export var move_speed: float = 2.6
@@ -94,7 +99,7 @@ func _ready() -> void:
 	if active:
 		target = get_tree().get_first_node_in_group("player") as CharacterBody3D
 	_ensure_weapon()
-	_guard_recoil.setup(self, $Model/ren/Skeleton3D, &"_block_dir")
+	_guard_recoil.setup(self, $Model/ren/Skeleton3D)
 	if model_ap:
 		_bind_weapon(CharacterMotion.install(model_ap))
 		_hand_reach = _sample_hand_reach()
@@ -144,7 +149,7 @@ func _bind_weapon(library: AnimationLibrary) -> void:
 	var items := [weapon_id] if weapon_id != "" else []
 	if _off != "":
 		items.append(_off)
-	_rig.setup(skel)
+	_rig.setup(skel, self)
 	_rig.present(items, weapon_id, _off, "waist")
 	technique.setup(self, skel)
 	weapon_area.get_parent().hide()
@@ -244,6 +249,36 @@ func _disable_block_auto_transitions(sm: AnimationNodeStateMachine) -> void:
 		if from_name.begins_with("s_block"):
 			sm.get_transition(i).advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_DISABLED
 
+func _watch_shot(delta: float) -> bool:
+	if _off.is_empty() or test_no_block or not is_instance_valid(target) or is_attacking or _clash_active \
+			or (is_blocking and not _cover.active) or melee.phase not in ["idle", "guard"]:
+		return false
+	var distance := global_position.distance_to(target.global_position)
+	_cover_left -= delta
+	if distance > _attack_max + 0.45:
+		var grace := _cover.notice(self, target, distance, delta, reaction_time, block_chance, _cover_rng)
+		if grace > 0.0:
+			_cover_left = grace
+			_cover.active = true
+			_aggro = true
+			_block_dir = "down"
+			if melee.defend(_block_dir):
+				_show_phase()
+	if not _cover.active:
+		return false
+	if _cover_left <= 0.0:
+		_cover.active = false
+		if melee.defend(""):
+			_show_phase()
+		return true
+	_face_target(delta)
+	var advance := not test_stationary and distance > _attack_distance
+	_state = "chase" if advance else "block"
+	_travel_lower("s_walk_forward_weapon" if advance else "s_idle_weapon")
+	_move_state(delta, BlockRules.guard_speed("guard", Vector2.UP))
+	return true
+
+
 func _physics_process(delta: float) -> void:
 	if not active or _dead:
 		return
@@ -318,7 +353,14 @@ func _physics_process(delta: float) -> void:
 		velocity.y = -0.2 if is_on_floor() else velocity.y - 9.8 * delta
 		move_and_slide()
 		return
-	# 只有受到攻击后才进入战斗
+	if melee.phase == "lower" or _watch_shot(delta):
+		if melee.phase == "lower":
+			_anim_tree.set("parameters/blend/blend_amount", 1.0 - smoothstep(0.0, 1.0, melee.progress()))
+			_move_state(delta)
+		velocity.y = -0.2 if is_on_floor() else velocity.y - 9.8 * delta
+		move_and_slide()
+		return
+	# 尚未接敌时先观察近身威胁。
 	if not _aggro:
 		if target != null:
 			var threat: bool = bool(target.get("is_charging")) or bool(target.get("is_attacking"))
@@ -372,14 +414,8 @@ func _physics_process(delta: float) -> void:
 			else:
 				_pending_counter = ""
 		else:
-			is_blocking = false
-			melee.reset()
-			_anim_tree.set("parameters/rebound/scale", 1.0)
-			if weapon_hitbox:
-				weapon_hitbox.disabled = true
-			if weapon_area:
-				weapon_area.damage = 0.0
-			_play_idle()
+			if melee.defend(""):
+				_show_phase()
 		velocity.x = move_toward(velocity.x, 0.0, move_speed * 4.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, move_speed * 4.0 * delta)
 
@@ -512,6 +548,7 @@ func _start_attack() -> void:
 	_attack_serial += 1
 	var directions := ["up", "thrust"] if Profile.thrust_only(weapon_id, _off != "") else Melee.DIRECTIONS
 	_attack_dir = test_force_attack_dir if test_force_attack_dir in directions else directions.pick_random()
+	melee.mastery.base = proficiency
 	melee.rate = Profile.rate(weapon_id)
 	melee.begin(_attack_dir, _style)
 	melee.release()
@@ -522,8 +559,13 @@ func _show_phase() -> void:
 	is_attacking = melee.phase in ["raise", "swing", "recover"]
 	is_blocking = melee.phase == "guard"
 	can_attack = false
+	if melee.phase == "lower":
+		_state = "lower"
+		_travel_lower("s_idle_weapon")
+		BlockRules.sync_strike(weapon_hitbox, weapon_area, false, 0.0)
+		return
 	if melee.phase == "idle":
-		_rest = attack_cooldown
+		_rest = 0.0 if _state == "lower" else attack_cooldown
 		_anim_tree.set("parameters/rebound/scale", 1.0)
 		_play_idle()
 		return
@@ -609,7 +651,7 @@ func _on_weapon_swept(area: Area3D, _hit_point: Vector3, _impact_speed: float, _
 				player.on_weapon_clash(dir, weapon_area, _hit_normal, _impact_speed)
 
 func try_block_incoming(attack_dir: String, serial: int) -> String:
-	if _hit_stun > 0.0 or not is_blocking:
+	if attack_dir == "projectile" or _hit_stun > 0.0 or not is_blocking:
 		return ""
 	if serial == _last_resolved_player_serial:
 		return ""
@@ -764,16 +806,14 @@ func stagger(direction: Vector3, kick: bool) -> void:
 	_shove = direction * (3.2 if kick else 2.4)
 
 
-func take_projectile(amount: float, source: CharacterBody3D, _serial: int, _point: Vector3) -> bool:
-	if health <= 0.0 or not is_instance_valid(source) or not source.is_in_group("player"):
-		return false
-	if _off != "" and melee.guarding() and BlockRules.covers("projectile", melee.guard, global_basis.z,
-			source.global_position - global_position, true):
-		_guard_recoil.impact(melee.guard, weapon_area, _rig.parts.get(_off))
-		return false
-	var before := health
-	take_damage(amount, "projectile", source)
-	return health < before
+func projectile_shield() -> MeshInstance3D:
+	if _off == "" or not is_blocking or not melee.guarding() or _hit_stun > 0.0 or _dead:
+		return null
+	return _rig.parts.get(_off)
+
+
+func on_projectile_block(shield_mesh: MeshInstance3D, point: Vector3) -> void:
+	_guard_recoil.impact(melee.guard, weapon_area, shield_mesh, point)
 
 
 func take_damage(amount: float, _attack_dir_from_attacker: String = "", source: Node = null) -> void:
@@ -797,6 +837,8 @@ func take_damage(amount: float, _attack_dir_from_attacker: String = "", source: 
 		_rebound.kill()
 		_finish_rebound()
 	_guard_recoil.cancel()
+	_cover.interrupt()
+	_cover_left = 0.0
 	technique.stop(true)
 	melee.reset()
 	_rest = 0.0
