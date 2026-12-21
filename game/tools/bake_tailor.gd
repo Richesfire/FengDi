@@ -10,6 +10,7 @@ var sections := {}
 var original: Skeleton3D
 var shared: StandardMaterial3D
 var cloth: StandardMaterial3D
+var lacquer: StandardMaterial3D
 
 
 func _initialize() -> void:
@@ -42,7 +43,34 @@ func _material(mat: StandardMaterial3D) -> StandardMaterial3D:
 	mat.metallic_specular = .31
 	mat.roughness = 1.0
 	mat.resource_name = "素衣与肤发"
+	mat.vertex_color_use_as_albedo = false
 	return mat
+
+
+## 漆札、织物、铜饰共用一套图集。贴图与法线只打包一次，活动肩片仍可用第二组 UV 编号。
+func _lacquer(mat: StandardMaterial3D) -> StandardMaterial3D:
+	if lacquer:
+		return lacquer
+	lacquer = mat
+	var textures := {}
+	for key in ["albedo_texture", "normal_texture", "roughness_texture", "metallic_texture"]:
+		var tex: Texture2D = mat.get(key)
+		if not tex:
+			_check(false, "札甲材质缺图 " + key)
+			continue
+		if not textures.has(tex):
+			var pixels := tex.get_image()
+			if not pixels.has_mipmaps():
+				pixels.generate_mipmaps(key == "normal_texture")
+			var packed := PortableCompressedTexture2D.new()
+			packed.keep_compressed_buffer = true
+			packed.create_from_image(pixels, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+			textures[tex] = packed
+		mat.set(key, textures[tex])
+	mat.resource_name = "秦甲 · 漆革与铜饰"
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return lacquer
 
 
 func _import_part(part: MeshInstance3D, rig: Skeleton3D) -> void:
@@ -75,13 +103,15 @@ func _import_part(part: MeshInstance3D, rig: Skeleton3D) -> void:
 	var guard_rows := PackedInt32Array()
 	var drape := PackedFloat32Array()
 	var colors := PackedColorArray()
+	var texcoords := PackedVector2Array()
+	var tangents := PackedFloat32Array()
 	var mesh := part.mesh
 	if key == "RenBody":
 		var source := mesh as ArrayMesh
 		piece.blend_shape_mode = source.blend_shape_mode
 		for j in source.get_blend_shape_count():
 			piece.add_blend_shape(source.get_blend_shape_name(j))
-		_check(piece.get_blend_shape_count() == 4 and piece.get_blend_shape_name(2) == &"UnderGuard" and piece.get_blend_shape_name(3) == &"UnderVest", "人物需要左右握姿、肩下内搭与身甲压衣")
+		_check(piece.get_blend_shape_count() == 5 and piece.get_blend_shape_name(2) == &"UnderGuard" and piece.get_blend_shape_name(3) == &"UnderVest" and piece.get_blend_shape_name(4) == &"UnderWrap", "人物需要左右握姿、肩下内搭、身甲压衣与行縢束裤")
 	if is_body:
 		_check(mesh.get_surface_count() == 1, "基础网格只用一张图集")
 	for s in mesh.get_surface_count():
@@ -107,15 +137,33 @@ func _import_part(part: MeshInstance3D, rig: Skeleton3D) -> void:
 				total += weights[ix]
 			_check(absf(total - 1.) < .001 and vertices[i].is_finite(), "网格数值 " + key)
 		var mat := mesh.surface_get_material(s) as StandardMaterial3D
+		if key == "RenBody":
+			var tint = data[Mesh.ARRAY_COLOR]
+			var has_tunic := false
+			var has_skin := false
+			if tint != null:
+				for color: Color in tint:
+					has_tunic = has_tunic or color.get_luminance() < 0.25
+					has_skin = has_skin or color.get_luminance() > 0.95
+			_check(has_tunic and has_skin, "内衫和肤色必须分别保留 UnderCoat 顶点色")
 		if is_body:
 			data[Mesh.ARRAY_BONES] = original_bones
 			piece.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, mesh.surface_get_blend_shape_arrays(s))
 			piece.surface_set_material(0, _material(mat))
 			continue
-		# 盔甲的编辑材质离线合并为顶点色，一件只占一次提交。
+		# 新甲保留图集和切线，未换材质的布巾、布衣仍按原件合并为顶点色。
 		var offset := pos.size()
-		for i in vertices.size():
-			colors.append(mat.albedo_color)
+		if mat.albedo_texture:
+			_check(mat.resource_name.begins_with("FD_Qin_Lacquer") or mat == lacquer, "需要使用秦甲共用图集 " + key)
+			_lacquer(mat)
+			if data[Mesh.ARRAY_TEX_UV] == null or data[Mesh.ARRAY_TANGENT] == null:
+				_check(false, "缺少图集坐标或切线 " + key)
+				return
+			texcoords.append_array(data[Mesh.ARRAY_TEX_UV])
+			tangents.append_array(data[Mesh.ARRAY_TANGENT])
+		else:
+			for i in vertices.size():
+				colors.append(mat.albedo_color)
 		if data[Mesh.ARRAY_INDEX] == null:
 			for i in vertices.size():
 				indices.append(offset + i)
@@ -131,12 +179,17 @@ func _import_part(part: MeshInstance3D, rig: Skeleton3D) -> void:
 		out.resize(Mesh.ARRAY_MAX)
 		out[Mesh.ARRAY_VERTEX] = pos
 		out[Mesh.ARRAY_NORMAL] = norms
-		out[Mesh.ARRAY_COLOR] = colors
+		if not texcoords.is_empty():
+			_check(texcoords.size() == pos.size() and colors.is_empty(), "同件混合了两类材质 " + key)
+			out[Mesh.ARRAY_TEX_UV] = texcoords
+			out[Mesh.ARRAY_TANGENT] = tangents
+		else:
+			out[Mesh.ARRAY_COLOR] = colors
 		out[Mesh.ARRAY_BONES] = ids
 		out[Mesh.ARRAY_WEIGHTS] = skin_weights
 		out[Mesh.ARRAY_INDEX] = indices
 		piece.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
-		piece.surface_set_material(0, cloth)
+		piece.surface_set_material(0, cloth if texcoords.is_empty() else lacquer)
 	if key.begins_with("qin_body_") or key.begins_with("qin_shoulder_"):
 		if not guard_rows.is_empty():
 			piece.set_meta("rows", guard_rows)
@@ -147,6 +200,21 @@ func _import_part(part: MeshInstance3D, rig: Skeleton3D) -> void:
 
 
 func _save_piece(key: String, piece: ArrayMesh) -> void:
+	# 仅为新甲生成距离细节，沿用原始蒙皮、贴图和裙甲铰点。人物形态键不参与简化。
+	if lacquer and piece.surface_get_material(0) == lacquer:
+		var importer := ImporterMesh.new()
+		importer.add_surface(Mesh.PRIMITIVE_TRIANGLES, piece.surface_get_arrays(0), [], {}, lacquer)
+		var rest := []
+		rest.resize(order.size())
+		rest.fill(Transform3D.IDENTITY)
+		importer.generate_lods(25., 60., rest)
+		if importer.get_surface_lod_count(0) > 0:
+			var reduced := importer.get_mesh()
+			reduced.resource_name = piece.resource_name
+			for tag in piece.get_meta_list():
+				reduced.set_meta(tag, piece.get_meta(tag))
+			piece = reduced
+			print("LOD ", key, " ", importer.get_surface_lod_count(0))
 	var number := garments.get_last_unused_item_id()
 	garments.create_item(number)
 	garments.set_item_name(number, key)
@@ -169,6 +237,8 @@ func _assemble(id: String, labels: Array, flaps: bool) -> void:
 	var bones := PackedInt32Array()
 	var indices := PackedInt32Array()
 	var hinges := PackedVector3Array()
+	var texcoords := PackedVector2Array()
+	var tangents := PackedFloat32Array()
 	for index in labels.size():
 		var i := index + (8 if shoulder else 0)
 		var key: String = id + labels[index]
@@ -182,7 +252,11 @@ func _assemble(id: String, labels: Array, flaps: bool) -> void:
 			indices.append(base + j)
 		positions.append_array(data[Mesh.ARRAY_VERTEX])
 		normals.append_array(data[Mesh.ARRAY_NORMAL])
-		colors.append_array(data[Mesh.ARRAY_COLOR])
+		if data[Mesh.ARRAY_TEX_UV] != null:
+			texcoords.append_array(data[Mesh.ARRAY_TEX_UV])
+			tangents.append_array(data[Mesh.ARRAY_TANGENT])
+		else:
+			colors.append_array(data[Mesh.ARRAY_COLOR])
 		if not flaps:
 			weights.append_array(data[Mesh.ARRAY_WEIGHTS])
 			bones.append_array(data[Mesh.ARRAY_BONES])
@@ -231,12 +305,17 @@ func _assemble(id: String, labels: Array, flaps: bool) -> void:
 			hinges.append(bound.get_center())
 	joined[Mesh.ARRAY_VERTEX] = positions
 	joined[Mesh.ARRAY_NORMAL] = normals
-	joined[Mesh.ARRAY_COLOR] = colors
+	if texcoords.is_empty():
+		joined[Mesh.ARRAY_COLOR] = colors
+	else:
+		_check(texcoords.size() == positions.size() and colors.is_empty(), "须整套使用共用图集 " + target)
+		joined[Mesh.ARRAY_TEX_UV] = texcoords
+		joined[Mesh.ARRAY_TANGENT] = tangents
 	joined[Mesh.ARRAY_BONES] = bones
 	joined[Mesh.ARRAY_WEIGHTS] = weights
 	joined[Mesh.ARRAY_INDEX] = indices
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, joined)
-	mesh.surface_set_material(0, cloth)
+	mesh.surface_set_material(0, cloth if texcoords.is_empty() else lacquer)
 	if flaps and not shoulder:
 		mesh.set_meta("hinges", hinges)
 	_save_piece(target, mesh)

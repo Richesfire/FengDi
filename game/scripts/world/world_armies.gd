@@ -335,6 +335,10 @@ func fighter_spec(id: String) -> Dictionary:
 	return {"name":p.name, "tier":3, "division":1, "mastery":p.mastery}
 
 
+func training(id: String) -> Dictionary:
+	return _people.get(id,{}).get("mastery",{}).duplicate()
+
+
 func profile(id: String) -> Dictionary:
 	if not _people.has(id):
 		return {}

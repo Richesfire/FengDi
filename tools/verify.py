@@ -79,6 +79,7 @@ GROUPS = {
         ("faction_war_test", FRESH, "势力战局"),
         ("field_battle_test", FRESH, "遭遇结算"),
         ("recruit_routes_test", FRESH, "募兵路线"),
+        ("town_layout_test", FRESH, "街巷"),
         ("recruit_scene_test", ORIGIN, "招募实测"),
         ("world_life_test", CITY, "世界实测"),
         ("world_resume_test", START, "读档苏醒"),

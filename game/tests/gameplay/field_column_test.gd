@@ -95,11 +95,13 @@ func _recruit() -> void:
 
 
 func _purchase() -> void:
-	await _store("horses")
+	await _store()
+	await _click("TradeFilter5",_book.trade)
 	await _click("Add_cart")
 	await _click("Add_cart")
 	await _click("Complete")
-	await _store("produce")
+	await _store()
+	await _click("TradeFilter6",_book.trade)
 	await _click("Add_"+_game.money.food_ids()[0])
 	await _click("Complete")
 	check(_game.carts==2 and _line.waiting,"市集买车直接在城外候命")
@@ -123,6 +125,16 @@ func _at_gate() -> void:
 	check(_world.recruit_street.inside() and _line.waiting and is_equal_approx(_first.global_position.x,p.x),"进城时车队留在原地")
 	await _tap(KEY_F)
 	check(not _world.sheet_open,"离得远不能开车")
+	var main_camera := root.get_camera_3d()
+	_world._open_sheet("forces")
+	await _frames(6)
+	var id: String = _game.armies.roster().units[0].id
+	await _click("Talk_"+id,_world.sheet_panel)
+	await _frames(6)
+	var atlas := _world.sheet_panel.atlas
+	check(atlas._lens.visible and atlas._camera.current and root.get_camera_3d()==main_camera,"门外列队实景使用独立视口")
+	await _shot("TalkLive")
+	await _tap(KEY_TAB)
 	var start := _hero.global_position
 	var stop := _center+Vector3(0,0,1540.0)
 	await _key(KEY_W,true)
@@ -184,7 +196,7 @@ func _interact() -> void:
 	if not check(sheet.cargo.visible and sheet.cargo.number==1 and sheet.page=="cargo" and not _hero.is_processing_input(),"短按对准第 1 辆车"):
 		quit(1)
 		return
-	check(not sheet._tabs.troops.is_visible_in_tree() and not sheet.cargo.has_node("WagonNext"),"没有远程换车或部队页跳转")
+	check(not sheet._tabs.forces.is_visible_in_tree() and not sheet.cargo.has_node("WagonNext"),"没有远程换车或部队页跳转")
 	await _tap(KEY_RIGHT)
 	await _tap(KEY_LEFT)
 	check(sheet.cargo.number==1 and sheet.cargo.visible,"方向键不换车")

@@ -63,7 +63,7 @@ func _run() -> void:
 	check(_game.money.gold == gold-price and _game.armies.soldier_count() == 1 and street.runners.size() == 1, "付费后跑出坊门")
 	street.move_runners(60.0)
 	check(street.runners.is_empty() and street._tickets.size() == 5, "离城且空缺不会马上补满")
-	await _town_option("army")
+	await _town_option("official")
 	await _click("Enlist")
 	check(_game.war.allegiance == "秦" and _game.war.attitude("楚") == "敌对", "本地军籍改变敌我")
 	await _tap(KEY_ESCAPE)

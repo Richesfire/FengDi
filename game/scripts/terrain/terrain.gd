@@ -529,14 +529,19 @@ func update_city_window(pos: Vector2, here: Vector2) -> void:
 
 
 ## 使用布城时已读的同一份聚落表。选最近 8 城，着色仍按场景的固定原点。
-## 流送瓦片共用这一份地表材质。镇街仅传一次中心与范围，无须为六千个县常驻材质。
+## 只有玩家靠近的这一处聚落上传铺地，离开即释放。城镇和地表使用同一组本地坐标。
 func set_town_streets(place: Dictionary) -> void:
 	if _mat_cache == null:
 		return
 	var area := Vector4.ZERO
-	if place.get("kind") == "县治":
-		var c: Vector3 = place.center
-		area = Vector4(c.x,c.z,float(place.half),1.0)
+	var data: Image = place.get("paving")
+	if data != null:
+		var center: Vector3 = place.center
+		var extent := float(place.street_extent)
+		area = Vector4(center.x,center.z,extent,float(place.half))
+		_mat_cache.set_shader_parameter("ward_paving",ImageTexture.create_from_image(data))
+	else:
+		_mat_cache.set_shader_parameter("ward_paving",null)
 	_mat_cache.set_shader_parameter("ward_streets",area)
 
 
@@ -571,8 +576,8 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 		var n: Dictionary = near[i]
 		var half: float = float(n["half"])
 		a_arr.append(Vector4(float(n["x"]), float(n["z"]), half, float(n["road_w"])))
-		var lane_v: float = 0.0 if half >= 1200.0 else float(n.get("lane", 68.0))
-		b_arr.append(Vector4(half * 0.78, 14.0, 90.0, lane_v))   # 方形环路 / 环路宽 / 引道 / 巷道间距
+		# 远处只显示大街、内巡道与城门引道。咸阳的巡道来自宫城路网。
+		b_arr.append(Vector4(half-29., 6.0 if half<1200. else 0.0, 90.0, 0.0))
 	# 不足 8 个补零
 	while a_arr.size() < 8:
 		a_arr.append(Vector4.ZERO)

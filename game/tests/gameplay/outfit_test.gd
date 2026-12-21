@@ -16,6 +16,95 @@ func _check(condition: bool, note: String) -> void:
 		print("[衣装] FAIL ", note)
 
 
+# 这副骨架的 UpperArm 起于肘，LowerArm 起于腕。按照骨点连线检查实际导出的截面。
+func _check_cuffs(sk: Skeleton3D, skin: Skin, tier: int) -> void:
+	var mesh := Outfit._fitted_piece("qin_arm_t%d" % tier)
+	var data := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var joints: PackedInt32Array = data[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = data[Mesh.ARRAY_WEIGHTS]
+	for side: String in ["Left", "Right"]:
+		var bone := side + "UpperArm"
+		var elbow := sk.get_bone_global_rest(sk.find_bone(bone)).origin
+		var wrist := sk.get_bone_global_rest(sk.find_bone(side + "LowerArm")).origin
+		var axis := wrist.direction_to(elbow)
+		var along := axis.cross(Vector3.FORWARD).normalized()
+		var across := axis.cross(along)
+		var lo := INF
+		var hi := -INF
+		var bound := true
+		var label := "%d 阶 %s 护腕" % [tier, side]
+		for i in points.size():
+			if points[i].x * wrist.x <= 0.0:
+				continue
+			var d := (points[i] - wrist).dot(axis)
+			lo = minf(lo, d)
+			hi = maxf(hi, d)
+			for j in 4:
+				var k := i * 4 + j
+				if weights[k] > 0.001 and skin.get_bind_name(joints[k]) != bone:
+					bound = false
+		_check(bound, label + "转掌时不能跟着手移动")
+		_check(lo >= 0.0 and hi < elbow.distance_to(wrist) and hi - lo > 0.06, label + "位于腕肘之间")
+		# 在两端各找出一个完整的环。斜切的圆筒只能在极值附近找到一小段弧。
+		for d: float in [lo, hi]:
+			var sectors := 0
+			var bounds := Rect2()
+			for point in points:
+				var delta := point - wrist
+				if point.x * wrist.x <= 0.0 or absf(delta.dot(axis) - d) > 0.0005:
+					continue
+				var p := Vector2(delta.dot(along), delta.dot(across))
+				sectors |= 1 << floori(fposmod(p.angle(), TAU) / TAU * 8.0)
+				bounds = bounds.expand(p)
+			_check(sectors == 255 and bounds.get_center().length() < 0.002, label + "两端垂直于前臂且居中")
+
+
+func _check_lapels(tier: int) -> void:
+	# 共享图集里 0–14 是札片，26 和 28 是领布与朱缘。分开检查，避免衣襟和胸甲相互遮挡缺口。
+	var data := Outfit._fitted_piece("qin_body_t%d" % tier).surface_get_arrays(0)
+	var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = data[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+	var faces := PackedVector3Array()
+	var top := Vector3.ZERO
+	var crossing := 0.0
+	for i in vertices.size():
+		var p := vertices[i]
+		if p.z < 0.018 or p.y < 1.40:
+			continue
+		var tile := floori(uv[i].x * 8) + 8 * floori(uv[i].y * 4)
+		if tile == 28 and absf(p.x) < 0.005:
+			crossing = maxf(crossing, p.y)
+		if tile < 15 and absf(p.x) < 0.095:
+			if absf(p.x) < 0.025:
+				top.y = maxf(top.y, p.y)
+			elif absf(p.x) > 0.05:
+				if p.x < 0:
+					top.x = maxf(top.x, p.y)
+				else:
+					top.z = maxf(top.z, p.y)
+	_check(crossing > 1.53 and crossing - top.y > 0.012 and crossing - top.y < 0.055,
+			"%d 阶胸甲应贴近交领并保留交叉处" % tier)
+	_check(minf(top.x, top.z) >= top.y - 0.005 and minf(top.x, top.z) > 1.495,
+			"%d 阶胸甲两侧应接到肩带" % tier)
+	for i in range(0, indices.size(), 3):
+		var coord := uv[indices[i]]
+		var tile := floori(coord.x * 8) + 8 * floori(coord.y * 4)
+		if tile == 26 or tile == 28 or tile == 21:
+			for j in 3:
+				faces.append(vertices[indices[i + j]])
+	for y: float in [1.49, 1.51, 1.53]:
+		for x: float in [-0.02, 0.0, 0.02]:
+			var covered := false
+			for i in range(0, faces.size(), 3):
+				if Geometry3D.segment_intersects_triangle(Vector3(x, y, 0.18), Vector3(x, y, 0.018),
+						faces[i], faces[i + 1], faces[i + 2]) != null:
+					covered = true
+					break
+			_check(covered, "%d 阶交领在锁骨下方应闭合 (%s, %s)" % [tier, x, y])
+
+
 func _run() -> void:
 	var wallet := Money.new()
 	var gear := Gear.new()
@@ -41,6 +130,8 @@ func _run() -> void:
 	env.ambient_light_color = Color.WHITE
 	env.ambient_light_energy = 0.6
 	cam.environment = env
+	var shared_armor: StandardMaterial3D
+	var hem_levels := {}
 	for i in range(0, 7):
 		var model := Outfit.BASE.instantiate() as Node3D
 		root.add_child(model)
@@ -58,6 +149,33 @@ func _run() -> void:
 		var sk := model.get_node("ren/Skeleton3D") as Skeleton3D
 		var body := sk.get_node("Body") as MeshInstance3D
 		_check(body.mesh.resource_name == "RenBody" and sk.get_bone_count() == 20, "主角沿用动作骨架")
+		if i > 0:
+			_check_cuffs(sk, body.skin, i)
+		if i >= 2:
+			_check_lapels(i)
+		var wrap := body.find_blend_shape_by_name("UnderWrap")
+		_check(wrap >= 0 and body.get_blend_shape_value(wrap) == float(i >= 2), "只有束腿靴会压裤脚")
+		_check((body.material_override != null) == (i >= 2), "内衫随身甲穿脱")
+		if i >= 2:
+			var dress := Outfit.uniform(i)
+			_check((i >= 4) == dress.has("肩"), "军服独立披膊")
+			for item: String in dress.values():
+				_check(gear.ids.has(item), "军服编号有效 " + item)
+				var sample := Outfit._fitted_piece(item)
+				_check(sample != null and sample.get_surface_count() == 1, "单绘制面 " + item)
+				if sample == null:
+					continue
+				var atlas := sample.surface_get_material(0) as StandardMaterial3D
+				if not shared_armor:
+					shared_armor = atlas
+				_check(atlas == shared_armor and atlas.albedo_texture and atlas.normal_texture and atlas.roughness_texture and atlas.metallic_texture, "共享漆甲图集 " + item)
+				_check(atlas.albedo_texture.get_image().has_mipmaps(), "有远距离纹理 " + item)
+			hem_levels[i] = Outfit._fitted_piece("qin_body_t%d_skirt" % i).get_aabb().position.y
+			Outfit.apply(model, {"腿": dress["腿"]})
+			_check(body.material_override == null and body.get_blend_shape_value(wrap) == 1.0, "卸甲不影响行縢")
+			Outfit.apply(model, {"身": dress["身"]})
+			_check(body.material_override != null and body.get_blend_shape_value(wrap) == 0.0, "脱靴恢复裤脚")
+			Outfit.apply(model, worn)
 		for key in ["RenKnot", "RenFeet"]:
 			var exposed := sk.get_node_or_null(NodePath(key)) as MeshInstance3D
 			_check((exposed != null and exposed.visible) == (i == 0), "帽靴遮挡 " + key)
@@ -87,6 +205,7 @@ func _run() -> void:
 		animation.play("pose/idle")
 		animation.seek(0.3, true)
 		_check(model.find_children("Wear_*", "MeshInstance3D", true, false).size() == worn.size() - int(worn.has("肩")), "躯干槽只绑一个实例")
+	_check(hem_levels[3] > hem_levels[4] and hem_levels[4] > hem_levels[6], "步卒、军吏和将帅的下摆逐级加长")
 	var shoulder_cost := gear.incoming()
 	_check(gear.remove("qin_shoulder_t6") and gear.worn("qin_body_t6") and gear.incoming() > shoulder_cost, "只卸披膊，身甲保留，防护减少")
 	_check(gear.put_on("qin_shoulder_t6") and is_equal_approx(gear.incoming(), shoulder_cost), "重穿肩甲恢复防护")

@@ -2,7 +2,7 @@ extends RefCounted
 ## 穿戴、旧散件和未付款的新货分开暂存。退货按原件撤回，完成时才把整套行装写回世界。
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
-const STORES := {"market":"行装铺", "horses":"马贩", "produce":"菜市"}
+const STORES := {"market":"集市"}
 const MAX_LINE := 999
 var shop := ""
 var city := ""
@@ -61,11 +61,19 @@ func _version() -> Array:
 
 
 func goods() -> Array:
-	match shop:
-		"horses": return ["cart", "pack"]
-		"produce": return _game.money.food_ids()
-		"market": return _game.gear.ids
-	return []
+	if shop != "market":
+		return []
+	var stock: Array = _game.gear.ids.duplicate()
+	stock.append_array(["cart", "pack"])
+	stock.append_array(_game.money.food_ids())
+	return stock
+
+
+func _food_count() -> int:
+	var count := 0
+	for id: String in _game.money.food_ids():
+		count += bought(id)
+	return count
 
 
 func is_loose_item(id: String) -> bool:
@@ -336,8 +344,8 @@ func quote() -> Dictionary:
 		reason = "货品或数量已变，请重新选购"
 	elif _game.active_battle or _game.rules.origin == "" or _game.region.place(city).is_empty():
 		reason = "此时无法交易"
-	elif shop == "produce" and units > pieces and _game.carts == 0:
-		reason = "请先向马贩购买马车，军粮由车队运送"
+	elif _food_count() > 0 and _game.carts + bought("cart") == 0:
+		reason = "军粮由车队运送，可在车马鞍具中同时选购马车"
 	elif balance < 0:
 		reason = "还差 %d 钱" % -balance
 	elif balance > Campaign.Armies.MAX_EXACT:
@@ -357,20 +365,22 @@ func complete(actual_city: String) -> Dictionary:
 	# restore 在全部校验成功后才替换真实库存。失败时不扣钱，不改马车和军粮。
 	if (result.pieces > 0 or result.equipment_changed) and not _game.gear.restore(_final_gear()):
 		return {"ok":false, "message":"行囊已变，本单未成交"}
-	if shop == "horses":
-		_game.train.count += bought("cart")
-		_game.pack = _game.pack or bought("pack") > 0
-	elif shop == "produce":
-		for id: String in _bought:
-			if not is_loose_item(id):
-				_game.food.append(id)
+	_game.train.count += bought("cart")
+	_game.pack = _game.pack or bought("pack") > 0
+	for id: String in _game.money.food_ids():
+		if bought(id) > 0:
+			_game.food.append(id)
+	var purchases := 0
+	for id: String in _bought:
+		purchases += bought(id) * price(id)
+	_game.war.commerce(_game.region.place(city).country, purchases, purchases + int(result.net))
 	_game.money.gold += int(result.net)
 	_closed = true
 	_game.revision += 1
 	if result.pieces > 0:
 		_game.practice("交易", 0.5 * result.pieces)
-	if shop == "produce" and result.count > result.pieces:
-		_game.practice("后勤", 0.5 * (result.count - result.pieces))
+	if _food_count() > 0:
+		_game.practice("后勤", 0.5 * _food_count())
 	result.message = "行装已更换" if result.count == 0 else "交易完成　%+d 钱" % result.net
 	if bought("cart") > 0:
 		result.message += "　马车在城外候命，靠近车身按 F 装卸"

@@ -1166,7 +1166,7 @@ func _close_wheel(choice: int) -> void:
 		0:
 			if journey != null:
 				journey.show_page("study")
-		1: _open_sheet("char")
+		1: _open_sheet("forces")
 		2: _open_map()
 		3: _open_sheet("bag")
 

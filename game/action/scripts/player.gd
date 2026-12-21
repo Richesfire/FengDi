@@ -96,7 +96,6 @@ var _moving_left: bool = false    # 当前移动方向是否偏屏幕左（用�
 
 # ---------- 摄像机 ----------
 @export var cam_transition_speed: float = 6.0
-@export var ranged_camera := Vector3(0.66, 0.55, 2.35)
 const CAM_PITCH_MIN: float = -1.6   # 镜头俯仰下限（低头）
 const CAM_PITCH_MAX: float = 0.8     # 镜头俯仰上限（抬头）—— 攻击俯仰的限幅与之同步
 
@@ -1345,18 +1344,34 @@ func _cam_hold_marker_pos() -> Vector3:
 			return _ride_cam_marker_pos(m)
 	return cam_hold_marker.position
 
-func _view_position() -> Vector3:
-	var base := _cam_base_marker_pos() if cam_returning else cam_target
-	if is_holding_cam or is_mounting or is_dismounting or not loadout or loadout.held not in Loadout.Ranged.TYPES:
-		return base
-	# 拿出远程武器即让开人物和背负的兵器。瞄准、松手、装填之间不横移镜头。
-	if riding:
-		return Vector3(ranged_camera.x, base.y, base.z)
-	return ranged_camera
+
+func capture_loadout_view() -> Dictionary:
+	# 换装只改手上物和动画。记录当前局部机位，避免投掷武器把镜头推到背后。
+	if camera_3d == null:
+		return {}
+	return {
+		"transform": camera_3d.transform,
+		"fov": camera_3d.fov,
+		"target": cam_target,
+		"returning": cam_returning,
+	}
+
+
+func restore_loadout_view(view: Dictionary) -> void:
+	if view.is_empty() or camera_3d == null or riding or is_holding_cam:
+		return
+	var saved := view.get("transform", camera_3d.transform) as Transform3D
+	camera_3d.transform = saved
+	cam_target = saved.origin
+	cam_returning = false
+	camera_3d.fov = float(view.get("fov", default_fov))
+	camera_3d.h_offset = 0.0
+	camera_3d.v_offset = 0.0
 
 
 func _update_camera(delta: float):
-	var target := _view_position()
+	# 机位只跟随步行、骑乘及主动观察。换武器、取弹和蓄力不改变取景。
+	var target := _cam_base_marker_pos() if cam_returning else cam_target
 	var smoothing := 1.0 - exp(-cam_transition_speed * delta)
 	camera_3d.position = camera_3d.position.lerp(target, smoothing)
 	if camera_3d.position.distance_squared_to(target) < 0.000025:
@@ -2036,7 +2051,7 @@ func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null):
 	_guard_recoil.cancel()
 	if loadout:
 		if loadout.busy():
-			loadout.cancel()
+			loadout.cancel(true)
 		loadout.rig.fetched.visible = false
 	amount *= _world_defense
 	health -= amount
@@ -2080,7 +2095,7 @@ func _die():
 	if _defeated:
 		return
 	if loadout:
-		loadout.cancel()
+		loadout.cancel(true)
 	_update_health_bar()
 	melee.reset()
 	_manual_guard = false

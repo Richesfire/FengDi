@@ -427,7 +427,7 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 			if price > money.gold:
 				return _no("还差 %d 钱" % (price - money.gold))
 			if price <= 0 or not can_buy_into_bag(id):
-				return _no("行囊已满，可先把散件装车" if carts > 0 else "行囊已满，可在市集购买驮具或马车")
+				return _no("行囊已满，可先把散件装车" if carts > 0 else "行囊已满，可在集市购买驮具或马车")
 			if gear.buy(id):
 				practice("交易", 0.5)
 				return _ok("已购入%s" % gear.display_name(id))

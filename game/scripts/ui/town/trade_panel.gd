@@ -20,8 +20,7 @@ const MID := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const STORE := Trade.STORE
 const BAG := Trade.BAG
-const CATEGORIES := {"":"全部", "melee":"刀剑", "pole":"长杆", "bow":"弓弩", "throw":"投掷",
-		"arrows":"箭袋", "shield":"盾牌", "armor":"衣甲", "mount":"车马", "food":"军粮", "misc":"杂物"}
+const CATEGORIES := Inventory.Categories.NAMES
 var order: Trade
 var _book
 var _game: Campaign
@@ -70,15 +69,10 @@ func setup(book, game: Campaign, town: Dictionary, shop: String) -> void:
 	_town = town.name
 	order = Trade.new(game, town.id, shop)
 	_stock = order.goods().duplicate()
-	if shop != "market":
-		# 身上物品可直接出售，待售原物可以从其他摊位撤回。
-		for id: String in game.gear.carried():
-			_stock.append(id)
 	for id: String in _stock:
 		_index[id] = _category(id)
 	for key: String in CATEGORIES:
-		if key == "" or key in _index.values():
-			_keys.append(key)
+		_keys.append(key)
 	name = "Trade"
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	fit()
@@ -86,13 +80,7 @@ func setup(book, game: Campaign, town: Dictionary, shop: String) -> void:
 
 
 func _category(id: String) -> String:
-	if not order.is_loose_item(id):
-		return "mount" if id in ["cart","pack"] else "food"
-	match Profile.kind(id):
-		"side", "back": return "melee"
-		"bow","crossbow": return "bow"
-		"pole","arrows","shield","throw": return Profile.kind(id)
-	return "misc" if order.outfit.slot(id)=="杂" else "armor"
+	return Inventory.Categories.of(order.outfit,id)
 
 
 func fit() -> void:
@@ -259,7 +247,7 @@ func _build_filters() -> void:
 			if active:
 				Ink.diamond(b,Vector2(19,y),3.8,GOLD)
 				Ink.diamond(b,Vector2(19,y),7,Color(GOLD,.36),true)
-			Ink.text(b,CATEGORIES[b.get_meta("category")],Vector2(0,y),23,GOLD if active else PAPER if b.is_hovered() else FAINT,"script",MID,b.size.x))
+			Ink.text(b,CATEGORIES[b.get_meta("category")],Vector2(5,y),20,GOLD if active else PAPER if b.is_hovered() else FAINT,"script",MID,b.size.x))
 		_filters.append(b)
 	UI.edge(band,Vector2(19,_bottom),Vector2(RAIL-19,_bottom))
 	_label(band,"本次结算",0,_bottom+10,RAIL,25,15,FAINT,MID)
@@ -401,7 +389,7 @@ func _row(box: Control, id: String, side: int, y: int) -> void:
 	if not data.is_empty():
 		_book._icon(row,id,icon_x,5,44)
 		row.tooltip_text = _comparison(id,zone)
-		desc = "随身杂物" if data.kind=="misc" else _book.TIER[data.tier]+" · "+(Inventory.SLOT_NAMES[data.slot] if data.kind == "armor" else CATEGORIES[_index[id]])
+		desc = CATEGORIES[_index[id]] if data.kind=="misc" else _book.TIER[data.tier]+" · "+(Inventory.SLOT_NAMES[data.slot] if data.kind == "armor" else CATEGORIES[_index[id]])
 		if Profile.capacity(id)>0:
 			desc = ("%s · 余 %d 支" % [_book.TIER[data.tier],order.piece_at(id,zone).left]
 					if left else "%s · 共 %d 支" % [_book.TIER[data.tier],order.owned_arrows(id)])
@@ -487,7 +475,7 @@ func _slot_clicked(key: String) -> void:
 	if not item.is_empty():
 		_inspect(item,key)
 	elif key not in Gear.SLOTS and "armor" in _keys:
-		_choose_filter(_keys.find("armor"))
+		_choose_filter(_keys.find("lining" if key == "内衬" else "armor"))
 	else:
 		_inspect("","")
 
@@ -513,7 +501,7 @@ func _refresh(reset_scroll := false) -> void:
 	_net.add_theme_color_override("font_color",COST if q.net < 0 else GAIN if q.net > 0 else PAPER)
 	_confirm.disabled = not q.ok
 	_clear.disabled = not order.dirty()
-	_status.text = "左右拖动买卖，拖到格位换装。\n按住 Shift 一次移动五件。" if order.shop == "market" else ("马车在城外随队候命，靠近车身短按 F 装卸。" if order.shop == "horses" else "军粮送往城外车队，每种备一份。")
+	_status.text = "左右拖动买卖，拖到格位换装。\n军粮随车运送，可与马车一起结算。"
 	_status.add_theme_color_override("font_color",FAINT)
 	if q.message != "":
 		error(q.message)

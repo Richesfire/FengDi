@@ -516,7 +516,7 @@ func directory() -> Array:
 			mode = "交战"
 			men = _game.battle.remaining(row.id)
 		entries.append({"id":row.id, "name":_field.label(row), "status":_field.status(row), "mode":mode,
-				"direction":bearing, "distance":delta.length(), "men":men, "row":row})
+				"direction":bearing, "distance":delta.length(), "ll":_ll(point(row)), "men":men, "row":row})
 	entries.sort_custom(func(a,b):return a.distance < b.distance)
 	return entries
 

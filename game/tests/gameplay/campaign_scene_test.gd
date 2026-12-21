@@ -86,9 +86,8 @@ func _town_option(key:String) -> void:
 	await _click("Town_"+key,_ctl.town_menu)
 
 
-func _store(shop:String) -> void:
+func _store() -> void:
 	await _town_option("market")
-	await _click("Stall_"+shop,_ctl.town_menu)
 
 
 func _drag_trade(id:String, source:int) -> void:
@@ -181,9 +180,7 @@ func _run() -> void:
 	await create_timer(0.21).timeout
 	await _shot("TownMenu")
 	await _click("Town_market", _ctl.town_menu)
-	check(_ctl.town_menu.in_market and not _book.visible,"市集二级商家")
-	await _shot("Stalls")
-	await _click("Stall_market",_ctl.town_menu)
+	check(_book.trade != null and _book.trade._keys == Book.FILTERS.keys() and Book.FILTERS.size() == 10, "集市与行囊共用全部及九分类")
 	if not check(_book.visible and _book.page == "market" and paused and not _ctl.town_menu.expanded, "选中市集后打开"):
 		quit(1)
 		return
@@ -201,7 +198,7 @@ func _run() -> void:
 	await _click("Add_w_shield_t1")
 	await _tap(KEY_ESCAPE)
 	check(_game.gear.snapshot()==initial and _game.money.gold==3500,"离开未成交")
-	await _store("market")
+	await _store()
 	var goods := ["qin_body_t3","qin_helm_t3","w_greatsword_t1","w_shield_t1"]
 	for id in goods:
 		await _click("Add_" + id)
@@ -311,38 +308,47 @@ func _wait() -> void:
 
 
 func _business() -> void:
-	await _town_option("inn")
-	check(_book.visible and _book.page == "inn", "由城务进入客舍")
+	await _town_option("tavern")
+	check(_book.visible and _book.page == "tavern", "由城务进入酒肆")
 	await _click("Meet")
 	await _shot("Guest")
 	await _click("Invite")
-	check(_game.effective("医术") == 2 and _game.armies.roster().members.size() == 1, "客舍结识后邀约")
+	check(_game.effective("医术") == 2 and _game.armies.roster().members.size() == 1, "酒肆结识后邀约")
 	check(not _book._buttons.has("supplies") and not _book._buttons.has("cargo"), "镇中没有辎重页")
 	await _tap(KEY_ESCAPE)
-	await _store("horses")
-	check(_book.page=="horses" and _game.carts==0, "马贩")
+	await _store()
+	check(_book.page=="market" and _game.carts==0, "集市")
 	var loose := ""
 	for key: String in _game.gear.ids:
 		if _game.gear.bag.count(key) > 0:
 			loose = key
 			break
-	check(loose != "" and not _book.find_child("Item_"+loose,true,false),"马贩不混售其他摊位商品")
+	check(loose != "" and _book.find_child("Item_"+loose,true,false) != null,"同一集市可出售行装与买车")
 	if loose != "":
 		await _drag_trade(loose,1)
-		check(_book.trade.order.lines.get(loose)==-1 and _book.trade.order.quote().net>0,"马贩处行囊散件可卖")
+		check(_book.trade.order.lines.get(loose)==-1 and _book.trade.order.quote().net>0,"集市处行囊散件可卖")
 		await _drag_trade(loose,0)
-		check(_book.trade.order.lines.is_empty(),"马贩拖回原物不扣钱")
+		check(_book.trade.order.lines.is_empty(),"集市拖回原物不扣钱")
+	await _click("TradeFilter5",_book.trade)
 	await _click("Add_cart")
 	await _click("Add_pack")
 	await _shot("MarketWagons")
 	await _click("Complete")
-	await _store("produce")
+	await _store()
+	await _click("TradeFilter6",_book.trade)
 	var sample := _game.money.food_ids().slice(0, 5)
 	for id in sample:
 		await _click("Add_" + id)
 	await _shot("FoodMarket")
 	await _click("Complete")
 	check(_game.food.size() == 5 and _game.capacity() == 190 and _game.speed() == 22, "辎重、军粮、速度")
+	await _tap(KEY_I)
+	await _click("Filter5")
+	check(_book.find_child("Train_cart",true,false) != null and _book.find_child("Train_pack",true,false) != null and _book._items.is_empty(),"车与驮具不作为散件")
+	await _click("Filter6")
+	check(_book.find_child("Train_"+sample[0],true,false) is Label and _book._items.is_empty() and not _world.sheet_panel.cargo.visible,"军粮只读，不能远程装卸")
+	await _shot("TrainFood")
+	await _tap(KEY_ESCAPE)
 	await _tap(KEY_P)
 	await _frames(4)
 	var sheet := _world.sheet_panel
@@ -354,7 +360,7 @@ func _business() -> void:
 	await _tap(KEY_F)
 	check(not _world.sheet_open and _hero.is_processing_input(), "退出部队正常")
 	_game.armies.add_troops("player", "qin_t1_01", 3)
-	await _town_option("army")
+	await _town_option("official")
 	var gold := _game.money.gold
 	await _click("Gift")
 	check(_game.morale == 61 and _game.money.gold == gold - 80, "犒赏含英雄")
@@ -381,7 +387,7 @@ func _business() -> void:
 	await _click("PartySkill_医术",sheet)
 	await create_timer(.25).timeout
 	var party := sheet._party
-	check(party.panel.is_visible_in_tree() and party.selected=="医术" and _game.effective("医术")==2 and party.labels.effective.text=="2 级" and party.labels.source.text.contains("季蘅"),"信息队伍显示客舍招募的医者")
+	check(party.panel.is_visible_in_tree() and party.selected=="医术" and _game.effective("医术")==2 and party.labels.effective.text=="2 级" and party.labels.source.text.contains("季蘅"),"信息队伍显示酒肆招募的医者")
 	check(party.labels.study.text.contains("养伤") and party.labels.effect.text.contains("%.1f" % _game.recovery_rate()) and party.labels.practice.text.contains("%.1f" % _game.growth.xp.get("医术",0.0)),"队伍医术跟随实际养伤历练与恢复量")
 	for desc:Label in [party.labels.source,party.labels.effect,party.labels.study]:
 		check(desc.get_visible_line_count()==desc.get_line_count() and desc.get_global_rect().end.x<=sheet._panel.get_node("SecondaryBand").get_global_rect().position.x,"技能说明在左侧完整显示 "+str(desc.name))
@@ -455,7 +461,8 @@ func _route() -> void:
 	await _tap(KEY_TAB)
 	await create_timer(0.25).timeout
 	await _shot("TownDelivery")
-	await _click("Town_post",_ctl.town_menu)
+	await _click("Town_official",_ctl.town_menu)
+	await _click("Tab_post")
 	check(_book.visible and _book.page == "post", "城务进入驿站交付")
 	await _shot("Mail")
 	await _click("Deliver")
@@ -466,10 +473,10 @@ func _route() -> void:
 	check(_game.carts==1 and _game.train.manifest().is_empty() and _game.gear.bag.count("qin_body_t1")==1, "跨城不自动把行囊物品装车")
 
 func _four_slots() -> void:
-	await _store("market")
-	check(_book.visible and _book.page=="market","栎阳行装铺")
+	await _store()
+	check(_book.visible and _book.page=="market","栎阳集市")
 	var search := _book.trade._search
-	if check(search != null, "行装铺搜索框"):
+	if check(search != null, "集市搜索框"):
 		search.grab_focus()
 		for letter in "限步战":
 			var event := InputEventKey.new()
@@ -477,7 +484,7 @@ func _four_slots() -> void:
 			event.pressed = true
 			Input.parse_input_event(event)
 			await _frames(2)
-		check(search.text == "限步战", "行装铺中文输入")
+		check(search.text == "限步战", "集市中文输入")
 		await _frames(4)
 		check(_book.find_child("Add_w_crossbow_t1",true,false) != null and _book.find_child("Add_w_bow_t1",true,false) == null, "按配置标签筛选弩")
 		await _click("Add_w_crossbow_t1")
@@ -508,7 +515,7 @@ func _four_slots() -> void:
 		await _click("Wear")
 	check(_game.gear.rack() == ["w_sword_t1", "w_arrow_t1", "w_shield_t1", "w_bow_t1"]
 			and _game.gear.drawn == "bow" and _game.gear.bag.count("w_greatsword_t1") == 1, "替换双手剑，剑盾弓箭共存")
-	await _click("Filter"+str(Book.FILTERS.keys().find("武2")))
+	await _click("Filter"+str(Book.FILTERS.keys().find("lining")))
 	check(_book._items.is_empty() and _game.gear.worn("w_arrow_t1") and _game.gear.worn("w_shield_t1"),"已携行的箭袋与盾只在格位显示")
 	await _click("Carry4")
 	check(_book._filter=="" and _book.selected=="w_bow_t1" and _book._slots.size()==10 and _book._slots["武4"].get_meta("chosen",false),"第四携行位跨分类定位弓并保留十格")
@@ -528,7 +535,7 @@ func _four_slots() -> void:
 	check(_ctl._reticle.visible and _hero.loadout.ranged.phase == "hold", "主世界按住出现准星")
 	check(_ctl._reticle.get_global_rect().get_center().distance_to(root.get_visible_rect().get_center()) < 0.51,
 			"准星不受弹药文本、字体和窗口大小影响")
-	check(_hero.camera_3d.position.is_equal_approx(_hero.ranged_camera), "主世界远程让开箭袋")
+	check(_hero.camera_3d.position.is_equal_approx(_hero.cam_default_marker.position), "主世界持弓瞄准保持普通步行机位")
 	await _shot("WorldBowAim")
 	await _tap(KEY_I)
 	press = press.duplicate()
@@ -563,7 +570,7 @@ func _store_dressing() -> void:
 	var g := _game.gear
 	var before := g.snapshot()
 	var money := _game.money.gold
-	await _store("market")
+	await _store()
 	var p := _book.trade
 	check(p._slots.size()==10 and p.find_children("PrimaryBand","",true,false).size()==1, "两份清单只用一列共同分类")
 	await _click("TradeFilter"+str(p._keys.find("armor")),p)
@@ -592,24 +599,28 @@ func _store_dressing() -> void:
 	check(p.order.outfit.equipped_slot("w_sword_t1")=="武4" and p.order.outfit.equipped_slot("w_bow_t1")=="武1", "携行格之间可直接交换")
 	await _tap(KEY_ESCAPE)
 	check(g.snapshot()==before and _game.money.gold==money,"关闭商店还原换装与买卖")
-	await _store("market")
+	await _store()
 	await _shop_drag("Bag_qin_body_t1","SlotBody")
 	await _shop_drag("Carry2","Bag")
 	check(not _book.trade._confirm.disabled and _book.trade.order.quote().net==0,"只换装也能完成")
+	check(_book.trade.order.outfit.worn("qin_body_t1") and _book.trade.order.loose.arrow_count("w_arrow_t1",false)==28, "整理货单后衣甲和箭袋位置正确")
 	await _click("Complete",_book.trade)
 	await _wait_kit()
+	if not check(_book.trade == null, "只换装确认后已结束交易"):
+		print("[换装] ",_book.trade._status.text," ",_book.trade.order.quote())
+		return
 	check(g.worn("qin_body_t1") and g.bag.count("qin_body_t3")==1 and g.arrow_count("w_arrow_t1",false)==28
 			and not _hero.loadout.rig.parts.has("w_arrow_t1") and _game.money.gold==money,"完成后实景和库存同步，换装免费")
-	await _store("market")
+	await _store()
 	await _shop_drag("Item_w_javelin_t1","Carry2")
 	await _shop_drag("Item_w_javelin_t1","Carry3")
 	var basket := _book.trade.order
 	check(basket.bought("w_javelin_t1")==2 and basket.outfit.ready_count()==10 and _book.trade._model.rig.cases.size()==2,"商铺两袋同款合并十支")
 	await _shop_drag("Carry3","Store")
 	check(basket.bought("w_javelin_t1")==1 and basket.outfit.ready_count()==5,"只撤销第二袋")
-	await _click("TradeFilter"+str(_book.trade._keys.find("misc")),_book.trade)
+	await _click("TradeFilter"+str(_book.trade._keys.find("material")),_book.trade)
 	await _shop_drag("Item_misc_linen","Bag")
-	check(basket.bought("misc_linen")==1 and _book.trade._use.disabled,"杂物独立分类，不能试穿")
+	check(basket.bought("misc_linen")==1 and _book.trade._use.disabled,"麻布归入材料，不能试穿")
 	await _shop_drag("Bag_misc_linen","Store")
 	await _click("TradeFilter0",_book.trade)
 	await _shop_drag("Item_qin_helm_t1","SlotHead")

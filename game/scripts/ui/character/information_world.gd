@@ -422,7 +422,7 @@ func _report(journal: bool) -> void:
 		v.event_id = event.id
 	if not event.read:
 		event.read = true
-		_sheet._tabs.reports.queue_redraw()
+		_sheet._tabs.lore.queue_redraw()
 		var row: Dictionary = _buttons.reports[_record.key]
 		row.b.text = _report_summary(events)
 		row.button.tooltip_text = _record.title + "　" + row.b.text

@@ -195,7 +195,7 @@ func _equip() -> void:
 	elif gear.shield_ready() and not with_shield:
 		gear.select_extra(shield)
 	gear.quiver = quiver
-	Outfit.apply(hero.get_node("CharacterRig/character"), {"身":"qin_body_t2", "腿":"qin_boot_t2"})
+	Outfit.apply(hero.get_node("CharacterRig/character"), Outfit.uniform(4))
 	_apply(false)
 
 

@@ -184,12 +184,18 @@ func _shoot() -> void:
 
 
 func _throw() -> void:
+	var original: Transform3D = _hero.camera_3d.transform
+	var before_fov: float = _hero.camera_3d.fov
 	_check(_gear.add(THROW) and _gear.put_on(THROW) and _gear.add(THROW) and _gear.put_on(THROW) and _gear.add(THROW), "双袋在身，一袋备用")
 	_sync()
 	_check(_gear.ready_count()==10 and _kit.rig.cases.size()==2 and _kit.rig.parts[THROW].visible,"两袋共十支")
 	_check(_reserve_count()==9,"手持一支，背上九支")
 	_button(true)
-	await create_timer(0.71).timeout
+	var fixed_view := true
+	for frame in 43:
+		await physics_frame
+		fixed_view = fixed_view and _hero.camera_3d.transform.is_equal_approx(original) and is_equal_approx(_hero.camera_3d.fov,before_fov)
+	_check(fixed_view and original.origin.is_equal_approx(_hero.cam_default_marker.position), "由弓切换双袋标枪，准备和瞄准逐帧保持原机位")
 	_check(_kit.ranged.phase == "hold" and _gear.worn(THROW) and _commits == 2, "保持投掷")
 	await _shot("Throw", Vector3(3.39, 1.65, -2.43), 1.17)
 	_button(true, MOUSE_BUTTON_RIGHT)
@@ -203,7 +209,18 @@ func _throw() -> void:
 	_check(_kit.ranged.phase == "release" and _commits == 2, "松手未交接，实物仍在")
 	await create_timer(0.28).timeout
 	_check(_commits == 3 and _gear.ready_count()==9 and not _kit.rig.parts[THROW].visible and _reserve_count()==9, "离手扣一支，收势时不复制")
-	await create_timer(1.91).timeout
+	_hero.take_damage(1.0)
+	_check(_kit.busy() and _kit.held == "empty" and _reserve_count()==8
+			and _kit.rig.parts[THROW].visible and _kit.rig.socket_for(THROW)=="UpperChest",
+			"离手后受击仍然空手，背上八支备用和一支待取")
+	var resumed := false
+	for step in 170:
+		await physics_frame
+		if _kit._main and _kit._main.taking and not _kit._main.attached:
+			resumed = not _hero.is_hit_stunned() and _kit.rig.socket_for(THROW)=="UpperChest"
+		if not _kit.busy():
+			break
+	_check(resumed and _commits == 3 and _gear.ready_count()==9, "硬直后伸手续取，不跳过取矛动作")
 	_check(_practice.count("强掷") == 1 and _hero.weapon_hitbox.disabled, "投掷命中无剑判定")
 	for n in range(9,0,-1):
 		_check(not _kit.busy() and _kit.held=="throw" and _gear.ready_count()==n and _reserve_count()==n-1,"手与背余量一致 "+str(n))
@@ -247,7 +264,7 @@ func _mounted() -> void:
 	_check(_kit.ranged.phase == "hold" and _hero.riding and _hero.blend_node.filter_enabled, "骑射保持下半身姿势")
 	_check_nocked("骑射")
 	var mounted_cam: Vector3 = _hero._cam_base_marker_pos()
-	_check(_hero.camera_3d.position.is_equal_approx(Vector3(_hero.ranged_camera.x,mounted_cam.y,mounted_cam.z)), "骑射保留骑乘高度和距离，箭袋让出视线")
+	_check(_hero.camera_3d.position.is_equal_approx(mounted_cam), "骑射不改骑乘机位")
 	await _shot("Mounted", Vector3(4.9, 2.91, -4.38), 1.54)
 	_button(false)
 	await create_timer(1.22).timeout

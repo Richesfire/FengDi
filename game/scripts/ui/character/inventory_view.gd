@@ -5,6 +5,7 @@ const UI := preload("res://scripts/ui/common/journey_ui.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
 const Profile := Gear.Profile
+const Categories := preload("res://scripts/items/item_categories.gd")
 const MID := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const ROW := 54
@@ -27,13 +28,25 @@ func build(owner, width: float) -> void:
 	var rows := []
 	var counts := {"":0}
 	for id: String in gear.bag.stock:
-		var piece := gear.slot(id)
+		var piece := Categories.of(gear,id)
 		var count := gear.bag.count(id)
 		counts[piece] = int(counts.get(piece, 0)) + count
 		counts[""] += count
 		if book._filter == "" or book._filter == piece:
 			rows.append(id)
 	rows.sort()
+	# 随队物资只在对应分类列出摘要，不作为可穿戴、丢弃或远程装卸的行囊散件。
+	var stores := {}
+	counts.mount = book._game.carts + int(book._game.pack)
+	counts.food = book._game.food.size()
+	if book._filter == "mount":
+		if book._game.carts > 0:
+			stores.cart = book._game.carts
+		if book._game.pack:
+			stores.pack = 1
+	elif book._filter == "food":
+		for food: String in book._game.food:
+			stores[food] = int(stores.get(food,0)) + 1
 	UI.bands(panel)
 	_categories(counts)
 	var title: Label = book._label(panel, "行 囊" if book._filter == "" else book.FILTERS[book._filter],
@@ -41,12 +54,20 @@ func build(owner, width: float) -> void:
 	title.add_theme_font_override("font", Ink.font("serif"))
 	book._label(panel, "%d 件" % counts.get(book._filter, 0), 394, 28, 109, 44, 16, Ink.MUTED, RIGHT)
 	UI.edge(panel, Vector2(205,92), Vector2(505,92))
-	var list: Control = book._scroll_body(194, 105, 325, 327, maxi(325, rows.size() * ROW))
+	var list: Control = book._scroll_body(194, 105, 325, 327, maxi(325, (rows.size()+stores.size()) * ROW))
 	_bind(book._list, "bag")
 	for i in rows.size():
 		_entry(list, i, rows[i])
-	if rows.is_empty():
-		book._label(list, "尚无此类物品" if book._filter != "" else "行囊空空", 0, 115, 307, 39, 21, Ink.PAPER, MID)
+	for i in stores.size():
+		var id: String = stores.keys()[i]
+		var title_: String = book._game.money.vehicle(id).name if id in ["cart","pack"] else book._game.money.food_name(id)
+		var y := (rows.size()+i)*ROW
+		var entry: Label = book._label(list,title_,16,y,180,ROW,18,Ink.PAPER)
+		entry.name = "Train_"+id
+		book._label(list,"随队　× %d" % stores[id],193,y,106,ROW,15,Ink.GOLD,RIGHT)
+		UI.edge(list,Vector2(9,y+ROW-1),Vector2(301,y+ROW-1))
+	if rows.is_empty() and stores.is_empty():
+		book._label(list, _empty_hint(), 0, 115, 307, 39, 21, Ink.PAPER, MID)
 		book._label(list, "点人物两侧格位查看穿戴件", 0, 154, 307, 34, 15, Ink.MUTED, MID)
 	UI.edge(panel, Vector2(205,447), Vector2(505,447))
 	_setup_figure()
@@ -56,7 +77,16 @@ func build(owner, width: float) -> void:
 	if first not in rows and not gear.worn(first):
 		first = "" if rows.is_empty() else rows[0]
 	select(first, false, first in rows and gear.worn(first) and (_loose or first != book.selected))
+	if not stores.is_empty():
+		book._message("随队物资仅供查阅　　装卸辎重请靠近马车按 F")
+		return
 	book._message("拖到人物或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
+
+
+func _empty_hint() -> String:
+	if book._filter in ["food", "mount"]:
+		return "车队暂无此类物资" if book._game.carts > 0 else "暂无马车，可在集市购置"
+	return "尚无此类物品" if book._filter != "" else "行囊空空"
 
 
 func _categories(counts: Dictionary) -> void:
@@ -81,10 +111,10 @@ func _categories(counts: Dictionary) -> void:
 				Ink.diamond(b, Vector2(18,23), 4.0, Ink.GOLD)
 				Ink.diamond(b, Vector2(18,23), 7.0, Color(Ink.GOLD,.38), true)
 			var tint := Ink.GOLD if active else Ink.PAPER if b.is_hovered() else Ink.MUTED
-			Ink.text(b, book.FILTERS[key], Vector2(39,23), 23, tint, "script")
+			Ink.text(b, book.FILTERS[key], Vector2(30,23), 19, tint, "script")
 			var n := int(counts.get(key,0))
 			if n > 0:
-				Ink.text(b, str(n), Vector2(104,23), 14, Color(tint,.76), "body", RIGHT, 39))
+				Ink.text(b, str(n), Vector2(116,23), 14, Color(tint,.76), "body", RIGHT, 39))
 		_bind(b, "bag")
 	UI.edge(panel, Vector2(22,565), Vector2(161,565))
 	var capacity: int = book._game.personal_capacity()

@@ -30,13 +30,22 @@ func _initialize() -> void:
 	var war := game.war
 	check(war.hostile("秦", "楚") and not war.hostile("秦","罗马") and war.fronts.size() == regions.starting_edges.size(), "初始邻接与战争")
 	check(game.execute("xianyang","serve").ok and war.attitude("秦")=="友军" and war.attitude("楚")=="敌对", "军籍决定敌我")
+	check(war.grant_fief("xianyang") and not war.grant_fief("xianyang") and not war.grant_fief("chen"), "封地须有军籍且属本国，不能重复受封")
 	check(not game.execute("chen","serve").ok and game.execute("xianyang","leave").ok and war.attitude("楚")=="中立", "不能直接改投敌军")
+	check(war.fiefs.is_empty() and war.treaties[war.pair("楚","项氏")].kind=="ally" and war.treaties[war.pair("秦","南越")].kind=="pact","离籍交还封地，新局读取同盟与协约")
+	check(war.treaty("秦","罗马","pact") and war.treaty("楚","罗马","ally") and not war.treaty("秦","楚","ally"), "协约与同盟独立，交战不可订盟")
+	check(war.serve("秦"),"以军籍登记跨国交易")
+	war.commerce("罗马",87,26)
+	var trade: Dictionary = war.history[war.pair("秦","罗马")]
+	check(trade.exports == [26,87] and trade.sales == [1,1] and war.serve(""),"进口和出口独立计数")
 	var rome: Dictionary = war.states["罗马"].duplicate(true)
 	var remote: Dictionary = war.fronts[war.pair("罗马","迦太基")].duplicate(true)
 	clock.advance(Clock.DAY * 6.5)
 	check(war.states["罗马"] == rome and war.fronts[war.pair("罗马","迦太基")] == remote, "不补算远方")
 	check(war.fronts[war.pair("秦","楚")].round == 3 and war.states["秦"].turn == 6, "本国与邻国共同运行")
 	check(war.reports.size() > 3 and war.reports[0].at > war.reports[-1].at, "等待期间按事件实际时刻记录")
+	var battles: Dictionary = war.history[war.pair("秦","楚")]
+	check(battles.wins[0]+battles.wins[1] > 0 and battles.losses[0]+battles.losses[1] == war.fronts[war.pair("秦","楚")].casualties,"按阵营记胜场与伤亡")
 	var before: Dictionary = war.snapshot()
 	clock.set_country("罗马")
 	clock.advance(Clock.DAY)
@@ -57,6 +66,13 @@ func _initialize() -> void:
 	var broken := saved.duplicate(true)
 	broken.war.posts.xianyang[1] = -10
 	check(not game.restore(broken) and game.snapshot() == saved, "拒绝损坏的驻军")
+	var damaged := saved.duplicate(true)
+	damaged.war.history[war.pair("秦","楚")].wins[0] = -1
+	check(not game.restore(damaged) and game.snapshot()==saved,"异常战绩不能写入存档")
+	var old := saved.duplicate(true)
+	for key in ["history","treaties","fiefs"]:
+		old.war.erase(key)
+	check(game.restore(old) and game.war.treaties.is_empty() and game.war.history.is_empty() and game.war.fiefs.is_empty(),"兼容更新前的战局，不追加条约和封地")
 	var legacy := saved.duplicate(true)
 	legacy.erase("war")
 	check(game.restore(legacy) and regions.place("xianyang").country == "秦","旧档初始城权")

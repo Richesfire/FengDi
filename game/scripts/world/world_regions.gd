@@ -10,6 +10,7 @@ var _cells := {}
 var _places := {}
 var _cities := []
 var starting_wars: Array = []
+var starting_treaties := {}
 var starting_edges: Array = []
 
 
@@ -27,6 +28,7 @@ func load_world(clock: Clock, use_starting_borders: bool) -> void:
 	if borders is Dictionary and borders.get("edges") is Array:
 		starting_edges = borders.edges
 		starting_wars = borders.get("wars", [])
+		starting_treaties = {"ally":borders.get("alliances",[]),"pact":borders.get("agreements",[])}
 		if use_starting_borders:
 			clock.add_borders(starting_edges)
 

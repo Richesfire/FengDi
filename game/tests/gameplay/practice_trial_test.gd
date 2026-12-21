@@ -390,7 +390,7 @@ func _crossbow() -> void:
 	look.pressed = false
 	trial.hero._input(look)
 	await _steps(64)
-	check(trial.hero.camera_3d.position.is_equal_approx(trial.hero.ranged_camera) and trial._reticle.visible, "退出自由观察平滑归回瞄准位")
+	check(trial.hero.camera_3d.position.is_equal_approx(trial.hero.cam_default_marker.position) and trial._reticle.visible, "退出自由观察平滑归回校场默认机位")
 	await pointer(mid,MOUSE_BUTTON_LEFT,true)
 	await _steps(34)
 	await pointer(mid,MOUSE_BUTTON_LEFT,false)
@@ -460,8 +460,8 @@ func _return_fire() -> void:
 		check(trial.mode == 1 and trial._kit.ranged.phase == "hold" and target.melee.guarding()
 				and target.cover.active and target.velocity.length() > 0, "对练持盾者看见搭弓后举盾走近")
 		var distance := archer.global_position.distance_to(target.global_position) - 0.65
-		var yaw := asin(archer.ranged_camera.x / distance)
-		var pitch := -atan2(0.86 if high else 1.74, distance)
+		var yaw := asin(archer.camera_3d.position.x / distance)
+		var pitch := -atan2(archer.camera_pivot.global_position.y + archer.camera_3d.position.y - target.global_position.y - (1.29 if high else 0.52), distance)
 		await move_to(mid, Vector2(archer.cam_yaw - yaw, archer.cam_pitch - pitch) / 0.002, true)
 		await pointer(mid, MOUSE_BUTTON_LEFT, false)
 		await _steps(21)

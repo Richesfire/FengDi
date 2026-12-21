@@ -289,3 +289,14 @@ func tick(dt: float, route: Callable, speed: float, nearby: bool, moving: bool) 
 			_ranks[info[0]].multimesh.set_instance_transform(info[1],pose)
 		start += count
 		depth += gap
+
+## 返回当前帧已经绘出的实例。无队列、超出渲染范围或正在出战时不伪造站位。
+func member_pose(id: String, hero: bool) -> Variant:
+	if _dirty or not is_visible_in_tree():
+		return null
+	var seed_id := hash(id) if hero else hash([id,0])
+	for info: Array in _order:
+		if info[2] == seed_id and (int(info[0]) >= 6) == hero:
+			var batch: MultiMeshInstance3D = _ranks[info[0]]
+			return batch.global_transform * batch.multimesh.get_instance_transform(info[1])
+	return null

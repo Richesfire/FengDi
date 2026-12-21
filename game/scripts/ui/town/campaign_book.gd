@@ -27,20 +27,22 @@ const RED := Color("793825")
 const LINE := Color("7f6746")
 const OK := Color("b7ce98")
 const WARN := Color("f3a17f")
-const PAGES := {"bag":"行囊", "market":"市集", "forge":"铁匠铺", "army":"军务", "inn":"客舍", "post":"驿站", "study":"修习"}
+const PAGES := {"bag":"行囊", "market":"集市", "forge":"铁匠铺", "army":"军务", "official":"会见当地长官", "tavern":"酒肆", "post":"驿站", "study":"修习"}
 const TradePanel := preload("res://scripts/ui/town/trade_panel.gd")
 const FORGE_TABS := {"forge":"个人试装", "smith":"军队打造"}
 const LEARNING := {
 	"盾防":"用盾牌成功格挡时获得历练。", "铁骨":"遭受有效伤害时获得历练。",
 	"武器掌握":"近战与弩有效命中时获得历练。每级使各类兵器熟练度的积累提高 5%。", "骑术":"骑马赶路，每行一公里积累历练。",
 	"跑动":"徒步赶路，每行五百米积累历练。", "统御":"带兵操练或犒赏部队。每级增加三名常规编制。",
-	"工机":"在铁匠铺为军队打造装备。", "口才":"到客舍说服已结识的英雄同行。", "识人":"与城中客舍的来客交谈结识。",
-	"交易":"在市集中买卖行装。每级使出售所得提高 3%。", "医术":"等待时选择养伤。每级提高 5% 的脱战恢复速度。",
+	"工机":"在铁匠铺为军队打造装备。", "口才":"到酒肆说服已结识的英雄同行。", "识人":"与城中酒肆的来客交谈结识。",
+	"交易":"在集市中买卖行装。每级使出售所得提高 3%。", "医术":"等待时选择养伤。每级提高 5% 的脱战恢复速度。",
 	"向导":"把驿信送到目的地，在驿站交付。", "后勤":"补充军粮。每级降低每日消耗一种军粮的概率。",
 	"烹饪":"备好军粮后，在等待时选择烹饪。每级增加半种有效军粮。", "教练":"在城镇晋升士兵。同行教练的等级可与自身叠加。",
 }
-const TOWN := ["market", "horses", "produce", "forge", "smith", "inn"]
-const FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手", "杂":"杂物"}
+const TOWN := ["market", "official", "tavern", "forge", "smith"]
+const OFFICE_TABS := {"official":"当地长官", "post":"驿站书信"}
+const FILTERS := InventoryView.Categories.NAMES
+const FORGE_FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手", "杂":"杂物"}
 const TIER := ["","一阶","二阶","三阶","四阶","五阶","六阶"]
 var page := "bag"
 var section := "items"
@@ -366,6 +368,8 @@ func _enter(which: String) -> void:
 
 
 func _tabs() -> Dictionary:
+	if section == "town" and not city.is_empty() and _tab_key in OFFICE_TABS:
+		return OFFICE_TABS
 	return FORGE_TABS if section == "town" and _tab_key in FORGE_TABS else {}
 
 
@@ -511,9 +515,9 @@ func _rebuild(keep: bool) -> void:
 				_smith()
 			else:
 				_equipment()
-		"army":
+		"army", "official":
 			_army()
-		"inn":
+		"tavern":
 			_inn()
 		"post":
 			_post()
@@ -563,10 +567,12 @@ func _equipment() -> void:
 	for id in source:
 		if _gear.slot(id) != "杂" and (_filter == "" or _gear.slot(id) == _filter):
 			ids.append(id)
-	for i in FILTERS.size()-1:
-		var key: String = FILTERS.keys()[i]
+	var equipment_filters := FORGE_FILTERS.keys()
+	equipment_filters.erase("杂")
+	for i in equipment_filters.size():
+		var key: String = equipment_filters[i]
 		var x := 32 + 44 * i
-		var b := _button(_body, "Filter" + str(i), FILTERS[key], x, 10, 42, 33, _set_filter.bind(key), _filter == key)
+		var b := _button(_body, "Filter" + str(i), FORGE_FILTERS[key], x, 10, 42, 33, _set_filter.bind(key), _filter == key)
 		b.add_theme_font_size_override("font_size", 14)
 	_rect(_body, 438, 9, 1, 424, Color("59452d"))
 	_rect(_body, 736, 9, 1, 424, Color("59452d"))
@@ -612,7 +618,7 @@ func _equipment() -> void:
 	if ids.is_empty():
 		var prompt := "这个部位还没有物品" if _filter != "" else "行囊里还没有装备"
 		_label(box, prompt, 0, 103, 370, 40, 19, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-		_label(box, "进城后按 Tab 前往市集", 0, 154, 370, 32, 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		_label(box, "进城后按 Tab 前往集市", 0, 154, 370, 32, 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		_select_item("")
 	else:
 		_select_item(selected if selected in ids else ids[0])
@@ -670,12 +676,12 @@ func _pick_slot(key: String) -> void:
 	var id: String = _gear.hero.equip.get(key, "")
 	if id == "":
 		if page == "bag" and key not in Gear.SLOTS:
-			_set_filter(key)
+			_set_filter("lining" if key == "内衬" else "armor")
 		else:
 			_message("选中行囊中的武器，再点此格指定位置。")
 		return
 	if page == "bag":
-		if _filter != "" and _filter != _gear.slot(id):
+		if _filter != "" and _filter != InventoryView.Categories.of(_gear,id):
 			_filter = ""
 			_scroll = 0
 			selected = id
@@ -779,7 +785,7 @@ func _select_item(id: String, keep_slot := false) -> void:
 		else:
 			status += "　下一袋 %d 支" % _gear.arrow_count(id, false)
 	_label(_detail, status, 0, y + 122, 313, 30, 16, MUTED)
-	_note(_detail, "试装仅供查看。可在行囊或市集更换装备。", 0, 261, 312, 59, 15)
+	_note(_detail, "试装仅供查看。可在行囊或集市更换装备。", 0, 261, 312, 59, 15)
 	_button(_detail, "GoSmith", "军队打造", 0, 375, 313, 43, open_page.bind("smith"))
 
 
@@ -808,7 +814,7 @@ func _army() -> void:
 	var extra := _game.rules.over()
 	var gift := _game.money.morale_gift_cost(1, men) if men > 0 else 0
 	var disabled := men == 0 or _game.morale >= 100
-	_ledger("随行军务", "士兵　%d / %d 人\n将领与英雄　%d 人\n统御　%d 级\n士气　%d / 100\n每日士气　%+d\n超编开销　%d 钱 / 日" % [
+	_ledger((city.name + "长官 · 军籍") if page == "official" else "随行军务", "士兵　%d / %d 人\n将领与英雄　%d 人\n统御　%d 级\n士气　%d / 100\n每日士气　%+d\n超编开销　%d 钱 / 日" % [
 			rows.soldiers, _game.rules.limit(), rows.members.size(), _game.rules.command, _game.morale, _game.daily_morale(), extra * _game.rules.COST_PER_DAY])
 	_button(_body, "Roster", "查看名册　P", 52, 359, 273, 44, func(): roster_requested.emit())
 	_label(_body, "犒赏全队", 380, 15, 245, 39, 20, GOLD)
@@ -884,7 +890,7 @@ func _inn() -> void:
 	_button(_body, "Roster", "查看名册　P", 52, 359, 273, 44, func(): roster_requested.emit())
 	var guest := _game.visitor(city.id)
 	if guest.is_empty() or not guest.alive:
-		_label(_body, "客舍清静，今日无人投宿。", 393, 120, 650, 65, 22, MUTED)
+		_label(_body, "酒肆清静，今日无人来访。", 393, 120, 650, 65, 22, MUTED)
 		return
 	_label(_body, guest.name, 393, 41, 300, 55, 30, GOLD)
 	_label(_body, "%d 岁　　 %s %d 级" % [guest.age, guest.skill, guest.level], 394, 101, 630, 36, 18, OK)

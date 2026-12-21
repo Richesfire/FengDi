@@ -8,6 +8,20 @@ static var _bases := {}
 static var _original: Mesh
 static var _pieces := {}
 static var _wardrobe: MeshLibrary
+static var _tunic: StandardMaterial3D
+
+
+## 供近景秦军和校场陈列使用。只生成外观槽，不增发物品，也不替代出生与部队的数值。
+static func uniform(rank: int) -> Dictionary:
+	var tier := clampi(rank, 1, 6)
+	var set_ := {"身":"qin_body_t%d" % tier, "腿":"qin_boot_t%d" % tier}
+	if tier >= 2:
+		set_["头"] = "qin_helm_t%d" % tier
+		set_["手"] = "qin_arm_t%d" % tier
+		set_["内衬"] = "qin_cloth_t%d" % tier
+	if tier >= 4:
+		set_["肩"] = "qin_shoulder_t%d" % tier
+	return set_
 
 
 static func _fitted_piece(id: String) -> Mesh:
@@ -68,6 +82,16 @@ static func apply(model: Node3D, worn: Dictionary, simulate := true) -> void:
 	if vest >= 0:
 		var hard := coat in ["qin_body_t2", "qin_body_t3", "qin_body_t4", "qin_body_t5", "qin_body_t6"]
 		body.set_blend_shape_value(vest, 1.0 if hard else 0.0)
+		# 人物顶点色只控制甲下衣料的染色，脸和手沿用原始肤色。全体共用一个材质。
+		if hard and not _tunic:
+			_tunic = base.surface_get_material(0).duplicate()
+			_tunic.vertex_color_use_as_albedo = true
+			_tunic.vertex_color_is_srgb = false
+		body.material_override = _tunic if hard else null
+	var wrap := body.find_blend_shape_by_name("UnderWrap")
+	if wrap >= 0:
+		var greave: String = worn.get("腿", "")
+		body.set_blend_shape_value(wrap, 1.0 if boots and greave.begins_with("qin_boot_t") and greave != "qin_boot_t1" else 0.0)
 	var under := body.find_blend_shape_by_name("UnderGuard")
 	if under >= 0:
 		body.set_blend_shape_value(under, 1.0 if guards else 0.0)

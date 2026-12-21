@@ -114,30 +114,7 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	archer = division in [2,4]
 	horseman = division in [3,4]
 	_rng.seed = hash(key)
-	var title := str(spec.get("name", ""))
-	var long_haft := not archer and ("矛" in title or "戈" in title or (not hero and slot % 3 == 1))
-	_sidearm = "w_spear_t1" if long_haft else "w_sword_t1"
-	_preferred = str(spec.get("weapon", _sidearm))
-	if Profile.kind(_preferred) in Shot.TYPES:
-		ranged_id = _preferred
-		_preferred = _sidearm
-		archer = true
-	elif archer or spec.get("ranged", "") != "":
-		archer = true
-		var ranged_default := "w_crossbow_t1" if "弩" in title or "蹶张" in title else "w_bow_t1"
-		if "投矛" in title or "投手" in title:
-			ranged_default = "w_javelin_t1"
-		ranged_id = str(spec.get("ranged", ranged_default))
-	ranged_kind = Profile.kind(ranged_id)
-	archer = archer and ranged_kind in Shot.TYPES
-	if archer:
-		if ranged_kind == "throw":
-			arrows = Profile.capacity(ranged_id)
-		else:
-			_quiver_id = Profile.first("arrows",str(spec.get("quiver","")))
-			arrows = Profile.capacity(_quiver_id)
-	_shield_choice = str(spec.get("shield", "w_shield_t1" if rank > 1 and not archer else ""))
-	_choose_weapon(horseman)
+	_load_arms(spec)
 	maximum = (95.0 if hero else 40.0) + rank * 12.0
 	health = maximum
 	_cool = _rng.randf_range(0.25,0.9)
@@ -162,10 +139,7 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	_animation.add_animation_library(&"extra", Motion.Ranged.LIB)
 	_animation.add_animation_library(&"combat", Motion.Ranged.Pose.LIB)
 	_animation.add_animation_library(&"refined", Motion.CharacterMotion.REFINED)
-	var gear := {"身":"qin_body_t%d" % clampi(rank,1,5), "腿":"qin_boot_t1"}
-	if rank >= 3:
-		gear["头"] = "qin_head_t2"
-	Outfit.apply(_model, gear, false)
+	Outfit.apply(_model, Outfit.uniform(rank), false)
 	var skeleton := _model.get_node("ren/Skeleton3D") as Skeleton3D
 	_rig.setup(skeleton, self)
 	if archer:
@@ -184,6 +158,47 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	set_mounted(horseman)
 	_play("idle_weapon")
 	_animation.seek(_rng.randf_range(0.05,0.9),true)
+
+
+func _load_arms(spec: Dictionary) -> void:
+	var title := str(spec.get("name", ""))
+	var long_haft := not archer and ("矛" in title or "戈" in title or (not hero and slot % 3 == 1))
+	_sidearm = "w_spear_t1" if long_haft else "w_sword_t1"
+	_preferred = str(spec.get("weapon", _sidearm))
+	if Profile.kind(_preferred) in Shot.TYPES:
+		ranged_id = _preferred
+		_preferred = _sidearm
+		archer = true
+	elif archer or spec.get("ranged", "") != "":
+		archer = true
+		var ranged_default := "w_crossbow_t1" if "弩" in title or "蹶张" in title else "w_bow_t1"
+		if "投矛" in title or "投手" in title:
+			ranged_default = "w_javelin_t1"
+		ranged_id = str(spec.get("ranged", ranged_default))
+	ranged_kind = Profile.kind(ranged_id)
+	archer = archer and ranged_kind in Shot.TYPES
+	if archer:
+		if ranged_kind == "throw":
+			arrows = Profile.capacity(ranged_id)
+		else:
+			_quiver_id = Profile.first("arrows",str(spec.get("quiver","")))
+			arrows = Profile.capacity(_quiver_id)
+	_shield_choice = str(spec.get("shield", "w_shield_t1" if rank > 1 and not archer else ""))
+	_choose_weapon(horseman)
+
+
+static func inspect_arms(spec: Dictionary, individual: bool) -> Array:
+	# 使用同一套选械规则，不实例化角色、碰撞体或动画。
+	var probe := new()
+	probe.rank = int(spec.get("tier",3))
+	probe.hero = individual
+	probe.division = int(spec.get("division",1))
+	probe.archer = probe.division in [2,4]
+	probe.horseman = probe.division in [3,4]
+	probe._load_arms(spec)
+	var ids := [probe._weapon,probe._shield,probe.ranged_id,probe._quiver_id]
+	probe.free()
+	return ids
 
 
 func set_hostility(enemy: bool) -> void:

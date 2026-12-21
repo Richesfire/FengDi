@@ -4,44 +4,12 @@ signal chosen(page: String)
 signal dismissed
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const OPTIONS := [
-	["market", "市集", "选择商家"],
+	["official", "会见当地长官", "军籍与驿传"],
+	["market", "集市", "买卖与换装"],
 	["forge", "铁匠铺", "试装与打造"],
-	["army", "军务", "名册与犒赏"],
-	["inn", "客舍", "结识与邀约"],
-	["post", "驿站", "收发书信"],
+	["tavern", "酒肆", "结识与邀约"],
+	["inn", "旅店", "留宿休整"],
 ]
-const STALLS := [
-	["market", "行装铺", "衣甲与兵器"],
-	["horses", "马贩", "马车与驮具"],
-	["produce", "菜市", "采办军粮"],
-	["back", "返回", "城镇事务"],
-]
-var in_market := false
-
-
-func _entries() -> Array:
-	return STALLS if in_market else OPTIONS
-
-
-func _level(stalls: bool) -> void:
-	var changing := _choices.visible and in_market != stalls
-	in_market = stalls
-	_cursor = 0
-	var entries := _entries()
-	_end_y = 65.0 + entries.size() * HEIGHT
-	_choices.size.y = _end_y + 63.0
-	_tip.position.y = _end_y + 4.0
-	for i in _buttons.size():
-		var b := _buttons[i]
-		b.visible = i < entries.size()
-		if b.visible:
-			b.name = ("Stall_" if stalls else "Town_") + entries[i][0]
-			b.queue_redraw()
-	_choices.queue_redraw()
-	if changing:
-		Palace.show_in(_choices, Vector2(16 if stalls else -16, 0), .14)
-
-
 const GOLD := Color("e3bb7c")
 const TEXT := Color("f5ead1")
 const FAINT := Color("cebc9b")
@@ -80,6 +48,7 @@ func _ready() -> void:
 	for i in OPTIONS.size():
 		var b := Button.new()
 		b.name = "Town_" + OPTIONS[i][0]
+		b.accessibility_name = OPTIONS[i][1]
 		_choices.add_child(b)
 		b.size = Vector2(282, HEIGHT - 2)
 		b.position = Vector2(16,65 + i * HEIGHT)
@@ -181,7 +150,7 @@ func set_guide(hint: String) -> void:
 func open(hint: String) -> void:
 	_finish_arrival()
 	expanded = true
-	_level(false)
+	_cursor = 0
 	set_guide(hint)
 	_choices.show()
 	Palace.show_in(_choices, Vector2(-52,0), .16)
@@ -206,14 +175,9 @@ func _point(index: int) -> void:
 
 
 func _choose(index: int) -> void:
-	if not expanded or index < 0 or index >= _entries().size():
+	if not expanded or index < 0 or index >= OPTIONS.size():
 		return
-	if not in_market and index == 0:
-		_level(true)
-	elif _entries()[index][0] == "back":
-		_level(false)
-	else:
-		chosen.emit(_entries()[index][0])
+	chosen.emit(OPTIONS[index][0])
 
 
 func _input(event: InputEvent) -> void:
@@ -224,36 +188,29 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed:
 			return
 		if event.keycode in [KEY_DOWN,KEY_UP]:
-			_point(posmod(_cursor + (1 if event.keycode == KEY_DOWN else -1),_entries().size()))
+			_point(posmod(_cursor + (1 if event.keycode == KEY_DOWN else -1),OPTIONS.size()))
 		elif not event.echo:
-			if in_market and event.keycode in [KEY_ESCAPE,KEY_LEFT]:
-				_level(false)
-			elif event.keycode in [KEY_ESCAPE,KEY_TAB,KEY_F]:
+			if event.keycode in [KEY_ESCAPE,KEY_TAB,KEY_F,KEY_LEFT]:
 				dismissed.emit()
-			elif event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+			elif event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE,KEY_RIGHT]:
 				_choose(_cursor)
-			elif event.keycode == KEY_RIGHT and _cursor == 0 and not in_market:
-				_level(true)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			get_viewport().set_input_as_handled()
-			_point(posmod(_cursor + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1),_entries().size()))
+			_point(posmod(_cursor + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1),OPTIONS.size()))
 		elif event.button_index == MOUSE_BUTTON_RIGHT or (event.button_index == MOUSE_BUTTON_LEFT and not _choices.get_global_rect().has_point(event.position)):
 			get_viewport().set_input_as_handled()
-			if in_market and event.button_index == MOUSE_BUTTON_RIGHT:
-				_level(false)
-			else:
-				dismissed.emit()
+			dismissed.emit()
 
 
 func _draw_item(i: int) -> void:
 	var b := _buttons[i]
 	var current := _cursor == i
 	var font := get_theme_default_font()
-	if i >= _entries().size():
+	if i >= OPTIONS.size():
 		return
-	var entry: Array = _entries()[i]
-	var note: String = "可交信" if delivery and entry[0] == "post" else entry[2]
+	var entry: Array = OPTIONS[i]
+	var note: String = "可交信" if delivery and entry[0] == "official" else entry[2]
 	if current:
 		Palace.wash(b, Rect2(-14,0,299,46),Color("9a4d32a9"),.26)
 		b.draw_rect(Rect2(0,0,3,46),GOLD)
@@ -261,7 +218,7 @@ func _draw_item(i: int) -> void:
 		b.draw_line(Vector2(6,46),Vector2(276,46),Color("504535"))
 	Palace.diamond(b,Vector2(22,23),5.0 if current else 3.0,GOLD if current else RULE,not current)
 	b.draw_string(Palace.font("script"),Vector2(43,30),entry[1],HORIZONTAL_ALIGNMENT_LEFT,-1,22,TEXT)
-	b.draw_string(font,Vector2(121,29),note,HORIZONTAL_ALIGNMENT_RIGHT,125,15,GOLD if current or note=="可交信" else FAINT)
+	b.draw_string(font,Vector2(178,29),note,HORIZONTAL_ALIGNMENT_RIGHT,73,14,GOLD if current or note=="可交信" else FAINT)
 	if current:
 		b.draw_polyline(PackedVector2Array([Vector2(262,17),Vector2(268,23),Vector2(262,29)]),GOLD,1.6,true)
 
@@ -272,7 +229,7 @@ func _draw_panel() -> void:
 	panel.draw_rect(Rect2(0,0,314,_end_y + 61.0),PANEL)
 	panel.draw_rect(Rect2(-1,0,315,_end_y + 61.0),RULE,false,1.0)
 	panel.draw_line(Vector2(18, _end_y + 1.0),Vector2(297, _end_y + 1.0),RULE)
-	panel.draw_string(font,Vector2(26,26),"市集" if in_market else "城镇事务",HORIZONTAL_ALIGNMENT_LEFT,-1,16,GOLD)
+	panel.draw_string(font,Vector2(26,26),"城镇事务",HORIZONTAL_ALIGNMENT_LEFT,-1,16,GOLD)
 	var extent := "%d 公里" % (width_m / 1000) if width_m >= 1000 and width_m % 1000 == 0 else "%d 米" % width_m
 	var what := "街长" if kind == "镇" else "城宽"
 	panel.draw_string(font,Vector2(106,26),"%s　·　%s %s" % [kind,what,extent],HORIZONTAL_ALIGNMENT_RIGHT,181,14,FAINT)

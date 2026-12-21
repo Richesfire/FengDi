@@ -35,9 +35,13 @@ func _run() -> void:
 	await _wheel(1)
 	var sheet := _world.sheet_panel
 	await create_timer(.38).timeout
-	if not check(_world.sheet_open and sheet.page == "char" and is_instance_valid(sheet._preview), "右划进入角色信息"):
+	if not check(_world.sheet_open and sheet.page == "forces" and sheet._tabs.size()==6, "右划进入六卷军队页"):
 		quit(1)
 		return
+	await _atlas(sheet)
+	await _click("Info_identity",sheet)
+	await _click("Info_char",sheet)
+	await create_timer(.25).timeout
 	await _portrait(sheet)
 	await _journey(sheet)
 	await _party(sheet)
@@ -75,9 +79,10 @@ func _portrait(sheet: Sheet) -> void:
 			await _frames(2)
 	check(absf(before-sheet._preview._angle)>.1 and _game.gear.snapshot()==gear,"拖动转身不改穿戴")
 	await _shot("InfoTurn")
-	var rail: Button = sheet._tabs.char
-	await _mouse(MOUSE_BUTTON_WHEEL_DOWN,rail.get_global_transform_with_canvas()*(rail.size*.5))
-	check(sheet.page=="troops" and gear==_game.gear.snapshot(),"侧栏滚轮翻页，不换武器")
+	var rail: Button = sheet._tabs.identity
+	await _mouse(MOUSE_BUTTON_WHEEL_UP,rail.get_global_transform_with_canvas()*(rail.size*.5))
+	check(sheet.page=="forces" and gear==_game.gear.snapshot(),"侧栏滚轮翻页，不换武器")
+	await _click("Info_forces",sheet)
 	await _click("Info_troops",sheet)
 	await create_timer(.21).timeout
 	check(sheet.army.is_visible_in_tree() and not sheet._wagon.is_visible_in_tree() and not sheet.cargo.visible,"仅名册")
@@ -86,10 +91,12 @@ func _portrait(sheet: Sheet) -> void:
 
 func _journey(sheet: Sheet) -> void:
 	await _tap(KEY_DOWN)
+	await _click("Info_people",sheet)
 	check(sheet.page=="people" and sheet._rows.get_child_count()==0,"下翻无故交")
 	await create_timer(.2).timeout
 	await _shot("InfoEmpty")
-	await _tap(KEY_RIGHT)
+	await _click("Info_lore",sheet)
+	await _click("Info_route",sheet)
 	check(sheet.page=="route" and sheet._labels.place.text=="咸阳" and not sheet._destination,"本地朝向")
 	await create_timer(.2).timeout
 	await _shot("InfoRoute")
@@ -109,6 +116,18 @@ func _party(sheet: Sheet) -> void:
 	_game.armies.add_troops("player","qin_t2_01",15)
 	_game.armies.add_troops("player","qin_t3_03",6)
 	_world.world_time.schedule("b",_world.world_time.minute,"ill","染病，留在营中休养。")
+	await _click("Info_forces",sheet)
+	await _click("Talk_qin_t1_01",sheet)
+	await _click("ViewKit",sheet)
+	check(sheet.atlas._member.mode=="gear" and sheet.atlas._camera != null,"士兵代表装备和队列视口")
+	await _shot("TalkKit")
+	await _click("ViewSkills",sheet)
+	await _click("EndTalk",sheet)
+	await _click("Talk_b",sheet)
+	await _click("ViewSkills",sheet)
+	check(sheet.atlas._member.hero and sheet.atlas._member.id=="b","独立伙伴技能")
+	await _shot("TalkHero")
+	await _click("Info_identity",sheet)
 	await _click("Info_people",sheet)
 	await create_timer(.2).timeout
 	check(sheet._rows.get_child_count()==3,"三位熟人")
@@ -120,6 +139,8 @@ func _party(sheet: Sheet) -> void:
 	sheet.refresh()
 	check(sheet._labels.person.text=="陆昭" and sheet._labels.news.text.contains("病愈"),"近况变化保留选择并刷新")
 	await _tap(KEY_UP)
+	await _click("Info_forces",sheet)
+	await _click("Info_troops",sheet)
 	await create_timer(.2).timeout
 	check(sheet.page=="troops","向上切部队")
 	await _shot("InfoParty")
@@ -138,6 +159,7 @@ func _party(sheet: Sheet) -> void:
 	await _tap(KEY_ESCAPE)
 	await _click("TeamRoster",sheet)
 	check(sheet.army.is_visible_in_tree() and not sheet._division_panel.visible,"名册与编组互斥")
+	await _click("Info_identity",sheet)
 	await _click("Info_char",sheet)
 	await create_timer(.2).timeout
 
@@ -194,9 +216,11 @@ func _skills(sheet: Sheet) -> void:
 func _dispatches(sheet: Sheet) -> void:
 	var war := _game.war
 	var directory := sheet.directory
+	await _click("Info_nations",sheet)
 	await _click("Info_town",sheet)
 	var g: Dictionary = war.garrisons.xianyang
 	check(directory._views.town.stats[1][1].text == "%d / %d 人" % [g.men,g.cap], "城镇名录的驻军与城防一致")
+	await _click("Info_forces",sheet)
 	await _click("Info_field",sheet)
 	var patrol := ""
 	for id: String in directory._rows.field:
@@ -217,6 +241,7 @@ func _dispatches(sheet: Sheet) -> void:
 	var personal: Dictionary = war.reports.front()
 	war._news("遭遇","秦","","巡军回城","巡军击溃山贼。咸阳驻军尚余七十人。")
 	var latest: Dictionary = war.reports.front()
+	await _click("Info_diplomacy",sheet)
 	await _click("Info_reports",sheet)
 	await create_timer(.25).timeout
 	var view: Dictionary = directory._views.reports
@@ -265,6 +290,7 @@ func _dispatches(sheet: Sheet) -> void:
 	check(view.body.text==long_body, "长战报保留全文")
 	check(view.scroll.get_v_scroll_bar().max_value > view.scroll.size.y and view.body.size.x <= view.scroll.size.x,
 			"长战报纵向滚动，正文 %s / 视口 %s" % [view.body.size,view.scroll.size])
+	await _click("Info_forces",sheet)
 	await _click("Info_troops",sheet)
 
 
@@ -273,11 +299,12 @@ func _layout(sheet: Sheet) -> void:
 	root.size=Vector2i(1680,720)
 	await create_timer(.25).timeout
 	await _shot("InfoWide")
-	var tab: Rect2 = sheet._tabs.char.get_global_rect()
+	var tab: Rect2 = sheet._tabs.identity.get_global_rect()
 	check(tab.end.x <= root.size.x+1 and tab.end.x >= root.size.x-85,"宽屏侧栏靠右")
 	root.size=Vector2i(1024,768)
 	await create_timer(.25).timeout
 	await _shot("InfoTall")
+	await _click("Info_lore",sheet)
 	await _click("Info_route",sheet)
 	check(sheet.page=="route","窄屏可切换")
 	root.size=old_size
@@ -287,6 +314,45 @@ func _layout(sheet: Sheet) -> void:
 	var motion := Ink.reduced_motion
 	Ink.reduced_motion=true
 	await _tap(KEY_P)
-	check(sheet.page=="troops" and sheet._panel.modulate.a==1.0 and sheet._tabs.troops.is_visible_in_tree(),"减少动态效果时直接到位")
+	check(sheet.page=="troops" and sheet._panel.modulate.a==1.0 and sheet._tabs.forces.is_visible_in_tree(),"减少动态效果时直接到位")
 	await _tap(KEY_TAB)
 	Ink.reduced_motion=motion
+
+
+func _atlas(sheet: Sheet) -> void:
+	var atlas := sheet.atlas
+	check(atlas._rows.keys()==["正在统御","远方军队","邻近军队"],"军队按位置分组")
+	await _click("Group_邻近军队",sheet)
+	check(not atlas._rows["邻近军队"].is_empty(),"附近军队")
+	await _click("Group_远方军队",sheet)
+	check(not atlas._rows["远方军队"].is_empty(),"远方驻军")
+	await _click("Info_nations",sheet)
+	check(atlas._group=="亚洲" and atlas._item=="秦" and atlas._rows.size()==7,"七洲默认本洲和本国")
+	await _shot("Nations")
+	await _click("ToTree",sheet)
+	check(sheet.page=="tree" and atlas._nodes.has("qin_t6_01"),"国家直达本国兵种树")
+	await _click("Unit_qin_t2_01",sheet)
+	check(atlas._unit=="qin_t2_01","点选晋升路线")
+	await _shot("Tree")
+	await _click("Group_欧洲",sheet)
+	await _click("Entry_罗马",sheet)
+	check(atlas._item=="罗马" and not atlas._nodes.is_empty(),"欧洲兵种")
+	await _click("Group_南极洲",sheet)
+	check(atlas._group=="南极洲","空洲可以收放")
+	await _click("Info_diplomacy",sheet)
+	check(sheet.find_child("Comparison",true,false)!=null,"实际战线直方图")
+	await _shot("Wars")
+	var war := _game.war
+	await _click("Group_同盟国",sheet)
+	check(atlas._item==war.pair("楚","项氏"),"新局同盟详情")
+	await _shot("Allies")
+	await _click("Group_协约国",sheet)
+	check(atlas._item==war.pair("秦","南越") and sheet.find_child("Comparison",true,false)!=null,"新局协约贸易直方图")
+	await _shot("Pacts")
+	await _click("Info_identity",sheet)
+	await _click("Entry_影响力",sheet)
+	await _click("Entry_封地",sheet)
+	await _click("Info_lore",sheet)
+	await _click("Entry_现在",sheet)
+	await _click("Entry_将来",sheet)
+	check(atlas._item=="将来","背景查阅")

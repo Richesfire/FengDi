@@ -124,7 +124,7 @@ func sync() -> void:
 			add_child(actor)
 			actor.setup(ticket.tier, hash([place.id, slot, ticket.gen]))
 			if ticket.tier > 1 and place.faction == "秦":
-				Outfit.apply(actor.get_child(0), {"身": "qin_body_t%d" % ticket.tier, "腿": "qin_boot_t1"}, false)
+				Outfit.apply(actor.get_child(0), Outfit.uniform(ticket.tier), false)
 			actor.global_position = pos
 			actor.face_toward(route[1] - pos)
 			var label := Label3D.new()
@@ -223,8 +223,7 @@ func directory() -> Array:
 		var shop: Dictionary = place.shops[i]
 		var item := _directions("s%d" % i, shop.name, shop.ward, shop.at)
 		item["page"] = shop.page
-		item.detail = {"forge":"个人试装与军队打造", "inn":"结识同伴", "market":"行装与兵器",
-				"produce":"采买军粮", "horses":"马车与驮具", "post":"承接递送"}.get(shop.page, "")
+		item.detail = {"forge":"个人试装与军队打造", "tavern":"结识同伴", "market":"集市买卖", "post":"承接递送"}.get(shop.page, "")
 		records.append(item)
 	records.sort_custom(func(a, b): return a.distance < b.distance)
 	return records

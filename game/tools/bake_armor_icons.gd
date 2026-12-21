@@ -49,7 +49,6 @@ func _run() -> void:
 	_mat.vertex_color_is_srgb = true
 	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat.roughness = .68
-	_piece.material_override = _mat
 	_icons.remove_animation(&"default")
 	var sheet := Image.create_empty(6*96, 6*96, false, Image.FORMAT_RGBA8)
 	var kinds := ["helm", "body", "shoulder", "arm", "boot", "cloth"]
@@ -104,10 +103,21 @@ func _render(id: String, kind: String) -> Image:
 				first = false
 		arr[Mesh.ARRAY_VERTEX] = points
 		arr[Mesh.ARRAY_NORMAL] = normals
+		if arr[Mesh.ARRAY_TANGENT] != null:
+			var tangent: PackedFloat32Array = arr[Mesh.ARRAY_TANGENT]
+			for off in range(0,tangent.size(),4):
+				var t := rot * Vector3(tangent[off],tangent[off+1],tangent[off+2])
+				tangent[off] = t.x
+				tangent[off+1] = t.y
+				tangent[off+2] = t.z
+			arr[Mesh.ARRAY_TANGENT] = tangent
 		arr[Mesh.ARRAY_INDEX] = keep
 		arr[Mesh.ARRAY_BONES] = null
 		arr[Mesh.ARRAY_WEIGHTS] = null
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+		# 图标用和实装一致的浮雕、旧铜与编绳。拍摄前同步旋转切线。
+		var material := source.surface_get_material(0) as StandardMaterial3D
+		mesh.surface_set_material(mesh.get_surface_count()-1,material if material and material.albedo_texture else _mat)
 	_piece.mesh = mesh
 	_cam.position = bounds.get_center() + Vector3.BACK * 3
 	_cam.size = maxf(bounds.size.x,bounds.size.y)*1.14

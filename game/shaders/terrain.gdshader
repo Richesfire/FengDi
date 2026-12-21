@@ -28,9 +28,10 @@ uniform vec4 world_rect = vec4(-180.0, 90.0, 180.0, -90.0);   // lon0, lat0, lon
 
 // —— 城内道路（纹理绘制，不建几何）——
 uniform int road_count = 0;
-uniform vec4 ward_streets = vec4(0.0);
+uniform vec4 ward_streets = vec4(0.0); // 中心 xz、局部铺地半径、聚落半径
+uniform sampler2D ward_paving : filter_linear_mipmap, repeat_disable;
 uniform vec4 road_city_a[8];   // xz=世界中心, z=城 half, w=路宽
-uniform vec4 road_city_b[8];   // x=方形环路半径, y=环路宽, z=城门外引道长度, w=巷道间距(0=无)
+uniform vec4 road_city_b[8];   // x=方形环路半径, y=环路宽, z=城门外引道长度, w=保留
 uniform vec3 road_color : source_color = vec3(0.42, 0.35, 0.26);
 uniform sampler2D road_mask : filter_linear;
 uniform vec4 road_mask_rect = vec4(0.0);   // xz=中心, zw=半宽/半深
@@ -236,32 +237,7 @@ void fragment() {
 		// 方形环路（切比雪夫距离），与方形城台一致，不再是圆
 		float cheb = max(abs(d.x), abs(d.y));
 		city_mask = max(city_mask, 1.0 - smoothstep(A.z, A.z + 4.0, cheb));
-		float ring = 1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(cheb - B.x));
-		// 巷道网：每 B.w 米一条，中心在 B.w/2 处（正好落在两排院落之间的缝里）
-		// 轻微摆动 + 噪声断续，不用尺子画直线
-		float lane = 0.0;
-		if (abs(B.w) > 1.0) {
-			float pitch = abs(B.w);
-			float lw = B.w < 0.0 ? 9.0 : 2.2;
-			float wob = sin(d.y * 0.021 + float(i) * 1.7) * (B.w < 0.0 ? 0.8 : 1.8);
-			float lx = abs(fract((d.x + wob - pitch * 0.5) / pitch + 0.5) - 0.5) * pitch;
-			lane = 1.0 - smoothstep(lw, lw + aa, lx);
-			float gate_n = texture(noise_tex, vec2(d.y * 0.035, float(i) * 0.37)).r;
-			lane *= smoothstep(0.22, 0.42, gate_n);      // 断续：有些巷子断头
-			lane *= in_box * 0.6;
-			lane *= 1.0 - max(cross_x, cross_z);
-
-			// 东西向巷道：每 56 m 一条（中心落在两排院落的 10 m 缝里）
-			float wz2 = sin(d.x * 0.019 + float(i) * 2.3) * 1.6;
-			float zp = B.w < 0.0 ? pitch : 56.0;
-			float lz = abs(fract((d.y + wz2 - (B.w < 0.0 ? zp * 0.5 : 28.0)) / zp + 0.5) - 0.5) * zp;
-			float lane_z = 1.0 - smoothstep(B.w < 0.0 ? 9.0 : 2.4, (B.w < 0.0 ? 9.0 : 2.4) + 1.2, lz);
-			float gate_n2 = texture(noise_tex, vec2(d.x * 0.031, float(i) * 0.53 + 0.5)).r;
-			lane_z *= smoothstep(0.20, 0.40, gate_n2);
-			lane_z *= in_box * 0.48;
-			lane_z *= 1.0 - max(cross_x, cross_z);
-			lane = max(lane, lane_z);
-		}
+		float ring = step(0.1,B.y) * (1.0 - smoothstep(B.y * 0.5, B.y * 0.5 + aa, abs(cheb - B.x)));
 		// 建筑区遮罩：院内不画路/巷道（主街也绕开，避免穿宅）
 		float blk = 0.0;
 		for (int b = 0; b < 6; b++) {
@@ -270,28 +246,8 @@ void fragment() {
 			if (abs(wpos.x - R.x) < R.z && abs(wpos.z - R.y) < R.w) blk = 1.0;
 		}
 		float m = max(max(cross_x, cross_z) * in_box, max(ring * in_box, gate));
-		m = max(m, lane);
 		m *= 1.0 - blk;
 		road_m = max(road_m, m);
-	}
-	// 县镇主街沿井市、坊门及店面延伸，路缘以碎土过渡，门前保留车辙。
-	if (ward_streets.z > 1.0) {
-		vec2 q = abs(wpos.xz - ward_streets.xy);
-		float r = max(q.x, q.y);
-		if (r < ward_streets.z + 32.0) {
-			float stone_edge = texture(noise_tex, wpos.xz * 0.11).r - 0.5;
-			float plaza = 1.0 - smoothstep(9.0, 11.0, q.x + stone_edge);
-			float street = 1.0 - smoothstep(3.8, 5.5, min(q.x, q.y) + stone_edge);
-			float block = 1.0 - smoothstep(ward_streets.z-1.5, ward_streets.z + 5.0, r + stone_edge * 2.2);
-			float end = 1.0 - smoothstep(ward_streets.z + 1.0, ward_streets.z + 30.0, r);
-			float alley = 1.0 - smoothstep(1.8,3.8,abs(q.y-10.0) + stone_edge);
-			float path = max(max(street * end, plaza * block * 0.81), alley * block * 0.8);
-			vec3 tamp = texture(market_tex, wpos.xz / 4.8).rgb;
-			float tracks = 1.0 - smoothstep(0.075, 0.23, abs(q.x - 0.84 + stone_edge * 0.15));
-			ground = mix(ground, tamp * (0.88 + 0.19 * stone_edge), block * 0.84);
-			road_m = max(road_m, path * (0.92 - 0.29 * tracks));
-			city_mask = max(city_mask,max(block,street * end));
-		}
 	}
 	// 布局烘焙的路网遮罩（御道 + 300 m 主路 + 坊内巷），只在该城范围内采样
 	if (road_mask_rect.z > 1.0) {
@@ -301,11 +257,48 @@ void fragment() {
 			road_m = max(road_m, mm);
 		}
 	}
+	// 近处依实际院门和街巷铺地。图层只替换当前街区，交界处平滑接回城门与御道。
+	float cart_tracks = 0.0;
+	float shade_at_wall = 0.0;
+	float town_ground = 0.0;
+	if (ward_streets.z > 1.0) {
+		vec2 p = wpos.xz - ward_streets.xy;
+		float span = max(abs(p.x),abs(p.y));
+		if (span < ward_streets.z) {
+			float edge = texture(noise_tex,field * 0.093).r - 0.5;
+			float worn = texture(noise_tex,field * 0.026).r - 0.5;
+			float speckle = texture(noise_tex,field * 0.34).r - 0.5;
+			vec2 drift = vec2(edge+worn*1.4+speckle*0.32,worn-edge+speckle*0.39);
+			vec2 uv = (p + drift * 1.32) / (2.0*ward_streets.z) + 0.5;
+			vec2 spread = vec2(0.53 / ward_streets.z,0.0);
+			vec3 paving = texture(ward_paving,uv).rgb * 0.40;
+			paving += (texture(ward_paving,uv+spread).rgb + texture(ward_paving,uv-spread).rgb +
+					texture(ward_paving,uv+spread.yx).rgb + texture(ward_paving,uv-spread.yx).rgb) * 0.15;
+			float influence = 1.0 - smoothstep(ward_streets.z-12.0,ward_streets.z,span+worn*5.0);
+			float inside = 1.0 - smoothstep(ward_streets.w-8.0,ward_streets.w+5.0,span+6.0*worn);
+			// 场院保留土壤深浅和草缘。县镇的进村路在野地里收窄，消失于地表。
+			vec3 gravel = texture(market_tex,field / 5.8).rgb;
+			vec3 earth = mix(gravel,vec3(0.235,0.168,0.105),0.45);
+			float hard = smoothstep(0.38,0.90,paving.r);
+			earth *= (0.76 + 0.15*hard + 0.37*worn + 0.19*edge + 0.14*speckle);
+			float farm = (1.0-step(100.0,ward_streets.w))*(1.0-inside);
+			influence *= 1.0-farm*smoothstep(ward_streets.w-3.0,ward_streets.z,abs(p.y)+abs(p.x)*5.0);
+			town_ground = max(inside*0.46,paving.r*(0.93+0.10*edge))*influence;
+			ground = mix(ground,earth,town_ground);
+			shade_at_wall = paving.g*influence;
+			city_mask = max(city_mask,max(inside,paving.r)*influence);
+			road_m = mix(road_m,paving.b*(0.92+0.11*edge),influence);
+			float track = abs(abs(p.x+edge*0.15)-0.84);
+			cart_tracks = (1.0-smoothstep(0.07,0.23,track))*smoothstep(0.73,0.97,paving.b)*influence;
+		}
+	}
 	if (road_m > 0.001) {
-		float rn = texture(noise_tex, wpos.xz * 0.085).r;
-		vec3 rc = texture(road_tex, wpos.xz / 3.2).rgb * (0.86 + 0.28 * rn);
+		float rn = texture(noise_tex, field * 0.085).r;
+		vec3 rc = texture(road_tex, field / 4.6).rgb * (0.86 + 0.28 * rn);
+		rc = mix(rc,rc*vec3(0.99,0.86,0.73)+vec3(0.028,0.017,0.010),town_ground);
 		ground = mix(ground, rc, road_m * road_strength);
 	}
+	ground *= 1.0-0.17*cart_tracks-0.22*shade_at_wall;
 	// 城门洞 + 门外引道：铺石板（土路只到城外，门道里必须是铺装，而且要和城内石板接上）
 	float gp = 0.0;
 	for (int gi = 0; gi < 4; gi++) {

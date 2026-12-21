@@ -11,6 +11,10 @@ const WARRING := ["赵", "燕", "魏", "韩", "齐", "楚", "项氏", "沛"]
 var states := {}
 var garrisons := {}
 var fronts := {}
+## 仅记录实际发生的外交事件。旧档没有分国伤亡，不把历史总数均摊。
+var history := {}
+var treaties := {}
+var fiefs := []
 var reports: Array = []
 var allegiance := ""
 var renown := 0
@@ -43,6 +47,9 @@ func initialize() -> void:
 	states.clear()
 	garrisons.clear()
 	fronts.clear()
+	history.clear()
+	treaties.clear()
+	fiefs.clear()
 	_links.clear()
 	_active_country = "#"
 	var index := _region.seats()
@@ -72,7 +79,85 @@ func initialize() -> void:
 					"engaged":0, "truce":0, "last":"", "casualties":0}
 			_links[a].append(id)
 			_links[b].append(id)
+	for kind: String in _region.starting_treaties:
+		var rows: Variant = _region.starting_treaties[kind]
+		if rows is Array:
+			for row in rows:
+				if row is Array and row.size()==2 and row[0] is String and row[1] is String:
+					treaty(row[0],row[1],kind)
 	revision += 1
+
+
+## 只有明确受封的据点才写入个人名下。效力一国不会自动获得该国城邑。
+func grant_fief(seat: String) -> bool:
+	if allegiance.is_empty() or seat in fiefs or not garrisons.has(seat) or owner(seat)!=allegiance:
+		return false
+	fiefs.append(seat)
+	revision += 1
+	return true
+
+
+func _record(a: String, b: String) -> Dictionary:
+	var key := pair(a,b)
+	if not history.has(key):
+		history[key] = {"wins":[0,0], "losses":[0,0], "exports":[0,0], "sales":[0,0]}
+	return history[key]
+
+
+func treaty(a: String, b: String, kind: String) -> bool:
+	if a == b or not states.has(a) or not states.has(b) or hostile(a,b) or kind not in ["ally","pact",""]:
+		return false
+	var key := pair(a,b)
+	if kind == "":
+		treaties.erase(key)
+	else:
+		treaties[key] = {"a":a if a < b else b, "b":b if a < b else a, "kind":kind, "since":_clock.minute}
+	revision += 1
+	return true
+
+
+func commerce(nation: String, purchases: int, sales: int) -> void:
+	if allegiance == "" or nation == allegiance or not states.has(nation) or purchases < 0 or sales < 0:
+		return
+	if purchases == 0 and sales == 0:
+		return
+	var ledger := _record(nation, allegiance)
+	var i := 0 if nation < allegiance else 1
+	ledger.exports[i] += purchases
+	ledger.exports[1-i] += sales
+	ledger.sales[i] += int(purchases > 0)
+	ledger.sales[1-i] += int(sales > 0)
+	revision += 1
+
+
+func _read_history(data: Dictionary) -> bool:
+	for key in ["history","treaties"]:
+		if not data.get(key,{}) is Dictionary:
+			return false
+		for link in data.get(key,{}):
+			if not link is String:
+				return false
+			var parts: PackedStringArray = link.split("|")
+			if parts.size()!=2 or parts[0]>=parts[1] or not states.has(parts[0]) or not states.has(parts[1]):
+				return false
+			var row: Variant = data[key][link]
+			if not row is Dictionary:
+				return false
+			if key == "history":
+				var record := _record(parts[0],parts[1])
+				for field in record:
+					if not row.get(field) is Array or row[field].size()!=2:
+						return false
+					for i in 2:
+						if not Armies._whole(row[field][i],0):
+							return false
+						record[field][i] = int(row[field][i])
+			else:
+				if row.get("a")!=parts[0] or row.get("b")!=parts[1] or row.get("kind") not in ["ally","pact"] \
+						or hostile(parts[0],parts[1]) or not _time(row.get("since"),INF):
+					return false
+				treaties[link] = row.duplicate()
+	return true
 
 
 func owner(seat: String) -> String:
@@ -109,6 +194,8 @@ func serve(nation: String) -> bool:
 		return false
 	var previous := allegiance
 	allegiance = nation
+	if nation == "":
+		fiefs.clear()
 	_news("军籍", nation if nation != "" else previous, "", "投效" + nation if nation != "" else "离开" + previous,
 			"此后与所效力势力的敌军交战。" if nation != "" else "已解下军籍，恢复自由身份。", true)
 	return true
@@ -249,6 +336,7 @@ func _turn(f: Dictionary) -> void:
 		var gap := 1.0 + absf(a.army - b.army) / maxf(1.0, a.army + b.army)
 		if weight * pow(0.7, distance / 500.0) * gap * rng.randf_range(0.5, 1.65) < 0.6:
 			return
+		treaties.erase(pair(f.a,f.b))
 		f.war = true
 		f.engaged = 0
 		_news("宣战", f.a, f.b, "%s与%s开战" % [f.a, f.b], "两国前线动员，边境巡军转为敌对。")
@@ -281,6 +369,11 @@ func _turn(f: Dictionary) -> void:
 	source.morale = clampi(source.morale + (3 if win else -5), 0, 100)
 	dest.morale = clampi(dest.morale + (-5 if win else 3), 0, 100)
 	f.casualties += lost + field_loss + wall_loss
+	var logbook := _record(attack,defend)
+	var side := 0 if attack < defend else 1
+	logbook.wins[side if win else 1-side] += 1
+	logbook.losses[side] += lost
+	logbook.losses[1-side] += field_loss + wall_loss
 	f.last = id
 	var body := "%s出兵%d，折损%d。%s援军折损%d，守军折损%d。" % [attack, send, lost, defend, field_loss, wall_loss]
 	var title := "%s击退%s" % [defend, attack] if not win else "%s攻至%s" % [attack, town.name]
@@ -317,6 +410,7 @@ func capture(id: String, by: String) -> bool:
 		old.home = old.seats[0]
 	next.seats.append(id)
 	next.towns += 1
+	fiefs.erase(id)
 	g.owner = by
 	g.men = mini(12, next.army)
 	next.army -= g.men
@@ -344,7 +438,8 @@ func field_losses(nation: String, count: int, post := "") -> void:
 
 func snapshot() -> Dictionary:
 	var stored := {"v":1, "allegiance":allegiance, "renown":renown, "relation":relation.duplicate(),
-			"states":{}, "posts":{}, "fronts":{}, "reports":reports.duplicate(true), "order":_order}
+			"states":{}, "posts":{}, "fronts":{}, "reports":reports.duplicate(true), "order":_order,
+			"history":history.duplicate(true), "treaties":treaties.duplicate(true), "fiefs":fiefs.duplicate()}
 	for nation: String in states:
 		var st: Dictionary = states[nation]
 		stored.states[nation] = [st.army, st.morale, st.local, st.turn, st.home, st.seats.duplicate()]
@@ -425,6 +520,16 @@ func restore(data: Variant) -> bool:
 		f.truce = int(values[4])
 		f.last = values[5]
 		f.casualties = int(values[6])
+	# 旧档没有条约字段时维持旧局关系，不套用新局外交配置。
+	treaties.clear()
+	if not data.get("fiefs",[]) is Array:
+		return false
+	for seat in data.get("fiefs",[]):
+		if not seat is String or seat in fiefs or not garrisons.has(seat) or garrisons[seat].owner != data.allegiance:
+			return false
+		fiefs.append(seat)
+	if not _read_history(data):
+		return false
 	if not data.get("reports") is Array or data.reports.size() > MAX_NEWS:
 		return false
 	var last := int(data.order) + 1

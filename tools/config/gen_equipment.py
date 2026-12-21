@@ -208,7 +208,7 @@ def validate_references(items):
             if key and styles.get(key) not in allowed:
                 raise ValueError(f"field_troops.json {unit['name']}（{unit['id']}）的 {field} 引用 {key}，请填写存在的{usage}")
     if set(styles.values()) & {"bow", "crossbow"} and "arrows" not in styles.values():
-        raise ValueError("武器配置表中有弓或弩，需要至少一款箭袋供角色携带")
+        raise ValueError("统一物品配置表中有弓或弩，需要至少一款箭袋供角色携带")
 
 
 def build_catalog(book_path=None):

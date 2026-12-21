@@ -1,11 +1,8 @@
 extends Node3D
-## 城池内部组装（第 3 代）：
-##   - 方形环路 + 64 m 巷道网（与地形着色器一致），不再用圆形环路
-##   - 分区：宫城 / 官署 / 市集（广场 + 摊位 + 粮仓 + 作坊）/ 军营（栅栏 + 校场）/ 祠堂
-##   - 院落：28 宽（门 4 + 两侧各 12），纵深 18/24；按所在街区朝向旋转
-##   - 10% 空地、位置 ±1.5 m 抖动，打散"棋盘感"
-##   - 全部构件按类型合批成 MultiMesh
-
+## 街坊交给 city_blocks 排布。这里保留咸阳宫城、大市、外坊与城外田畴，
+## 并统一承接构件批绘制与物理碰撞。
+const Finish := preload("res://scripts/settlements/town_finish.gd")
+const Blocks := preload("res://scripts/settlements/city_blocks.gd")
 const CITY_DIR := "res://assets/city/"
 const TGS := preload("res://scripts/terrain/terrain_gen.gd")
 
@@ -13,10 +10,6 @@ const WALL_LEN := 6.0
 const GATE_W := 4.0
 const YARD_W := 28.0
 const YARD_D := 18.0
-
-const RING_SCALE := 0.80
-const LANE_PITCH := 64.0
-const LANE_W := 5.0
 
 var _mesh_cache: Dictionary = {}
 var _inst: Dictionary = {}
@@ -34,7 +27,6 @@ var audit_yards: Array = []
 var audit_wards: Array = []
 var audit_roads: Array = []
 var _lane_z: Array = []
-const Quarter := preload("res://scripts/settlements/ward_quarter.gd")
 var quarter := {}
 var _drum_at := Vector2(0, 0)
 var audit_fixed: Array = []
@@ -58,10 +50,9 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, near_det
 	rng.seed = hash(str(city.get("id", str(city.get("name", ""))))) + 9173
 	var is_du := String(city.get("kind", "城")) == "都"
 	var road_w := 20.0 if is_du else 14.0
-	var ring_r: float = half * RING_SCALE
 	_far = not near_detail and Vector2(x, z).length() > 1500.0
 
-	quarter = Quarter.build(self, x, z, half >= 1200.0)
+	quarter = Blocks.build(self, city, Vector3(x,h,z), half)
 
 	# ---------------- 都城：宫城 / 御道 / 东西市 / 闾里 ----------------
 	if half >= 1200.0:
@@ -71,219 +62,12 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, near_det
 		print("[城池] 都城组装用时 %d ms" % (Time.get_ticks_msec() - t0))
 		return
 
-	# ---------------- 分区 ----------------
-	var keep: Array = []
-	var palace_c: float = z - half * 0.42
-	if is_du:
-		_compound(x, palace_c, 48.0, 38.0, 0.0, true, 4)
-		keep.append([x, palace_c, 34.0, 28.0])
-	else:
-		_yamen(x, palace_c, h)
-		keep.append([x, palace_c, 22.0, 18.0])
-
-	var mkt_x: float = x + 34.0 * 3.0
-	var mkt_z: float = z + 28.0 * 3.0
-	_market_plaza(mkt_x, mkt_z, h, 56.0, 40.0, rng)
-	keep.append([mkt_x, mkt_z, 30.0, 22.0])
-	var m2x: float = x - 34.0 * 3.0
-	var m2z: float = z + half * 0.26
-	if is_du:
-		_market_plaza(m2x, m2z, h, 48.0, 36.0, rng, false)   # 都城第二块广场不放圆囷/作坊（去市里归位）
-		keep.append([m2x, m2z, 26.0, 20.0])
-
-	if is_du:
-		var bx: float = x + half * 0.42
-		var bz: float = z + half * 0.36
-		_barracks(bx, bz, h, rng)
-		keep.append([bx, bz, 66.0, 54.0])
-
-	var tpl_x: float = x - half * 0.40
-	var tpl_z: float = z + half * 0.30
-	_temple_compound(tpl_x, tpl_z, h, 0.0)
-	keep.append([tpl_x, tpl_z, 22.0, 20.0])
-	if is_du:
-		_temple_compound(x + half * 0.38, z - half * 0.34, h, PI)
-		keep.append([x + half * 0.38, z - half * 0.34, 22.0, 20.0])
-
-	# ---------------- 填院落 ----------------
-	var span: float = half - 30.0
-	var pitch_x := 32.0
-	var pitch_z := 28.0
-	var per_x := int(span * 2.0 / pitch_x)
-	var per_z := int(span * 2.0 / pitch_z)
-	var max_court: int = 6000 if is_du else 2600
-
-	var cand: Array = []
-	for iz in per_z:
-		for ix in per_x:
-			# 对齐巷道：中心在 16 + 32k，64 m 主巷正好落在两个街区之间的缝里
-			var bx: float = x + 16.0 + (float(ix) - float(per_x - 1) * 0.5) * pitch_x
-			var bz: float = z + 14.0 + (float(iz) - float(per_z - 1) * 0.5) * pitch_z
-			var dx: float = absf(bx - x)
-			var dz: float = absf(bz - z)
-			# 院子外框：半宽 14（28/2）、半深 9（18/2）
-			var fw := YARD_W * 0.5 + 2.0
-			var fd := 18.0 * 0.5 + 2.0
-			# 只给街坊建筑让地，路面仍需穿过市街中央。
-			if dx < 45.0 + fw and dz < 61.0 + fd:
-				continue
-			if dx < road_w * 0.5 + fw:
-				continue
-			if dz < road_w * 0.5 + fd:
-				continue
-			if absf(maxf(dx, dz) - ring_r) < 7.0 + 14.0 + 2.0:
-				continue
-			var blocked := false
-			for kp in keep:
-				if absf(bx - float(kp[0])) < float(kp[2]) + fw and absf(bz - float(kp[1])) < float(kp[3]) + fd:
-					blocked = true
-					break
-			if blocked:
-				continue
-			# 空地率：用户要求 20–30%，别太整齐
-			if rng.randf() < 0.24:
-				continue
-			var jx: float = bx + rng.randf_range(-0.6, 0.6)
-			var jz: float = bz + rng.randf_range(-0.6, 0.6)
-			cand.append({"x": jx, "z": jz, "d": dx + dz,
-					"depth": 18.0})
-
-	cand.sort_custom(func(a, b): return a["d"] < b["d"])
-	var built := 0
-	for c in cand:
-		if built >= max_court:
-			break
-		var yaw: float = _yard_yaw(float(c["x"]), float(c["z"]), x, z)
-		_courtyard_sized(float(c["x"]), float(c["z"]), h, YARD_W, float(c["depth"]), yaw, rng, is_du)
-		built += 1
-	print("[城池] 院落 %d 个" % built)
-
-	_place("cn_paifang", Vector3(x, h, z + half * 0.55), 0.0)
-	if is_du:
-		_place("cn_paifang", Vector3(x, h, z - half * 0.55), 0.0)
-
-	var well_n: int = 10 if is_du else 5
-	for k in well_n:
-		var side: float = 1.0 if k % 2 == 0 else -1.0
-		var wz: float = z - half * 0.6 + half * 1.2 * float(k / 2) / 4.0
-		_well(x + side * (road_w * 0.5 + 5.0), wz, h)
-
-	var lantern_step := 40.0 if is_du else 56.0
-	var n_lan := int(half * 1.5 / lantern_step)
-	for k in n_lan:
-		var lz: float = z - half * 0.75 + lantern_step * float(k)
-		_lantern(x + road_w * 0.5 + 3.2, lz, h)
-		_lantern(x - road_w * 0.5 - 3.2, lz, h)
-
-
-	var terr2: Node = get_parent()
-	while terr2 != null and not terr2.has_method("set_road_blocks"):
-		terr2 = terr2.get_parent()
-	if terr2 != null:
-		var markets: Array = [[mkt_x, mkt_z, 30.0, 22.0]]
-		if is_du:
-			markets.append([m2x, m2z, 26.0, 20.0])
-		terr2.set_road_blocks(keep, markets)
-
 	_outside_props(x, z, half, road_w, rng)
 	_fields(city, x, z, half, is_du, rng)
 	_flush_instances()
 	print("[城池] 组装用时 %d ms" % (Time.get_ticks_msec() - t0))
 
 
-# ---------------------------------------------------------------- 查询
-## 巷道：几何条带（宽 4 m），按街区缝隙铺，遇到公共建筑就断开
-func _alleys(cx: float, cz: float, half: float, span: float, keep: Array, rng: RandomNumberGenerator) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.40, 0.35, 0.27)
-	mat.roughness = 1.0
-	var y: float = _h + 0.04
-	var strip := 2.0
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# 南北巷：x = 34 + 34k
-	var k: float = -span - 34.0
-	while k <= span + 34.0:
-		var use: bool = rng.randf() > 0.12
-		if use:
-			_alley_strip(st, cx + k, cz, true, span, keep, y, strip)
-		k += 34.0
-	# 东西巷：z = 28k
-	var j: float = -span - 28.0
-	while j <= span + 28.0:
-		if rng.randf() > 0.12:
-			_alley_strip(st, cx, cz + j, false, span, keep, y, strip)
-		j += 28.0
-	var mesh := st.commit()
-	if mesh != null and mesh.get_surface_count() > 0:
-		mesh.surface_set_material(0, mat)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		print("[城池] 巷道合批 1 张")
-
-
-func _alley_strip(st: SurfaceTool, px: float, pz: float, vertical: bool, span: float,
-		keep: Array, y: float, strip: float) -> void:
-	# 沿巷方向分段，遇到公共建筑区就断开
-	var a: float = -span
-	var b: float = span
-	var cuts: Array = []
-	for kp in keep:
-		var kx: float = float(kp[0])
-		var kz: float = float(kp[1])
-		var kw: float = float(kp[2])
-		var kd: float = float(kp[3])
-		if vertical:
-			if absf(px - kx) < kw + strip:
-				cuts.append([kz - kd - strip, kz + kd + strip])
-		else:
-			if absf(pz - kz) < kd + strip:
-				cuts.append([kx - kw - strip, kx + kw + strip])
-	cuts.sort_custom(func(x, y2): return x[0] < y2[0])
-	var segs: Array = []
-	var cur: float = a
-	for c in cuts:
-		var c0: float = float(c[0])
-		var c1: float = float(c[1])
-		if c1 <= cur:
-			continue
-		if c0 > cur:
-			segs.append([cur, minf(c0, b)])
-		cur = maxf(cur, c1)
-		if cur >= b:
-			break
-	if cur < b:
-		segs.append([cur, b])
-	for s in segs:
-		var s0: float = float(s[0])
-		var s1: float = float(s[1])
-		if s1 - s0 < 8.0:
-			continue
-		if vertical:
-			_alley_quad(st, Vector3(px - strip, y, pz + s0), Vector3(px + strip, y, pz + s0),
-					Vector3(px + strip, y, pz + s1), Vector3(px - strip, y, pz + s1))
-		else:
-			_alley_quad(st, Vector3(px + s0, y, pz - strip), Vector3(px + s0, y, pz + strip),
-					Vector3(px + s1, y, pz + strip), Vector3(px + s1, y, pz - strip))
-func _alley_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	for v in [a, b, c, a, c, d]:
-		st.add_vertex(v)
-
-
-func _near_lane(dx: float, dz: float) -> bool:
-	var hwd: float = LANE_W * 0.5 + 15.0
-	var fx: float = fposmod(dx, LANE_PITCH)
-	var fz: float = fposmod(dz, LANE_PITCH)
-	if fx < hwd or fx > LANE_PITCH - hwd:
-		return true
-	if fz < hwd or fz > LANE_PITCH - hwd:
-		return true
-	return false
-
-
-## 城外：界碑（门外主路两侧）、驿站（路旁偏一点）、墓地（远离主路）
 ## 道路最后生成：主路（300 网格）+ 坊内巷（院落缝隙）
 func _capital_roads(cx: float, cz: float, half: float, span: float,
 		pal_z: float, pal_w: float, pal_d: float,
@@ -822,18 +606,6 @@ func _ground_y(wx: float, wz: float) -> float:
 	return TGS.height_ll(lon, lat, 0.0)
 
 
-func _yard_yaw(bx: float, bz: float, cx: float, cz: float) -> float:
-	var dx: float = bx - cx
-	var dz: float = bz - cz
-	# 主街（东西向）两侧：门朝街
-	if absf(dz) < 70.0:
-		return 0.0 if dz > 0.0 else PI
-	# 其余面向最近的南北巷道（64 m 网）
-	var lane: float = roundf(dx / LANE_PITCH) * LANE_PITCH
-	return PI * 0.5 if lane > dx else -PI * 0.5
-
-
-# ---------------------------------------------------------------- 院落
 func _courtyard_sized(cx: float, cz: float, h: float, w: float, d: float,
 		yaw: float, rng: RandomNumberGenerator, is_du: bool) -> void:
 	var gy: float = _ground_y(cx, cz)
@@ -1209,7 +981,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	_barracks_compound(bar_x, bar_z, 0.0, rng)
 	var tpl_x2: float = x - half * 0.50
 	var tpl_z2: float = z - half * 0.28
-	_temple_compound(tpl_x2, tpl_z2, _ground_y(tpl_x2, tpl_z2), 0.25)
+	_temple_compound(tpl_x2, tpl_z2, _ground_y(tpl_x2, tpl_z2), 0.)
 	audit_fixed.append(["barracks", bar_x, bar_z, 80.0, 60.0])
 	audit_fixed.append(["temple", tpl_x2, tpl_z2, 55.0, 45.0])
 
@@ -1232,6 +1004,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 水井：主街与东西大街交叉口附近（不占房子）
 	for k in 10:
 		var wz2: float = z - half * 0.7 + half * 1.4 * float(k) / 9.0
+		if absf(wz2-z) < 128.:
+			continue
 		for sxw2: float in [-1.0, 1.0]:
 			var wxp: float = x + sxw2 * (road_w * 0.5 + 5.0)
 			_place("cn_well", Vector3(wxp, _ground_y(wxp, wz2), wz2), 0.0)
@@ -1240,7 +1014,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# 街灯：御道两侧每 40 m
 	var lz2: float = gate_z + 20.0
 	while lz2 < south_z - 20.0:
-		if absf(fposmod(lz2 - z, 300.0)) < 26.0 or absf(fposmod(lz2 - z, 300.0)) > 274.0:
+		if absf(lz2-z) < 128. or absf(fposmod(lz2 - z, 300.0)) < 26.0 or absf(fposmod(lz2 - z, 300.0)) > 274.0:
 			lz2 += 40.0
 			continue
 		for sxl: float in [-1.0, 1.0]:
@@ -1354,9 +1128,10 @@ func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w:
 	_lane_z.clear()
 	while zi < south_z - 40.0:
 		var near := absf(fposmod(zi - z, 300.0)) < 30.0 or absf(fposmod(zi - z, 300.0)) > 270.0
-		_lane_z.append(zi - 16.0)
+		if absf(zi - 16.0 - z) > 129.:
+			_lane_z.append(zi - 16.0)
 		for side: float in [-1.0, 1.0]:
-			if near:
+			if near or absf(zi-z) < 142.:
 				continue
 			# 第一排：2 间铺面（8 m 宽，16 m 间距 → 8 m 缝）
 			for k in 2:
@@ -1542,66 +1317,6 @@ func _lp_scaled(cx: float, cz: float, yaw: float, nm: String, scl: float, lx: fl
 	(_inst[nm + "@scale"] as Array).append([Transform3D(Basis(Vector3.UP, yaw), Vector3(wx, gy, wz)), scl])
 
 
-func _compound(cx: float, cz: float, w: float, d: float, yaw: float, with_gate: bool, gate_seg: int) -> void:
-	var hw := w * 0.5
-	var hd := d * 0.5
-	if with_gate:
-		_lp(cx, cz, yaw, "cn_yard_gate", 0.0, hd, 0.0)
-	for sx: float in [-1.0, 1.0]:
-		for k in gate_seg:
-			_lp(cx, cz, yaw, "cn_yard_wall", sx * (GATE_W * 0.5 + WALL_LEN * (float(k) + 0.5)), hd, 0.0)
-	var n_side: int = int(round(d / WALL_LEN))
-	for sx: float in [-1.0, 1.0]:
-		for k in n_side:
-			_lp(cx, cz, yaw, "cn_yard_wall", sx * hw,
-					(float(k) - (float(n_side) - 1.0) * 0.5) * WALL_LEN, PI * 0.5)
-	var n_back: int = int(floor(w / WALL_LEN))
-	for k in n_back:
-		_lp(cx, cz, yaw, "cn_yard_wall", (float(k) - (float(n_back) - 1.0) * 0.5) * WALL_LEN, -hd, 0.0)
-	_lp(cx, cz, yaw, "cn_hall", 0.0, -hd + 10.0, 0.0)
-	_lp(cx, cz, yaw, "cn_yamen", 15.0, -hd + 12.0, 0.0)
-	_lp(cx, cz, yaw, "cn_yamen", -15.0, -hd + 12.0, 0.0)
-	_lc(cx, cz, yaw, Vector3(0.0, _h + 2.4, -hd + 10.0), Vector3(12.0, 4.8, 8.0))
-
-
-func _yamen(cx: float, cz: float, h: float) -> void:
-	_compound(cx, cz, 40.0, 30.0, 0.0, true, 3)
-	_place("cn_office_hall", Vector3(cx, h, cz - 2.0), 0.0)
-
-
-func _market_plaza(cx: float, cz: float, h: float, w: float, d: float, _rng: RandomNumberGenerator,
-		with_store: bool = true) -> void:
-	var hw := w * 0.5
-	var hd := d * 0.5
-
-	_place("cn_market", Vector3(cx - hw + 8.0, h, cz - hd + 8.0), 0.0)
-	_place("cn_market", Vector3(cx + hw - 8.0, h, cz - hd + 8.0), PI)
-	_place("cn_market", Vector3(cx - hw + 8.0, h, cz + hd - 8.0), PI * 0.5)
-	if with_store:
-		_place("cn_granary", Vector3(cx + hw - 8.0, h, cz + hd - 8.0), PI * 0.5)
-		_place("cn_workshop", Vector3(cx + 6.0, h, cz), 0.0)
-	_place("cn_well", Vector3(cx - 8.0, h, cz), 0.0)
-	for k in 4:
-		_place("cn_lantern", Vector3(cx - hw + 4.0 + 12.0 * float(k), h, cz + hd - 3.0), 0.0)
-	_collider(Vector3(cx, h + 1.5, cz - hd + 8.0), Vector3(w - 6.0, 3.0, 6.0))
-
-
-func _barracks(cx: float, cz: float, h: float, _rng: RandomNumberGenerator) -> void:
-	var hw := 60.0
-	var hd := 40.0
-	for sx: float in [-1.0, 1.0]:
-		for k in 13:
-			_place("cn_fence", Vector3(cx + sx * hw, h, cz - hd + 6.0 + 6.0 * float(k)), PI * 0.5)
-	for k in 20:
-		_place("cn_fence", Vector3(cx - hw + 6.0 + 6.0 * float(k), h, cz - hd), 0.0)
-	for k in 4:
-		_place("cn_barracks", Vector3(cx - 24.0, h, cz - 20.0 + 14.0 * float(k)), PI * 0.5)
-		_collider(Vector3(cx - 24.0, h + 1.8, cz - 20.0 + 14.0 * float(k)), Vector3(8.0, 3.6, 24.0))
-	for k in 4:
-		_place("cn_lantern", Vector3(cx + 30.0 + 6.0 * float(k), h, cz + 20.0), 0.0)
-
-
-## 军营：140×100 栅栏围合 + 4 排营房 + 校场空地
 func _barracks_compound(cx: float, cz: float, _g0: float, _rng: RandomNumberGenerator) -> void:
 	var hw := 70.0
 	var hd := 50.0
@@ -1615,7 +1330,7 @@ func _barracks_compound(cx: float, cz: float, _g0: float, _rng: RandomNumberGene
 		_place("cn_fence", Vector3(cx - hw + 6.0 + 6.0 * float(k), _ground_y(cx - hw + 6.0 + 6.0 * float(k), cz + hd),
 				cz + hd), 0.0)
 	for k in 4:
-		var bz: float = cz - 30.0 + 20.0 * float(k)
+		var bz: float = cz - 36.0 + 24.0 * float(k)
 		_place("cn_barracks", Vector3(cx - 30.0, _ground_y(cx - 30.0, bz), bz), PI * 0.5)
 	# 校场：两排兵器架用灯柱代替
 	for k in 4:
@@ -1624,9 +1339,14 @@ func _barracks_compound(cx: float, cz: float, _g0: float, _rng: RandomNumberGene
 
 
 func _temple_compound(cx: float, cz: float, h: float, yaw: float) -> void:
-	_compound(cx, cz, 28.0, 22.0, yaw, true, 2)
-	_lp(cx, cz, yaw, "cn_temple", 0.0, -4.0, 0.0)
-	_lc(cx, cz, yaw, Vector3(0.0, h + 2.6, -4.0), Vector3(12.0, 5.2, 9.0))
+	_wall_rect(cx, cz, 48., 42., "cn_yard_wall", 6., [[0, 0., 2.]])
+	_lp(cx, cz, yaw, "cn_yard_gate", 0., 21., 0.)
+	_lp(cx, cz, yaw, "cn_temple", 0., -9., 0.)
+	_lc(cx, cz, yaw, Vector3(0., h + 2.6, -9.), Vector3(10.3, 5.2, 9.2))
+	for side: float in [-1.,1.]:
+		_lp(cx, cz, yaw, "cn_tree_city_huai", side*11., 12., 0.)
+		_lp(cx, cz, yaw, "cn_shrine", side*18., 0., -side * PI*.5)
+		_lc(cx, cz, yaw, Vector3(side*18., h+1.9, 0.), Vector3(6., 3.8, 5.))
 
 
 # ---------------------------------------------------------------- 摆放
@@ -1646,10 +1366,11 @@ func _lc(cx: float, cz: float, yaw: float, lpos: Vector3, size: Vector3) -> void
 	_collider(Vector3(wx, lpos.y, wz), size, yaw)
 
 
-func _place(name: String, pos: Vector3, yaw: float) -> void:
+func _place(name: String, pos: Vector3, yaw: float, scale_x := 1.0) -> void:
 	if not _inst.has(name):
 		_inst[name] = []
-	(_inst[name] as Array).append(Transform3D(Basis(Vector3.UP, yaw), pos))
+	var basis := Basis(Vector3.UP, yaw).scaled_local(Vector3(scale_x, 1., 1.))
+	(_inst[name] as Array).append(Transform3D(basis, pos))
 
 
 ## 调试：集市各套尺寸的俯视线框（--marketdbg）
@@ -1739,11 +1460,11 @@ func _flush_instances() -> void:
 		else:
 			near_list = list
 		if _far:
-			total += _add_multimesh(mesh, list, scaled)
+			total += _add_multimesh(base_nm, mesh, list, scaled)
 		else:
-			total += _add_multimesh(mesh, near_list, scaled)
+			total += _add_multimesh(base_nm, mesh, near_list, scaled)
 			if not far_list.is_empty():
-				total += _add_multimesh(lod1, far_list, scaled, false)
+				total += _add_multimesh(base_nm, lod1, far_list, scaled, false)
 		var tri := _mesh_tris_of(mesh)
 		if OS.get_cmdline_user_args().has("--meshstats"):
 			_mesh_tris[base_nm] = int(_mesh_tris.get(base_nm, 0)) + tri * list.size()
@@ -1763,7 +1484,7 @@ func _flush_instances() -> void:
 
 
 ## 建一个 MultiMeshInstance3D；返回实例数
-func _add_multimesh(mesh: Mesh, list: Array, scaled: bool, shadow: bool = true) -> int:
+func _add_multimesh(model_key: String, mesh: Mesh, list: Array, scaled: bool, shadow: bool = true) -> int:
 	if mesh == null or list.is_empty():
 		return 0
 	var mm := MultiMesh.new()
@@ -1781,6 +1502,10 @@ func _add_multimesh(mesh: Mesh, list: Array, scaled: bool, shadow: bool = true) 
 			mm.set_instance_transform(i, list[i] as Transform3D)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
+	Finish.dress(mmi, model_key, mesh)
+	if model_key.begins_with("street_"):
+		mmi.visibility_range_end = 175.0
+		mmi.visibility_range_end_margin = 15.0
 	mmi.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	add_child(mmi)
@@ -1805,6 +1530,8 @@ func _mesh_tris_of(mesh: Mesh) -> int:
 func _mesh(name: String) -> Mesh:
 	if _mesh_cache.has(name):
 		return _mesh_cache[name]
+	if name.begins_with("street_"):
+		return Blocks.Plan.goods(name)
 	var path := CITY_DIR + name + ".glb"
 	if not ResourceLoader.exists(path):
 		_mesh_cache[name] = null
@@ -1902,12 +1629,3 @@ func _fields_quad(cx: float, cz: float, w: float, d: float, clon: float, clat: f
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-
-
-func _well(cx: float, cz: float, h: float) -> void:
-	_place("cn_well", Vector3(cx, h, cz), 0.0)
-	_place("cn_well_pavilion", Vector3(cx, h, cz), 0.0)
-
-
-func _lantern(cx: float, cz: float, h: float) -> void:
-	_place("cn_lantern", Vector3(cx, h, cz), 0.0)

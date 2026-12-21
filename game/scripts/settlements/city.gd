@@ -26,27 +26,19 @@ static var _mods_loaded := false
 static var platforms: Array = []
 
 
-## 查询某点是否在某城 platform 内，返回 {lon, lat, half, h}；不在返回空字典
+## 与城墙、城镇事务和兵源查询共用方形边界，四角不再被圆形距离裁掉。
 static func platform_at(lon: float, lat: float) -> Dictionary:
 	for p in platforms:
-		var mx: float = absf(lat - float(p["lat"])) * 111000.0
-		var my: float = absf(lon - float(p["lon"])) * 111000.0 * cos(deg_to_rad(lat))
-		if Vector2(mx, my).length() <= float(p["half"]):
+		var east := absf(lon-float(p.lon)) * 111320. * cos(deg_to_rad(float(p.lat)))
+		var south := absf(lat-float(p.lat)) * 110540.
+		if maxf(east, south) <= float(p.half):
 			return p
 	return {}
 
 
-## 查询某点是否落在城台上，返回平台高度；不在城内返回 NAN
 static func platform_height_at(lon: float, lat: float) -> float:
-	for p in platforms:
-		var d_lon: float = absf(lon - float(p["lon"]))
-		var d_lat: float = absf(lat - float(p["lat"]))
-		# 1 度纬度 ~111 km，经度按纬度收缩；用米判半径
-		var mx: float = d_lat * 111000.0
-		var my: float = d_lon * 111000.0 * cos(deg_to_rad(lat))
-		if Vector2(mx, my).length() <= float(p["half"]):
-			return float(p["h"])
-	return NAN
+	return float(platform_at(lon, lat).get("h", NAN))
+
 
 var _rng := RandomNumberGenerator.new()
 
@@ -450,6 +442,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	for i in south_exit.size():
 		south_exit[i].y = kit2._ground_y(south_exit[i].x, south_exit[i].z)
 	platform["shops"] = kit2.quarter.shops
+	platform["paving"] = kit2.quarter.paving
+	platform["street_extent"] = kit2.quarter.extent
 	platform["wards"] = []
 	platform["routes"] = RecruitRoutes.build(kit2, platform["center"], half, south_exit, platform.wards)
 	return

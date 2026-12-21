@@ -26,6 +26,7 @@ var current_id := ""
 var current_off := ""
 var _want_id := ""
 var _want_off := ""
+var _resume_throw := false
 var _arrows := ""
 var _rack: Array = []
 var _quiver := "waist"
@@ -177,7 +178,7 @@ func setup(actor: CharacterBody3D, skeleton: Skeleton3D, tree: AnimationTree, co
 
 
 func busy() -> bool:
-	return action != "" or ranged.phase != ""
+	return _resume_throw or action != "" or ranged.phase != ""
 
 
 func unarmed() -> bool:
@@ -267,6 +268,7 @@ func _bind_style(id: String, off: String, smooth: bool) -> void:
 
 
 func equip(items: Array, main: String, off: String, arrows: String, place: String, animate: bool, bags := []) -> void:
+	_resume_throw = false
 	var changed := _rack != items or _quiver != place or rig.bags != bags
 	rig.bags = bags
 	_rack = items.duplicate()
@@ -410,7 +412,11 @@ func retrieve_arrow(source: String) -> bool:
 	return true
 
 
-func cancel() -> void:
+func cancel(on_hit := false) -> void:
+	# 已离手的标枪不会在受击时补回手心。硬直结束再探背，阵亡和上马期间不执行。
+	var released := held == "throw" and ranged.committed
+	var reaching := _main != null and _main.kind == "throw" and _main.taking and not _main.attached
+	_resume_throw = on_hit and target == "throw" and _want_id in _rack and (released or reaching or _resume_throw)
 	ranged.reset(current_id)
 	_main = null
 	_off = null
@@ -419,7 +425,7 @@ func cancel() -> void:
 	_prior.clear()
 	_last.clear()
 	rig.fetched.visible = false
-	_bind_style(_want_id, _want_off, false)
+	_bind_style("" if _resume_throw else _want_id, _want_off, false)
 
 
 func _handoff(r: Reach) -> void:
@@ -461,6 +467,12 @@ func _step(r: Reach, dt: float) -> void:
 
 
 func advance(delta: float) -> void:
+	if _resume_throw:
+		if _actor.is_hit_stunned() or _actor.is_defeated() or _actor.get("health") <= 0.0 \
+				or _actor.get("is_mounting") or _actor.get("is_dismounting"):
+			return
+		_resume_throw = false
+		_plan()
 	ranged.advance(self, delta)
 	# 在交接点切开本帧时间，剩余部分交给下一段，低帧率也不吞掉动作时间。
 	while delta > 0.0 and (_main or _off):

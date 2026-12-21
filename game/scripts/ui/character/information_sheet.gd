@@ -13,8 +13,11 @@ const Location := preload("res://scripts/world/world_location.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const WorldInfo := preload("res://scripts/ui/character/information_world.gd")
-const TABS := {"char":"角色", "troops":"队伍", "people":"故交", "route":"行程",
-		"town":"城镇", "states":"势力", "field":"野外", "reports":"战报"}
+const Atlas := preload("res://scripts/ui/character/information_atlas.gd")
+const TABS := {"forces":"军队", "identity":"身份", "nations":"国家", "diplomacy":"外交", "tree":"兵种", "lore":"背景"}
+const CHILD := {"troops":"forces","field":"forces","char":"identity","people":"identity","town":"nations",
+	"states":"nations","reports":"diplomacy","route":"lore"}
+var atlas := Atlas.new()
 var directory := WorldInfo.new()
 var captives := preload("res://scripts/ui/character/information_captives.gd").new()
 const SIZE := Vector2(1000, 584)
@@ -25,7 +28,7 @@ const RULE := Color("705737")
 const DARK := Color("171917fb")
 signal dismissed
 signal changed(page: String)
-var page := "char"
+var page := "forces"
 var army := ArmySheet.new()
 var cargo := WagonSheet.new()
 var _division_panel: Control
@@ -76,6 +79,9 @@ var _sub_caption: Label
 
 
 func _ready() -> void:
+	visibility_changed.connect(func():
+		if not visible:
+			atlas.close())
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_shade = ColorRect.new()
@@ -102,13 +108,14 @@ func _ready() -> void:
 	_back.pressed.connect(dismissed.emit)
 	for i in TABS.size():
 		var id: String = TABS.keys()[i]
-		var tab := _button("Info_" + id,"",0,106+i*72,158,67)
+		var tab := _button("Info_" + id,"",0,106+i*88,158,82)
 		tab.accessibility_name = TABS[id]
 		UI.open_button(tab)
 		tab.draw.connect(_draw_tab.bind(tab,id))
 		tab.pressed.connect(select.bind(id))
 		tab.gui_input.connect(_tab_wheel)
 		_tabs[id] = tab
+	for id: String in TABS.keys() + CHILD.keys():
 		var content := Control.new()
 		_panel.add_child(content)
 		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -400,6 +407,7 @@ func display_cart(world: Node, number: int) -> bool:
 	_division_panel.hide()
 	for key in TABS:
 		_tabs[key].hide()
+	for key in _panes:
 		_panes[key].hide()
 	army.hide()
 	_title.text = "随 军 辎 重"
@@ -460,7 +468,7 @@ func _fit() -> void:
 		Palace.at(_subtitle,_wide-834,661,272,39)
 		Palace.at(_strip,_wide-UI.STRIPS,0,UI.STRIPS,720)
 		for i in _tabs.size():
-			Palace.at(_tabs[TABS.keys()[i]],_wide-172,106+i*72,158,67)
+			Palace.at(_tabs[TABS.keys()[i]],_wide-172,106+i*88,158,82)
 		for pane in _panes.values():
 			pane.position=Vector2(roundf((_wide-UI.STRIPS-684.0)*.5),0)
 		_tint()
@@ -500,40 +508,31 @@ func _draw_tab(b:Button,id:String) -> void:
 	# 透雕式小纹样，坐标都相对页签中心。
 	b.draw_set_transform(Vector2(34,b.size.y*0.5))
 	match id:
-		"char":
+		"identity":
 			b.draw_arc(Vector2(0,-5),6.5,0,TAU,24,ink,1.5,true)
 			b.draw_arc(Vector2(0,15),11.5,PI+.07,TAU-.07,28,ink,1.5,true)
 			b.draw_polyline(PackedVector2Array([Vector2(-8,-10),Vector2(-5,-14),Vector2(5,-14),Vector2(8,-10)]),ink,1.4,true)
-		"troops":
+		"forces":
 			b.draw_line(Vector2(-9,-14),Vector2(-9,15),ink,1.7,true)
 			b.draw_polyline(PackedVector2Array([Vector2(-9,-10),Vector2(12,-10),Vector2(7,-3),Vector2(12,4),Vector2(-9,4)]),ink,1.6,true)
 			Palace.diamond(b,Vector2(-1,-3),3.1,ink,true)
-		"people":
+		"diplomacy":
 			for x in [-7,7]:
 				b.draw_arc(Vector2(x,-5),4.7,0,TAU,20,ink,1.6,true)
 				b.draw_arc(Vector2(x,11),7,PI,TAU,20,ink,1.5,true)
-		"town":
+		"nations":
 			b.draw_polyline(PackedVector2Array([Vector2(-15,11),Vector2(-15,-4),Vector2(-6,-4),Vector2(-6,-10),Vector2(6,-10),Vector2(6,-4),Vector2(15,-4),Vector2(15,11),Vector2(-15,11)]),ink,1.5,true)
 			b.draw_polyline(PackedVector2Array([Vector2(-4,11),Vector2(-4,2),Vector2(4,2),Vector2(4,11)]),ink,1.5,true)
 			b.draw_line(Vector2(-10,-13),Vector2(10,-13),ink,1.6,true)
-		"states":
+		"tree":
 			b.draw_polyline(PackedVector2Array([Vector2(0,-15),Vector2(12,-9),Vector2(11,6),Vector2(0,15),Vector2(-11,6),Vector2(-12,-9),Vector2(0,-15)]),ink,1.5,true)
 			Palace.diamond(b,Vector2.ZERO,6,ink,true)
-		"field":
-			b.draw_polyline(PackedVector2Array([Vector2(-16,10),Vector2(-4,-12),Vector2(9,10),Vector2(-16,10)]),ink,1.5,true)
-			b.draw_polyline(PackedVector2Array([Vector2(2,-3),Vector2(8,-10),Vector2(16,10),Vector2(8,10)]),ink,1.5,true)
-			b.draw_line(Vector2(-9,-3),Vector2(1,-3),ink,1.4,true)
-		"reports":
+		"lore":
 			b.draw_rect(Rect2(-10,-13,20,26),ink,false,1.5)
 			for y in [-7,-1,5]:
 				b.draw_line(Vector2(-6,y),Vector2(6,y),ink,1.5,true)
 			if _game and _game.war.dispatches().any(func(event):return not event.read):
 				Palace.diamond(b,Vector2(14,-13),3.2,GOLD,true)
-		"route":
-			b.draw_arc(Vector2.ZERO,12,0,TAU,36,ink,1.45,true)
-			b.draw_polyline(PackedVector2Array([Vector2(6,-7),Vector2(2,2),Vector2(-6,7),Vector2(-2,-2),Vector2(6,-7)]),ink,1.4,true)
-			for d in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
-				b.draw_line(d*10.0,d*15.0,ink,1.3,true)
 
 
 func _tab_wheel(e:InputEvent) -> void:
@@ -661,7 +660,7 @@ func _make_people() -> void:
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows.add_theme_constant_override("separation",2)
 	_labels.empty = _text(c,"尚未结识故交",0,358,684,55,29,INK,MID)
-	_labels.first_meeting = _text(c,"到城中客舍与来客交谈，相识后便会在此留名。",0,416,684,40,17,INK,MID)
+	_labels.first_meeting = _text(c,"到城中酒肆与来客交谈，相识后便会在此留名。",0,416,684,40,17,INK,MID)
 	_labels.letters = Control.new()
 	c.add_child(_labels.letters)
 	_labels.letters.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -756,13 +755,16 @@ func select(which:String) -> void:
 	_army_details.show()
 	_hint.add_theme_color_override("font_color",MUTED)
 	var previous := page
-	page = which if which in TABS else "char"
-	_sub_caption.text = {"char":"角色概览","troops":"队 伍","people":"故交名录","route":"行 程"}.get(page,WorldInfo.PAGE.get(page,""))
-	for key: String in TABS:
+	atlas.close()
+	page = which if which in _panes else "forces"
+	var section: String = CHILD.get(page,page)
+	_sub_caption.text = TABS.get(page,{"char":"角色概览","troops":"队 伍","people":"故交名录","route":"行 程"}.get(page,WorldInfo.PAGE.get(page,"")))
+	for key: String in _panes:
 		_folds[key].visible = page==key
+		_panes[key].visible = page==key
+	for key: String in TABS:
 		_tabs[key].show()
-		_panes[key].visible = page == key
-		UI.mark(_tabs[key],page==key)
+		UI.mark(_tabs[key],section==key)
 	_division_panel.hide()
 	_division_list.hide()
 	_party.set_open(false)
@@ -778,7 +780,9 @@ func select(which:String) -> void:
 		_preview.visibility_changed.connect(func(): _preview._drag = false)
 		Palace.at(_preview,101,6,482,608)
 	_hint.text = "方向键切换　　Tab 关闭"
-	if page == "troops":
+	if page in TABS:
+		atlas.open(self,page)
+	elif page == "troops":
 		_team("roster")
 	elif page == "reports":
 		directory.open_reports(_game)
@@ -791,13 +795,16 @@ func select(which:String) -> void:
 
 
 func cycle(dir:int) -> void:
-	select(TABS.keys()[posmod(TABS.keys().find(page)+dir,TABS.size())])
+	select(TABS.keys()[posmod(TABS.keys().find(CHILD.get(page,page))+dir,TABS.size())])
 
 
 func refresh() -> void:
 	if not visible or _world == null:
 		return
 	_subtitle.text = _world._clock_text()
+	if page in TABS:
+		atlas.refresh()
+		return
 	match page:
 		"char": _character()
 		"troops":

@@ -199,7 +199,7 @@ func _run() -> void:
 		await create_timer(3.5).timeout
 	await _shot("RecruitTown")
 	var town_menu = _world.journey.town_menu
-	_check(town_menu.visible and town_menu.kind == "镇" and town_menu.town_name == "戏" and town_menu.width_m == 64, "戏镇标签与范围")
+	_check(town_menu.visible and town_menu.kind == "镇" and town_menu.town_name == "戏" and town_menu.width_m == Street.Town.HALF * 2.0, "戏镇标签与范围")
 	await _tap(KEY_TAB)
 	await create_timer(0.25).timeout
 	_check(town_menu.expanded and town_menu.place_id == _street.place.id, "县治能打开当前镇的菜单")
@@ -207,7 +207,7 @@ func _run() -> void:
 	for i in 3:
 		await _tap(KEY_DOWN)
 	await _tap(KEY_ENTER)
-	_check(_world.journey.book.visible and _world.journey.book.city.id == "v3_ch_003" and _world.journey.book.page == "inn", "客舍使用当地名单")
+	_check(_world.journey.book.visible and _world.journey.book.city.id == "v3_ch_003" and _world.journey.book.page == "tavern", "酒肆使用当地名单")
 	await _tap(KEY_ESCAPE)
 	print("[招募实测] 戏镇候选=", town.size(), "，随队=", army.soldier_count(), "，盘缠=", _rules.economy.gold)
 	print("[招募实测] ", "PASS" if _errors == 0 else "FAIL 共 %d 项" % _errors)

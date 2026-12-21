@@ -141,10 +141,13 @@ func _run() -> void:
 		Input.parse_input_event(motion)
 		await process_frame
 		await _key(KEY_TAB, false)
-		_check(_world.sheet_open and _world.sheet_panel.page == "char" and not _hero.get("riding"), "长按 Tab 右划进入信息，不误上马")
-		await _tap(KEY_RIGHT)
+		_check(_world.sheet_open and _world.sheet_panel.page == "forces" and not _hero.get("riding"), "长按 Tab 右划进入信息，不误上马")
+		_world.sheet_panel.find_child("Info_troops",true,false).pressed.emit()
+		await process_frame
 		_check(_sheet.is_visible_in_tree() and _world.sheet_panel.page == "troops", "信息内切换部队")
 		await _tap(KEY_RIGHT)
+		_world.sheet_panel.find_child("Info_people",true,false).pressed.emit()
+		await process_frame
 		_check(_world.sheet_panel.page == "people" and _world.sheet_panel._rows.get_child_count() == 3, "故交只显示已认识人物")
 		await _tap(KEY_F)
 		_check(not _hero.get("riding") and not _world.get("sheet_open"), "F 关闭不触发交互")

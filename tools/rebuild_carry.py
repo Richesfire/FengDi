@@ -1,4 +1,4 @@
-"""重新导出 model/装备/兵器/15_兵器_标枪袋与佩带.blend。默认生成预览，--apply 才替换游戏资源。"""
+"""重导可编辑的佩带组件，--street 改导街市道具。默认只生成预览，--apply 安装到本机。"""
 import json
 from pathlib import Path
 import sys
@@ -7,13 +7,18 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ("javelin_case", "quiver_rear_ties", "quiver_side_ties", "parcel_linen")
 
 
+STREET = ("street_awning", "street_indigo", "street_baskets", "street_jars", "street_bales",
+          "street_tether", "street_rack", "street_wood", "street_sign")
+
+
 def sample():
+    keys = STREET if "--sample-street" in sys.argv else ASSETS
     import bpy
     graph = bpy.context.evaluated_depsgraph_get()
     models = {}
     for parent in bpy.context.scene.objects:
         key = parent.get("asset_id")
-        if key not in ASSETS:
+        if key not in keys:
             continue
         if key in models:
             raise ValueError(f"重复模型 {key}")
@@ -40,8 +45,8 @@ def sample():
         if not triangles:
             raise ValueError(f"模型没有可导出的网格 {key}")
         models[key] = {"vertices": vertices, "triangles": triangles}
-    if set(models) != set(ASSETS):
-        raise ValueError("请保留源文件中四个根节点的 asset_id")
+    if set(models) != set(keys):
+        raise ValueError(f"请保留源文件的 asset_id，缺少 {set(keys) - set(models)}")
     Path(sys.argv[-1]).write_text(json.dumps(models, allow_nan=False), encoding="utf-8")
 
 
@@ -54,9 +59,13 @@ def main():
     p = ArgumentParser(description=__doc__)
     p.add_argument("--model", type=Path, default=ROOT.parent / "model")
     p.add_argument("--out", type=Path, default=ROOT / "work" / ("carry-" + datetime.now().strftime("%Y%m%d-%H%M%S")))
+    p.add_argument("--street", action="store_true", help="导出 01 号坊市与驿路")
     p.add_argument("--apply", action="store_true")
     args = p.parse_args()
-    src = args.model / "装备" / "兵器" / "15_兵器_标枪袋与佩带.blend"
+    src = (args.model / "城镇" / "01_坊市与驿路.blend" if args.street else
+           args.model / "装备" / "兵器" / "15_兵器_标枪袋与佩带.blend")
+    mode = "street" if args.street else "carry"
+    bake = "bake_street" if args.street else "bake_accessories"
     if not src.is_file():
         raise FileNotFoundError(src)
     dest = args.out.resolve()
@@ -66,14 +75,14 @@ def main():
         env = _environment(Path(tmp))
         raw = Path(tmp) / "carry.json"
         run([blender_exe(), "-b", "--factory-startup", "--disable-autoexec", src, "--python-exit-code", "7",
-             "--python", Path(__file__).resolve(), "--", "--sample-carry", raw], env, log)
-        run([godot_exe(), "--headless", "--path", ROOT / "game", "--script", "res://tools/bake_accessories.gd",
-             "--", raw, dest], env, log, "[carry] PASS")
-    files = [dest / (name + ".res") for name in ASSETS]
+             "--python", Path(__file__).resolve(), "--", f"--sample-{mode}", raw], env, log)
+        run([godot_exe(), "--headless", "--path", ROOT / "game", "--script", f"res://tools/{bake}.gd",
+             "--", raw, dest], env, log, f"[{mode}] PASS")
+    files = [dest / "street_goods.res"] if args.street else [dest / (name + ".res") for name in ASSETS]
     if not all(f.is_file() and f.stat().st_size > 128 for f in files):
         raise ValueError("未生成整套资源，请检查导出记录")
     if args.apply:
-        where = ROOT / "game" / "assets" / "carry"
+        where = ROOT / "game" / "assets" / ("city" if args.street else "carry")
         old = dest / "更新前"
         old.mkdir()
         for f in files:
@@ -81,11 +90,11 @@ def main():
                 copyfile(where / f.name, old / f.name)
         for f in files:
             copyfile(f, where / f.name)
-    print("佩带、标枪袋与麻布捆导出完成", dest)
+    print(mode, "导出完成", dest)
 
 
 if __name__ == "__main__":
-    if "--sample-carry" in sys.argv:
+    if "--sample-carry" in sys.argv or "--sample-street" in sys.argv:
         sample()
     else:
         main()

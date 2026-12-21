@@ -41,16 +41,12 @@ static func build(layout: Layout, center: Vector3, half: float,
 				points.append(Vector2(x, cross))
 			_add(routes, names, layout, exit, label, points)
 	else:
-		for yard in layout.audit_yards:
-			var dx := float(yard[0]) - x
-			var dz := float(yard[1]) - z
-			if absf(dx) < 50.0 and dz > 65.0 and absf(dz - half * 0.55) > 9.0:
-				_add(routes, names, layout, exit, "南街%s坊" % ("东" if dx > 0 else "西"),
-						[Vector2(x + signf(dx) * 6.0, z + dz), Vector2(x, z + dz)])
-			if absf(dz) < 46.0 and absf(dx) > 50.0:
-				var street_z := z + signf(dz) * 4.0
-				_add(routes, names, layout, exit, "%s街%s坊" % ["东" if dx > 0 else "西", "北" if dz < 0 else "南"],
-						[Vector2(x + dx, street_z), Vector2(x, street_z)])
+		# 远处候选在实际主街两旁的空地，首十二个位置始终属于主街四坊。
+		for spot: Vector2 in layout.quarter.streets:
+			var lane := Vector2(0., spot.y)
+			var horizontal := absf(spot.x) > absf(spot.y)
+			var title := ("%s街" % ("东" if spot.x > 0 else "西")) if horizontal else "南街"
+			_add(routes, names, layout, exit, title+"里坊", [Vector2(x,z)+spot, Vector2(x,z)+lane])
 	return routes
 
 

@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import bpy
+import bmesh
 
 
 def export(out):
@@ -20,8 +21,8 @@ def export(out):
             ids.extend(f'qin_shoulder_t{i}__' + k for k in ('LeftGuard', 'RightGuard'))
     parts = [scene.objects[key] for key in ids]
     body = parts[0]
-    if set(body.data.shape_keys.key_blocks.keys()) != {'Basis', 'GripLeft', 'GripRight', 'UnderGuard', 'UnderVest'}:
-        raise ValueError('缺少左右手握姿或肩下内搭')
+    if set(body.data.shape_keys.key_blocks.keys()) != {'Basis', 'GripLeft', 'GripRight', 'UnderGuard', 'UnderVest', 'UnderWrap'}:
+        raise ValueError('请保留左右手握姿、肩袖、内衫与束裤形态键')
     for key in body.data.shape_keys.key_blocks:
         key.value = 0.0
     if bpy.context.object and bpy.context.object.mode != 'OBJECT':
@@ -41,12 +42,29 @@ def export(out):
             weights = [g.weight for g in v.groups if ob.vertex_groups[g.group].name in arm.data.bones and g.weight > 0]
             if len(weights) > 4 or abs(sum(weights) - 1.0) > .0001:
                 raise ValueError(f'{ob.name} 顶点 {v.index} 的蒙皮权重无效')
+    # 只处理后台打开的副本。保留原稿的整片编辑面，避免 Blender 遇到多边形就丢弃切线。
+    for ob in parts:
+        mesh = ob.data
+        if ob is body and mesh.color_attributes.get('UnderCoat'):
+            for attr in list(mesh.color_attributes):
+                if attr.name != 'UnderCoat':
+                    mesh.color_attributes.remove(attr)
+        if mesh.uv_layers and any(len(face.vertices) > 4 for face in mesh.polygons):
+            bm = bmesh.new()
+            try:
+                bm.from_mesh(mesh)
+                bmesh.ops.triangulate(bm, faces=[face for face in bm.faces if len(face.verts) > 4])
+                bm.to_mesh(mesh)
+                mesh.update()
+            finally:
+                bm.free()
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.suffix.lower() != '.glb' or out.exists():
         raise ValueError('请指定新的 .glb 文件，保留旧版供对照')
     result = bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', use_selection=True,
         export_animations=False, export_yup=True, export_skins=True, export_influence_nb=4,
         export_apply=False, export_morph=True, export_tangents=True, export_leaf_bone=False,
+        export_vertex_color="NAME", export_vertex_color_name="UnderCoat", export_all_vertex_colors=False,
         export_cameras=False, export_lights=False)
     if 'FINISHED' not in result:
         raise RuntimeError('GLB 导出失败')
