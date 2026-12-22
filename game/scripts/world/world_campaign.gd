@@ -385,7 +385,9 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 	if rules.origin.is_empty() and action not in ["wear", "take_off", "pace"]:
 		return _no("请先选择出身")
 	match action:
-		"recruit_captive", "ransom", "exchange":
+		"war_order":
+			return war.council.execute(self,city,id,arg)
+		"recruit_captive", "ransom", "exchange", "pardon":
 			var number := int(battle.captives.get(id, 0))
 			var spec := armies.template(id)
 			if number <= 0 or spec.is_empty() or count <= 0 or count > number:
@@ -398,6 +400,10 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 				money.gold -= expense
 				morale = maxi(0,morale-2)
 				change = "%s归队，花费%d钱" % [spec.name,expense]
+			elif action == "pardon":
+				if count != 1: return _no("每次遣返一人")
+				war.renown += 1
+				change = "遣返%s一人，声望 +1" % spec.name
 			elif action == "ransom":
 				var received := int(spec.tier) * count * 65
 				if money.gold > Armies.MAX_EXACT - received:

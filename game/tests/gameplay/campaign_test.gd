@@ -40,6 +40,7 @@ func _run() -> void:
 	_drop_grip()
 	_arrow_stock()
 	_throw_stock()
+	_horse_outfit()
 	_weapon_progress()
 	_trade()
 	_market_outfit()
@@ -514,3 +515,43 @@ func _weapon_progress() -> void:
 	a.earn("side")
 	var restored := Armies.new(clock)
 	check(restored.restore(JSON.parse_string(JSON.stringify(roster.snapshot()))) and restored.fighter_spec("test-a").mastery.get("side")==1 and restored.fighter_spec("test-b").mastery.is_empty(),"将领和英雄熟练度独立存读")
+
+
+func _horse_outfit() -> void:
+	var initial := game.snapshot()
+	var g := game.gear
+	var money := game.money.gold
+	var cost := g.price("ma_bard_t4")
+	var defense := g.incoming()
+	var slots := g.rack()
+	var order := Trade.new(game, HOME, "market")
+	var heavy := "ma_bard_t4"
+	var light := "ma_bard_t2"
+	check(order.goods().has(heavy) and not order.can_move(heavy,"store","武1")
+			and not order.can_move(light,"store","身"),"马甲不占人物身甲和兵器位")
+	check(order.move(heavy,"store","马甲") and order.quote().net == -cost,"马甲列入穿戴货单")
+	var before_kg: float = order.quote().weight
+	check(order.complete(HOME).ok and is_equal_approx(g.weight(),before_kg),"马甲直接购入穿戴，预估与结算重量一致")
+	var draft := Trade.new(game, HOME, "market")
+	check(draft.move(heavy,"马甲","bag") and is_equal_approx(draft.quote().weight,g.weight()+g.piece_weight(heavy)),
+			"试卸马甲进入随身行囊计重")
+	check(draft.move(heavy,"bag","马甲") and is_equal_approx(draft.quote().weight,g.weight()),"试穿原件重量还原")
+	var resale := draft.price(heavy,false)
+	check(draft.move(heavy,"马甲","store") and is_equal_approx(draft.quote().weight,
+			g.weight()-game.money.wallet_weight()+game.money.wallet_weight(game.money.gold+resale)),"直接卖掉马甲不扣人物负重")
+	check(g.worn(heavy) and g.rack()==slots and is_equal_approx(g.incoming(), defense)
+			and game.money.gold==money-cost,"马甲独立结算和防护")
+	var point := game.snapshot()
+	check(game.restore(JSON.parse_string(JSON.stringify(point,"",true,true))) and g.barding().get("id")==heavy,"带甲存读档")
+	var wrong := g.snapshot()
+	wrong.equipped["身"]=heavy
+	wrong.equipped.erase("马甲")
+	check(not g.restore(wrong) and g.worn(heavy),"拒收马甲占用人甲格的坏档")
+	check(g.add(light) and g.put_on(light) and g.bag.count(heavy)==1,"替换马甲，旧件能出售")
+	check(game.drop_piece(light,true,108.71234,34.33,"马甲").ok and not g.worn(light), "装备马甲可以丢在脚边")
+	var nearby := game.ground.nearby(108.71234,34.33)
+	check(g.sell(heavy, 0), "替换下的马甲可以出售")
+	check(nearby.size()==1 and game.collect_piece(nearby[0]).ok and not game.collect_piece(nearby[0]).ok
+			and g.bag.count(light)==1 and g.barding().is_empty(),"马甲落地后可捡回行囊一次")
+	game.money.gold = money
+	check(game.restore(initial) and g.barding().is_empty(),"恢复不含马甲的旧记录")

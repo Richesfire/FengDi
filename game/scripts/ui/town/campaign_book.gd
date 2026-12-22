@@ -27,7 +27,7 @@ const RED := Color("793825")
 const LINE := Color("7f6746")
 const OK := Color("b7ce98")
 const WARN := Color("f3a17f")
-const PAGES := {"bag":"行囊", "market":"集市", "forge":"铁匠铺", "army":"军务", "official":"会见当地长官", "tavern":"酒肆", "post":"驿站", "study":"修习"}
+const PAGES := {"bag":"行囊", "market":"集市", "forge":"铁匠铺", "army":"军务", "official":"会见当地长官", "orders":"攻守军令", "envoy":"使节交涉", "tavern":"酒肆", "post":"驿站", "study":"修习"}
 const TradePanel := preload("res://scripts/ui/town/trade_panel.gd")
 const FORGE_TABS := {"forge":"个人试装", "smith":"军队打造"}
 const LEARNING := {
@@ -39,8 +39,9 @@ const LEARNING := {
 	"向导":"把驿信送到目的地，在驿站交付。", "后勤":"补充军粮。每级降低每日消耗一种军粮的概率。",
 	"烹饪":"备好军粮后，在等待时选择烹饪。每级增加半种有效军粮。", "教练":"在城镇晋升士兵。同行教练的等级可与自身叠加。",
 }
-const TOWN := ["market", "official", "tavern", "forge", "smith"]
-const OFFICE_TABS := {"official":"当地长官", "post":"驿站书信"}
+const TOWN := ["market", "official", "orders", "envoy", "tavern", "forge", "smith"]
+const OFFICE_TABS := {"official":"当地长官", "orders":"攻守军令", "envoy":"使节交涉", "post":"驿站书信"}
+var _council := preload("res://scripts/ui/town/war_orders.gd").new()
 const FILTERS := InventoryView.Categories.NAMES
 const FORGE_FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手", "杂":"杂物"}
 const TIER := ["","一阶","二阶","三阶","四阶","五阶","六阶"]
@@ -437,7 +438,7 @@ func _send(action: String, id := "", arg := "", count := 1) -> void:
 func feedback(result: Dictionary) -> void:
 	if not visible:
 		return
-	if result.ok:
+	if result.ok or page in ["orders","envoy"]:
 		_rebuild(true)
 	_message(result.message, OK if result.ok else WARN)
 
@@ -455,6 +456,8 @@ func open_page(which: String) -> void:
 		return
 	if which != _tab_key and not _tabs().has(which):
 		return
+	_council.confirm = ""
+	_council.viewing_map = false
 	var switching := _tab_key != which
 	_tab_key = which
 	page = "study" if section == "skills" else "forge" if which == "smith" else which
@@ -517,6 +520,10 @@ func _rebuild(keep: bool) -> void:
 				_equipment()
 		"army", "official":
 			_army()
+		"orders":
+			_council.orders(self)
+		"envoy":
+			_council.envoy(self)
 		"tavern":
 			_inn()
 		"post":
@@ -676,7 +683,7 @@ func _pick_slot(key: String) -> void:
 	var id: String = _gear.hero.equip.get(key, "")
 	if id == "":
 		if page == "bag" and key not in Gear.SLOTS:
-			_set_filter("lining" if key == "内衬" else "armor")
+			_set_filter("mount" if key == Gear.Equip.MOUNT_SLOT else ("lining" if key == "内衬" else "armor"))
 		else:
 			_message("选中行囊中的武器，再点此格指定位置。")
 		return
@@ -701,6 +708,9 @@ func _pick_slot(key: String) -> void:
 
 func fit_model(model: Preview, garments: Dictionary, id: String, draft: Gear = null, preview_slot := "", preview_left := -1) -> void:
 	var gear := draft if draft != null else _gear
+	if gear.slot(id) == Gear.Equip.MOUNT_SLOT:
+		model.fit_mount(garments,id)
+		return
 	var primary := gear.primary() if gear.drawn != "empty" else ""
 	var off := gear.shield_id() if gear.shield_ready() else ""
 	if Profile.primary(id):
@@ -767,12 +777,13 @@ func _select_item(id: String, keep_slot := false) -> void:
 	_rect(_detail, 0, 85, 313, 1, LINE)
 	var y := 99
 	if row.kind == "armor":
-		_label(_detail, "护头 %d　　 护身 %d　　 护腿 %d" % [row.head, row.body, row.leg], 0, y, 313, 32, 16)
+		_label(_detail, InventoryView.protection(row), 0, y, 313, 32, 16)
 	else:
 		_label(_detail, _gear.effect_text(id), 0, y, 313, 32, 16)
 	var power := int(_gear.hero.strength)
-	_label(_detail, "力量 %d　 /　需求 %d%s" % [power, row.strength, "　不足" if power < row.strength else ""],
-			0, y + 37, 313, 32, 16, WARN if power < row.strength else MUTED)
+	var requirement := "力量 %d　 /　需求 %d%s" % [power, row.strength, "　不足" if power < row.strength else ""]
+	_label(_detail, "装备后由坐骑负担" if slot == Gear.Equip.MOUNT_SLOT else requirement,
+			0, y + 37, 313, 32, 16, WARN if slot != Gear.Equip.MOUNT_SLOT and power < row.strength else MUTED)
 	var detail := "现用　%s" % item_name
 	if weapon:
 		detail = "四格已满，点击下方格位替换" if full else "携行 %s　·　%s" % [dest.right(1), item_name]
@@ -798,7 +809,7 @@ func _wearing(y: int, worn: Dictionary) -> void:
 			name_ = _gear.display_name(worn[slot])
 		_label(_detail, Gear.LABELS[slot], 0, y, 68, 33, 16, MUTED)
 		_label(_detail, name_, 77, y, 230, 33, 17, INK)
-		y += 40
+		y += 36
 
 func _ledger(title: String, desc: String) -> void:
 	_rect(_body, 32, 12, 314, 419, Color("2e261c"))

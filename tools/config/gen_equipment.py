@@ -15,7 +15,8 @@ CONFIG = Path(ROOT) / "config"
 BOOK = Path(os.environ.get("FENGDI_ITEMS_XLSX") or CONFIG / "物品配置表.xlsx")
 DST = Path(ROOT) / "game/data/generated/equipment.json"
 PRICES = DST.with_name("prices.json")
-ARMOR_SLOTS = ["头", "身", "肩", "手", "腿", "内衬"]
+ARMOR_SLOTS = ["头", "身", "肩", "手", "腿", "内衬", "马甲"]
+BARDING = ("ma_bard_t2", "ma_bard_t4")
 WEAPON_SLOTS = ["武1", "武2", "武3", "武4"]
 ARMOR_HEADER = ("装备编号", "名称", "槽位", "护头", "护身", "护腿", "负重", "价格（钱）", "需求力量", "阶位")
 FOOD_HEADER = ("食物编号", "名称", "价格（钱）")
@@ -100,6 +101,11 @@ def basic_row(sheet, line, row):
         return item
     if row.get("槽位") not in ARMOR_SLOTS:
         raise ValueError(f"{label} 未知槽位，应选 {'、'.join(ARMOR_SLOTS)}")
+    if row["槽位"] == "马甲":
+        if key not in BARDING:
+            raise ValueError(f"{label} 马甲编号没有对应的马身模型，请用 {'、'.join(BARDING)}")
+        if value("需求力量", 0, 1000) != 0:
+            raise ValueError(f"{label} 马甲由坐骑负重，需求力量请填 0")
     return dict(kind="armor", id=key, name=item["name"], slot=row["槽位"], head=value("护头",0,1000),
                 body=value("护身",0,1000), leg=value("护腿",0,1000), weight=value("负重",0,500,False),
                 price=item["price"], strength=value("需求力量",0,1000), tier=value("阶位",1,6))
@@ -236,6 +242,9 @@ def build_catalog(book_path=None):
     validate_references(items)
     # 旧档会将整套身甲拆为身甲和披膊，缺少任意一件都会使该档无法恢复。
     by_slot = {row["id"]:row["slot"] for row in armor}
+    for key in BARDING:
+        if by_slot.get(key) != "马甲":
+            raise ValueError(f"装备表请保留 {key} 的「马甲」槽位，供野战骑兵与存档使用")
     for tier in (4,5,6):
         for part, slot in (("body","身"),("shoulder","肩")):
             key = f"qin_{part}_t{tier}"

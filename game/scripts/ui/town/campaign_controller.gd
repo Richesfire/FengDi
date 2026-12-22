@@ -60,12 +60,19 @@ func _train_weapon(style: String) -> void:
 	_game.growth.weapon_practice(style)
 
 
+func _sync_horse_barding() -> void:
+	var horse := _world.get_node_or_null("Horse")
+	if horse and horse.has_method("apply_barding"):
+		horse.apply_barding(str(_game.gear.hero.get("equip", {}).get("马甲", "")))
+
+
 func _apply(animate: bool, costume := false) -> void:
 	_hero.melee.mastery = _game.growth.mastery
 	var gear := _game.gear
 	if _hero.riding and gear.drawn != "empty" and not Gear.Profile.mounted(gear.primary()):
 		gear.draw("empty")
 	_hero.apply_equipment(gear.incoming(), gear.outgoing(), gear.movement())
+	_sync_horse_barding()
 	if costume:
 		Outfit.apply(_hero.get_node("CharacterRig/character"), gear.bag.equipped_by("player"))
 	if not animate or _dirty_kit:
@@ -292,6 +299,21 @@ func _command(action: String, id: String, arg: String, count: int) -> void:
 		else:
 			book.trade.error(purchase.message)
 		return
+	if action=="siege_guide":
+		if book.page!="orders" or _world.wilds==null or _game.active_battle: return
+		_world.wilds.scan()
+		for entry: Dictionary in _world.wilds.directory():
+			if entry.row.get("post","")!=place.id or _game.war.council.objective(_game.war,entry.row)=="": continue
+			_game.parties.tracking = entry.id
+			close()
+			_world._save_game()
+			_world.toast("追踪%s　·　%s %d 米，出城接敌" % [entry.name,entry.direction,roundi(entry.distance)])
+			return
+		book.feedback({"ok":false,"message":"附近暂未发现目标，可继续办理军令。"})
+		return
+	if action=="war_order" and id in ["storm","sortie","invest"] and not _street.departing().is_empty():
+		book.feedback({"ok":false,"message":"新兵尚未出城归队，请稍候再发兵"})
+		return
 	var result: Dictionary
 	if action == "drop":
 		if book.section != "items" or _world.ground_items == null or (arg not in ["loose", "worn"] and arg not in Gear.Equip.SLOTS):
@@ -300,7 +322,11 @@ func _command(action: String, id: String, arg: String, count: int) -> void:
 	else:
 		result = _game.execute(place.get("id", ""), action, id, arg, count)
 	if result.ok:
-		if action in ["cart","hero","food"] and _world.field_column != null:
+		if action=="war_order":
+			book.city = town()
+			if book.city.get("country","")!=place.get("country",""):
+				_game._clock.set_country(book.city.country)
+		if action in ["cart","hero","food","war_order"] and _world.field_column != null:
 			_world.field_column.tick(0.0,false,false)
 		if action in ["wear","take_off"] or (action == "drop" and arg != "loose"):
 			if _game.gear.slot(id) in ["武1","武2"]:
@@ -310,12 +336,21 @@ func _command(action: String, id: String, arg: String, count: int) -> void:
 		if action in ["draw","shield","quiver","select_extra"]:
 			_dirty_kit = true
 		_hero.apply_equipment(_game.gear.incoming(), _game.gear.outgoing(), _game.gear.movement())
+		_sync_horse_barding()
 		_world._save_game()
 	book.feedback(result)
 
 
 func _journey(dest: String) -> void:
-	if not book.visible or _game.job.get("to", "") != dest or _game.active_battle:
+	if not book.visible or _game.active_battle:
+		return
+	var marching := book.page=="orders"
+	if marching:
+		var city: String = town().get("id","")
+		if city=="" or city!=book.city.get("id","") or not _game.war.council.destinations(_game,city).any(func(row): return row.id==dest):
+			book.feedback({"ok":false,"message":"战局有变，请重新选择目的地"})
+			return
+	elif _game.job.get("to", "") != dest:
 		return
 	var place := _game.region.place(dest)
 	if place.is_empty() or town().get("id", "") == dest:
@@ -326,7 +361,7 @@ func _journey(dest: String) -> void:
 	close()
 	await _world._travel_ll(Vector2(place.lon, place.lat), true)
 	if town().get("id") == dest:
-		_world.toast("抵达%s　按 Tab 选择驿站交信" % place.name)
+		_world.toast(("抵达%s　按 Tab 会见当地长官查看军令" if marching else "抵达%s　按 Tab 选择驿站交信") % place.name)
 		_world._save_game()
 
 
@@ -356,6 +391,7 @@ func _readied(kind: String) -> void:
 	if kind == "spent":
 		var gear := _game.gear
 		_hero.apply_equipment(gear.incoming(), gear.outgoing(), gear.movement())
+		_sync_horse_barding()
 		if gear.drawn in ["bow", "crossbow"] and not gear.has_arrows():
 			_world.toast("箭已用尽，可在行囊中携带另一袋箭")
 		return

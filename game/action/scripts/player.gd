@@ -1994,14 +1994,14 @@ func on_projectile_block(shield_mesh: MeshInstance3D, point: Vector3) -> void:
 	world_practice.emit("盾防")
 
 
-func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null):
+func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null, mount_mult := -1.0):
 	if health <= 0.0 or amount <= 0.0:
 		return
 	if enemy and enemy.is_in_group("enemy") and _attack_dir != "projectile":
 		var serial := int(enemy.get("_attack_serial"))
 		if _resolved_swings.get(enemy.get_instance_id(), -1) == serial:
 			return
-		if enemy.is_in_block_window() and try_block_incoming(_attack_dir, serial, enemy) != "":
+		if mount_mult < 0.0 and enemy.is_in_block_window() and try_block_incoming(_attack_dir, serial, enemy) != "":
 			enemy.on_weapon_clash(block_dir)
 			_apply_block_feedback(enemy.weapon_area, Vector3.ZERO, 6.0)
 			return
@@ -2027,7 +2027,7 @@ func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null):
 		if loadout.busy():
 			loadout.cancel(true)
 		loadout.rig.fetched.visible = false
-	amount *= _world_defense
+	amount *= mount_mult if mount_mult >= 0.0 else _world_defense
 	health -= amount
 	if enable_world_defeat:
 		world_hit.emit(amount)

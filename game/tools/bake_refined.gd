@@ -16,6 +16,36 @@ func _check(ok: bool, note: String) -> void:
 		_errors += 1
 		push_error(note)
 
+## 人物库的握点基准。游戏网格已包含初始握点，只叠加在 Blender 中校准的增量。
+const REFERENCE := {
+	"w_spear_t1": Vector3(-.00282141,-.00297133,.03211252),
+	"w_polearm_t1": Vector3.ZERO, "w_lance_t1": Vector3.ZERO,
+	"w_sword_t1": Vector3(.00717913,-.00622112,.03436287),
+	"w_shield_t1": Vector3.ZERO,
+	"w_greatsword_t1": Vector3(.00517894,-.00297127,.0321129),
+	"w_bow_t1": Vector3(.00282132,-.00297121,.03211282),
+	"w_javelin_t1": Vector3(-.00282095,-.00297128,.03211296)
+}
+
+
+func _grips(sockets: Dictionary) -> Dictionary:
+	var result := {}
+	for id: String in REFERENCE:
+		var row: Dictionary = sockets.get(id, {})
+		var hand := "LeftHand" if id == "w_bow_t1" else ("LeftUpperArm" if id == "w_shield_t1" else "RightHand")
+		if row.get("bone") != hand or row.get("transform", []).size() != 7:
+			_check(false, "缺少武器挂点或基准骨不符 " + id)
+			continue
+		var value: Array = row.transform
+		var local := Transform3D(Basis(_rot(value)), _pos(value))
+		var delta := local * Transform3D(Basis.IDENTITY, REFERENCE[id]).affine_inverse()
+		_check(delta.is_finite(), "挂点数值无效 " + id)
+		if delta.origin.length() < .00001 and delta.basis.get_rotation_quaternion().angle_to(Quaternion.IDENTITY) < .00001:
+			delta = Transform3D.IDENTITY
+		result[id] = delta
+	return result
+
+
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() != 2:
@@ -62,17 +92,21 @@ func _initialize() -> void:
 				continue
 			var previous := original.get_animation(label)
 			var frames: Array = source[label]
-			var expected := roundi(previous.length * 24.0) + (0 if from_glb else 1)
-			_check(frames.size() == expected, "帧长不符 " + label)
-			if frames.size() != expected:
+			var minimum := 1 if label in ["ride_walk", "ride_trot", "ride_gallop"] else 2
+			_check(frames.size() >= minimum, "动作帧数不足 " + label)
+			if frames.size() < minimum:
 				continue
 			var anim := _make(label, data.bones, frames, 24.0)
-			anim.length = previous.length
+			# 基础与双手剑按原时间线保留最后一帧的停留，其他组由实际起止键决定时长。
+			if from_glb:
+				anim.length = frames.size() / 24.0
 			# 冷导入时 GLB 不一定带有编辑器的循环选项。保留 _make 的步态规则。
 			if previous.loop_mode != Animation.LOOP_NONE and label != "jump":
 				anim.loop_mode = previous.loop_mode
 			anim.step = previous.step
 			_check(lib.add_animation(label, anim) == OK, label)
+		if from_glb:
+			lib.set_meta("grip_offsets", _grips(data.get("sockets", {})))
 		builds[key] = lib
 	root_model.free()
 	if _errors == 0:

@@ -1,6 +1,7 @@
 extends SceneTree
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
+const Drops := preload("res://scripts/items/ground_props.gd")
 const Money := preload("res://scripts/items/economy.gd")
 const Carry := preload("res://action/scripts/carry_rig.gd")
 const Icons := preload("res://assets/actors/armor_icons.res")
@@ -122,9 +123,19 @@ func _run() -> void:
 	var gear := Gear.new()
 	_check(wallet.load_prices() and gear.setup(wallet), "读表")
 	_check(Icons.get_meta("outfit_sha256", "") == FileAccess.get_sha256("res://assets/actors/ren_outfit.res"), "换装库和图标须同批导出")
+	_check(Icons.get_meta("barding_sha256", "") == FileAccess.get_sha256("res://assets/actors/ma_barding.res"), "马甲图标与本次网格同源")
 	for id: String in gear.ids:
-		if id.begins_with("qin_"):
+		if id.begins_with("qin_") or id.begins_with("ma_bard_"):
 			_check(Icons.has_animation(id) and Icons.get_frame_texture(id, 0) != null, "衣甲图标 " + id)
+		if id.begins_with("ma_bard_"):
+			var drop := Drops._make(id)
+			_check(drop != null and drop.get_child_count() == 1, "落地马甲 " + id)
+			if drop:
+				var part := drop.get_child(0) as MeshInstance3D
+				var bounds := part.transform * part.get_aabb()
+				_check(bounds.has_volume() and absf(bounds.position.y) < .001 and bounds.size.y <= minf(bounds.size.x,bounds.size.z) + .001,
+						"马甲以最低点落地 " + id)
+				drop.free()
 	wallet.gold = 800000
 	var cam := Camera3D.new()
 	root.add_child(cam)
@@ -212,7 +223,7 @@ func _run() -> void:
 			Outfit.apply(model, worn)
 		var animation := model.get_node("AnimationPlayer") as AnimationPlayer
 		var library := AnimationLibrary.new()
-		library.add_animation("idle", preload("res://action/animations/idle_empty.tres"))
+		library.add_animation("idle", preload("res://action/animations/ias_refined.res").get_animation("idle_empty"))
 		animation.add_animation_library("pose", library)
 		animation.play("pose/idle")
 		animation.seek(0.3, true)
@@ -257,5 +268,5 @@ func _run() -> void:
 		if arg.begins_with("--look=") and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			_check(root.get_texture().get_image().save_png(arg.trim_prefix("--look=")) == OK, "截图")
-	print("[衣装] ", "PASS" if failures == 0 else "FAIL", " 33 件，防护后倍率=", cost, " 负重=", final_weight)
+	print("[衣装] ", "PASS" if failures == 0 else "FAIL", " 人甲 33 件、马甲 2 件，防护后倍率=", cost, " 负重=", final_weight)
 	quit(0 if failures == 0 else 1)

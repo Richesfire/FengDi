@@ -1,7 +1,7 @@
 """Blender --background --factory-startup --disable-autoexec -P export_refined.py -- source_folder motion.json
 
 Read evaluated 20-bone clips and calibrated bone-local equipment sockets. Skip demo montages, finger tracks and the separately exported shield clip. Include the two pole weapon meshes.
-The active project supplies the original clip durations when importing the result.
+The saved Action ranges define timing. Use each existing clip name once.
 """
 from pathlib import Path
 import hashlib
@@ -151,8 +151,6 @@ def export(folder, dst, check=None):
              "14": ["single"], "15": ["single"], "16": ["refined"], "17": ["extra"]}
     for prefix, groups in parts.items():
         matches = list(folder.glob(prefix + "_*.blend"))
-        if prefix == "14" and not matches:
-            continue  # Older sources kept the three weapon reaches in 15.
         if len(matches) != 1:
             raise ValueError("Expected one " + prefix + "_*.blend in the authoring folder")
         tmp = sample(matches[0], groups, check)

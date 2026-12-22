@@ -4,7 +4,7 @@ const UI := preload("res://scripts/ui/common/journey_ui.gd")
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const Parties := preload("res://scripts/world/field_parties.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
-const ORDERS := ["recruit_captive","ransom","exchange"]
+const ORDERS := ["recruit_captive","ransom","exchange","pardon"]
 var panel := Control.new()
 var _aside := ScrollContainer.new()
 var _list := VBoxContainer.new()
@@ -38,9 +38,9 @@ func build(sheet: Control, body: Control, fold: Control) -> void:
 	_hint = sheet._text(panel,"",8,208,660,62,17,Palace.PAPER)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for i in ORDERS.size():
-		var b: Button = sheet._button(["RecruitCaptive","RansomCaptive","ExchangeCaptive"][i],"",6+i*222,288,212,52)
+		var b: Button = sheet._button(["RecruitCaptive","RansomCaptive","ExchangeCaptive","PardonCaptive"][i],"",6+i*166,288,157,52)
 		b.reparent(panel,false)
-		UI.open_button(b,false,18)
+		UI.open_button(b,false,16)
 		UI.accent(b)
 		b.pressed.connect(_act.bind(ORDERS[i]))
 		_buttons[ORDERS[i]] = b
@@ -112,7 +112,7 @@ func refresh() -> void:
 	var rescue := c.exchange_target()
 	_returning.text = "暂无己方士兵失陷" if rescue == "" else "可换回　%s　× %d" % [game.armies.template(rescue).name,c.missing[rescue]]
 	var can_act := not _place.is_empty() and not game.active_battle
-	_sheet._hint.text = "每次处理一人，成交后记入日志" if can_act else "入城后可招降、收赎或交换"
+	_sheet._hint.text = "每次处理一人，成交后记入日志" if can_act else "入城后可招降、收赎、交换或遣返"
 	_condition.text = "%s　　　盘缠 %d 钱　 ·　士气 %d" % [town.get("name","野外"),game.money.gold,game.morale]
 	for button: Button in _buttons.values():
 		button.visible = _unit != ""
@@ -128,5 +128,6 @@ func refresh() -> void:
 	_buttons.recruit_captive.text = "招降　−%d 钱" % fee
 	_buttons.recruit_captive.disabled = not can_act or game.money.gold < fee or game.morale < 35
 	_buttons.ransom.text = "收赎　+%d 钱" % (spec.tier*65)
+	_buttons.pardon.text = "遣返　声望 +1"
 	_buttons.exchange.text = "交换一人"
 	_buttons.exchange.disabled = not can_act or rescue == ""

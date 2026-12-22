@@ -118,7 +118,7 @@ func reinforce(id: String, distance: float) -> bool:
 	var target: Dictionary = _field.groups[current.target]
 	if _field.status(row) == "敌对" and not _field.rivals(row, target):
 		current.foes.append(id)
-	elif _field.rivals(row, target) and _field.status(row) != "敌对":
+	elif _field.status(row) != "敌对" and (_field.rivals(row,target) or _field.allied_aid(row,target)):
 		current.friends.append(id)
 	else:
 		return false
@@ -285,7 +285,7 @@ func _post_battle(game, outcome: String, at: Vector2, before: int, foes: int, pr
 				value += int(piece.sell)
 			dispatch.append("遗落　%s，合计约 %d 钱。靠近按 F 拾取，到市集出售。" % ["、".join(labels),value])
 		if taken > 0:
-			dispatch.append("俘获 %d 人，进城后在队伍名册中招降、交换或收赎。" % taken)
+			dispatch.append("俘获 %d 人，进城后在俘虏名册中招降、交换、收赎或遣返。" % taken)
 	else:
 		defeats += 1
 		game.morale = maxi(0,game.morale-(10 if outcome=="retreat" else 25))
@@ -321,6 +321,18 @@ func _post_battle(game, outcome: String, at: Vector2, before: int, foes: int, pr
 		var left: int = game.war.garrisons[post].men
 		if left < posts[post]:
 			dispatch.append("%s驻军损失%d人，余%d人。" % [game.region.place(post).name,posts[post]-left,left])
+	# 同一座城一场战斗只改变一次守势，伤亡已由上方各队独立结算。
+	var affected := {}
+	for id: String in current.foes:
+		var enemy: Dictionary = _field.groups[id]
+		var city: String = enemy.get("post","")
+		if city.is_empty() or affected.has(city): continue
+		var change: String = game.war.council.field(game.war,enemy,won)
+		if change.is_empty(): continue
+		affected[city] = true
+		dispatch.append(change)
+		var end: String = game.war.council._conclude(game.war,city)
+		if end!="": dispatch.append(end)
 	_field.sync_patrols({})
 	var duration := ceili(maxf(0.0,_clock.minute-current.start))
 	var wounded := Parties.count(aid.kept)

@@ -31,7 +31,7 @@ func _initialize() -> void:
 	if not OS.get_cmdline_user_args().has("--fresh"):
 		quit(2)
 		return
-	for test in [_march,_ranks,_recover,_drops,_muster]:
+	for test in [_march,_ranks,_recover,_drops,_muster,_siege,_defend,_envoys,_full_siege,_withdraw]:
 		check(_setup() and test.call()==true,str(test.get_method()))
 	print("[短期循环] 核对 %d 项，失败 %d" % [checks,failures])
 	print("[短期循环] PASS" if failures==0 else "[短期循环] FAIL")
@@ -282,3 +282,149 @@ func _drops() -> bool:
 		check(piece.id in valid and game.ground.pieces.has(piece.key),"缴获只来自本场配装")
 	check(_sell()==win.value,"整批出售与估价一致")
 	return true
+
+
+func _army_ready() -> bool:
+	game.money.gold = 3600
+	return game.execute(CITY,"serve").ok and army.add_troops(Armies.PLAYER,"qin_t1_01",12)
+
+
+func _siege() -> bool:
+	if not check(_army_ready(),"投效秦并编军"): return false
+	var target := "chen"
+	var w = game.war
+	check(w.council.destinations(game,CITY).any(func(row):return row.id==target),"行军簿列出可攻击的楚城")
+	var funds: int = game.money.gold
+	var pool: int = w.states["秦"].army
+	check(not game.execute(CITY,"war_order","invest").ok and funds==game.money.gold,"不准围本国城")
+	if not check(game.execute(target,"war_order","invest").ok,"对敌城起围"): return false
+	var s: Dictionary = w.council.camps[target]
+	check(pool==w.states["秦"].army+s.men and game.money.gold==funds-120,"机动兵进入围营且扣费一次")
+	check(not game.execute(target,"war_order","invest").ok and not game.execute(target,"war_order","sortie").ok,"不可重复发兵或替守方出击")
+	check(game.execute(target,"war_order","sap").ok and s.wall<=70,"掘壕削弱城防")
+	var paid: int = game.money.gold
+	check(not game.execute(target,"war_order","storm").ok and paid==game.money.gold,"同轮拒绝再次下令")
+	var broken := game.snapshot()
+	broken.war.camps[target].wall = 101
+	check(not game.restore(broken) and s.wall<=70,"异常围城存档不能污染当前战局")
+	if not check(_reload(),"围城读档"): return false
+	w = game.war
+	check(not game.execute(target,"war_order","sap").ok,"读档不能刷新军令")
+	var guards: int = w.garrisons[target].men
+	clock.advance(Clock.DAY)
+	check(w.garrisons[target].men==guards and w.states["秦"].army+w.council.camps[target].men<=pool,"被围不增援，围军仍算入本国上限")
+	clock.advance(Clock.DAY)
+	if not check(w.council.camps.has(target) and w.council.camps[target].rounds==1,"两日推进一轮攻守"): return false
+	w.garrisons[target].men = 1
+	w.renown = 10
+	check(game.execute(target,"war_order","storm").ok and army.available("qin_t1_01")<12 and army.pending_battle(Armies.PLAYER).is_empty(),"强攻结算亲兵伤亡并解锁队伍")
+	check(w.owner(target)=="秦" and game.region.place(target).country=="秦" and w.council.pending.has(target),"攻下城邑并取得处置权")
+	if not check(_reload(),"战后待办可读档"): return false
+	check(game.execute(target,"war_order","petition").ok and target in game.war.fiefs,"功勋请封")
+	check(not game.execute(target,"war_order","relief").ok and _reload() and target in game.war.fiefs,"已受封不可重复开仓，封地可读档")
+	check(game.execute(target,"leave").ok and game.war.fiefs.is_empty(),"解籍后封地交还")
+	return true
+
+
+func _defend() -> bool:
+	if not _army_ready(): return false
+	var w = game.war
+	if not check(w.council.start(w,CITY,"楚",false),"楚军围本国国都"): return false
+	var s: Dictionary = w.council.camps[CITY]
+	s.wall = 36
+	check(game.execute(CITY,"war_order","repair").ok and s.wall>=66 and not game.execute(CITY,"war_order","storm").ok,"守方可补城不可强攻")
+	var enemy := game.parties.ensure("invader","vanguard","秦","楚",HERE,CITY)
+	if not check(not enemy.is_empty(),"城外出现围城国游军"): return false
+	enemy.units = {THIEF:2}
+	var pool: int = w.states["楚"].army
+	var strength: int = s.men
+	if not check(game.battle.begin("invader",{},HERE),"接战截粮"): return false
+	game.active_battle = true
+	check(not game.execute(CITY,"war_order","sortie").ok,"野战中禁止二次出阵")
+	for i in 2: check(game.battle.fallen("invader",THIEF),"野战敌损")
+	var win := game.battle.finish(game,"victory",HERE)
+	check(win.get("won",false) and "截断" in win.detail and s.men==strength-8 and w.states["楚"].army==pool-2+8,"野战减敌两人，另八人撤营归国")
+	clock.advance(Clock.DAY*2)
+	s.men = 1
+	check(game.execute(CITY,"war_order","sortie").ok and not w.council.camps.has(CITY) and w.owner(CITY)=="秦","突击解围并保住城权")
+	game.battle.captives[THIEF] = 1
+	var prestige: int = w.renown
+	var gold: int = game.money.gold
+	check(game.execute(CITY,"pardon",THIEF).ok and w.renown==prestige+1 and game.money.gold==gold and not game.execute(CITY,"pardon",THIEF).ok,"遣返不收钱且只加一次声望")
+	return _reload()
+
+
+func _envoys() -> bool:
+	if not _army_ready(): return false
+	var w = game.war
+	var key: String = w.pair("秦","楚")
+	if not check(game.execute("chen","war_order","invest").ok,"议和前围城"): return false
+	check(not game.execute(CITY,"war_order","peace","楚").ok and not game.execute("chen","war_order","peace","楚").ok,"声望不足或非本国不可议和")
+	w.renown = 15
+	check(game.execute(CITY,"war_order","peace","楚").ok and w.fronts[key].truce==8 and w.council.camps.is_empty() and w.states["秦"].army==w.states["秦"].cap,"议和撤兵")
+	check(not game.execute(CITY,"war_order","declare","楚").ok,"停战保护")
+	check(game.execute(CITY,"war_order","pact","楚").ok and game.execute(CITY,"war_order","ally","楚").ok and w.attitude("楚")=="友军","协约进为同盟")
+	if not check(_reload(),"条约读档"): return false
+	w = game.war
+	for i in 15: w._turn(w.fronts[key])
+	check(w.fronts[key].truce==0 and not w.hostile("秦","楚") and not game.execute(CITY,"war_order","declare","楚").ok,"同盟阻止自动战争和直接宣战")
+	check(game.execute(CITY,"war_order","break","楚").ok and w.renown==13 and game.execute(CITY,"war_order","declare","楚").ok and w.hostile("秦","楚"),"解约损失声望，再次宣战")
+	return _reload()
+
+
+func _full_siege() -> bool:
+	if not _army_ready(): return false
+	var w = game.war
+	var city := "chen"
+	clock.set_country("楚")
+	if not check(w.garrisons[city].men==w.garrisons[city].cap and game.execute(city,"war_order","invest").ok,"满编驻军开战"): return false
+	var group := game.parties.ensure("wallpatrol","patrol","楚","楚",HERE,city)
+	if not check(not group.is_empty() and w.council.objective(w,group)=="破防","城防巡军可追踪"): return false
+	var before: int = w.garrisons[city].men
+	if not check(game.battle.begin(group.id,{},HERE),"城外迎战巡军"): return false
+	game.active_battle = true
+	var hit := 0
+	for unit: String in group.units:
+		for i in group.units[unit]:
+			if not game.battle.fallen(group.id,unit): return false
+			hit += 1
+	var result := game.battle.finish(game,"victory",HERE)
+	check(result.get("won",false) and w.council.camps[city].wall==75 and w.garrisons[city].men==before-hit,"城防削弱且巡军减员只扣一次")
+	check(game.execute(city,"war_order","sap").ok,"城下工程")
+	for i in 6:
+		if not w.council.camps.has(city): break
+		clock.advance(Clock.DAY*2)
+		if not w.council.camps.has(city): break
+		if not check(game.execute(city,"war_order","storm").ok,"整军再攻"): return false
+	if not check(w.owner(city)=="秦" and w.council.pending.has(city),"满编守城战以易主收束"): return false
+	var old: int = w.renown
+	var purse: int = game.money.gold
+	check(game.execute(city,"war_order","relief").ok and w.renown==old+3 and game.money.gold==purse-120,"开仓安民一次扣款")
+	check(not game.execute(city,"war_order","fortify").ok and not game.execute(city,"war_order","petition").ok,"处理后互斥")
+	return _reload()
+
+
+func _withdraw() -> bool:
+	if not _army_ready(): return false
+	var w = game.war
+	if not game.execute("chen","war_order","invest").ok: return false
+	var camp: Dictionary = w.council.camps.chen
+	w.council.turn(w,"chen")
+	var survivors: int = camp.men
+	var reserve: int = w.states["秦"].army
+	check(game.execute("chen","war_order","lift").ok and w.states["秦"].army==reserve+survivors and survivors<32,"撤营只归还幸存围军")
+	check(not game.execute("chen","war_order","lift").ok and w.states["秦"].army==reserve+survivors,"不可重复撤营领兵")
+	if not w.council.start(w,CITY,"楚",false): return false
+	for i in 6:
+		if w.council.camps.has(CITY): w.council.turn(w,CITY)
+	check(not w.council.camps.has(CITY) and w.owner(CITY)=="秦","都城守满六轮，围军断粮回营")
+	w.renown = 10
+	check(game.execute(CITY,"war_order","ally","南越").ok,"从协约国结盟")
+	var ally := game.parties.ensure("allied","patrol","南越","南越",HERE)
+	var enemy := game.parties.ensure("raiders","vanguard","秦","楚",HERE,CITY)
+	if not check(not ally.is_empty() and not enemy.is_empty() and game.battle.begin(enemy.id,{},HERE),"盟军在野战附近"): return false
+	game.active_battle = true
+	check(game.battle.reinforce(ally.id,88) and ally.id in game.battle.current.friends,"盟军加入战场")
+	if not check(_reload() and "allied" in game.battle.current.friends,"援军战中存读不变阵营"): return false
+	check(not game.battle.finish(game,"retreat",HERE).is_empty(),"可从盟军协同作战撤出")
+	return _reload()

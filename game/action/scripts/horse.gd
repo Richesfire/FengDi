@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const HorseBarding := preload("res://action/scripts/horse_barding.gd")
 
 # ============================================================
 # 马匹控制：速度驱动步态(idle/walk/trot/gallop) + 转向 + 跳跃
@@ -38,6 +39,7 @@ var _ride_bone: int = -1
 
 var speed: float = 0.0
 var _walk_mode: bool = false
+var _barding_id := ""
 var has_rider: bool = false
 var rider: Node3D = null
 var steer_locked: bool = false   # 下马动画期间锁定 A/D 转向
@@ -154,6 +156,19 @@ func _update_turn_head(delta: float) -> void:
 	# 关键：speed=0 + 手动 seek。绝不"自然播完"——播完播放器会释放姿态、骨骼回落步态中位。
 	_turn_ap.speed_scale = 0.0
 	_turn_ap.seek(_turn_t, true)
+
+func apply_barding(item_id: String) -> void:
+	## 马甲是独立穿戴层，动作和裸马骨骼继续共用。
+	if _skel == null:
+		_skel = find_child("Skeleton3D", true, false)
+	if _skel:
+		_barding_id = item_id if HorseBarding.attach(_skel, item_id) else ""
+
+
+func mount_guard(point: Vector3) -> float:
+	var local := to_local(point)
+	return HorseBarding.incoming(_barding_id, local.y, -local.z)
+
 
 func _switch_turn(dir: int) -> void:
 	_turn_dir = dir

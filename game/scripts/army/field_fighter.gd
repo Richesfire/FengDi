@@ -6,6 +6,7 @@ const Rig := preload("res://action/scripts/carry_rig.gd")
 const Motion := preload("res://action/scripts/loadout_motion.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const SkinTools := preload("res://action/scripts/actor_skin.gd")
+const HorseBarding := preload("res://action/scripts/horse_barding.gd")
 const Blood := preload("res://action/scripts/hit_blood.gd")
 const Kit := preload("res://scripts/army/unit_kit.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
@@ -72,6 +73,7 @@ var weapon_area: Area3D
 var _animation: AnimationPlayer
 var _model: Node3D
 var _horse: Node3D
+var _barding_id := ""
 var _breast: Area3D
 var _gait: AnimationPlayer
 var _rig := Rig.new()
@@ -162,6 +164,8 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 
 func _load_arms(spec: Dictionary) -> void:
 	_kit = Kit.issue(spec,hero,slot)
+	var issued := "ma_bard_t4" if rank >= 5 else "ma_bard_t2"
+	_barding_id = str(spec.get("barding", issued)) if horseman else ""
 	ranged_id = _kit.ranged
 	ranged_kind = Profile.kind(ranged_id)
 	archer = ranged_kind in Shot.TYPES
@@ -231,6 +235,7 @@ func set_mounted(value: bool) -> void:
 		add_child(_breast)
 		_gait = _horse.get_node("AnimationPlayer")
 		SkinTools.configure_horse(_horse.get_node("ma/Skeleton3D"))
+		HorseBarding.attach(_horse.get_node("ma/Skeleton3D"), _barding_id)
 		var lib := AnimationLibrary.new()
 		for clip: StringName in [&"idle",&"walk",&"trot",&"gallop"]:
 			var anim := _gait.get_animation(clip).duplicate() as Animation
@@ -408,7 +413,17 @@ func _guard_feedback(prop: Node3D, point := Vector3.INF) -> void:
 	guard_contact.emit()
 
 
-func take_damage(amount: float, direction := "", source: Node = null) -> void:
+## 编队骑兵共用一个胶囊。鞍以上的接触仍走骑手的衣甲和防守。
+func mount_guard(point: Vector3) -> float:
+	if not mounted:
+		return -1.0
+	var local := to_local(point)
+	if local.y > 1.46 and local.z <= 0.58:
+		return -1.0
+	return HorseBarding.incoming(_barding_id, local.y, local.z)
+
+
+func take_damage(amount: float, direction := "", source: Node = null, mount_mult := -1.0) -> void:
 	if is_dead() or amount <= 0.0:
 		return
 	if not in_battle and hostile:
@@ -424,7 +439,7 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 		if _last_swings.get(attacker, -1) == serial:
 			return
 		_last_swings[attacker] = serial
-		if _covered(direction, source) and source.has_method("on_weapon_clash"):
+		if mount_mult < 0.0 and _covered(direction, source) and source.has_method("on_weapon_clash"):
 			var prop := _rig.parts.get(_shield if _shield != "" else _weapon) as Node3D
 			_guard_feedback(prop, Vector3.INF if prop else _rig.hand())
 			source.on_weapon_clash(melee.guard)
@@ -433,7 +448,8 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 			return
 		if source.has_method("on_melee_hit"):
 			source.on_melee_hit()
-	health = maxf(0.0,health - amount * (1.0 - minf(0.32,(rank-1) * 0.05)))
+	var incoming := mount_mult if mount_mult >= 0.0 else 1.0 - minf(0.32,(rank-1) * 0.05)
+	health = maxf(0.0, health - amount * incoming)
 	if from_player:
 		Blood.burst(self,source,amount)
 	_interrupt(Rules.HIT_STUN)

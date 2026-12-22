@@ -203,7 +203,7 @@ func resolve(id: String) -> Animation:
 	var motion := src.duplicate() as Animation
 	var hand_clip := id
 	if not _hands.has_animation(hand_clip):
-		# 新片的主要骨已在独立源中打键。演武模型额外的指骨沿用已有握持。
+		# 临时新增动作尚未配套分指时才退回握持姿势。
 		hand_clip = "fd_lance_idle_weapon" if id.begins_with("fd_crossbow_") or id == "fd_brace" else idle()
 	if _hands.has_animation(hand_clip):
 		var digits := _hands.get_animation(hand_clip)

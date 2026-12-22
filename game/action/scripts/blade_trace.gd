@@ -53,6 +53,27 @@ static func foe(actor: CharacterBody3D, body: Node) -> bool:
 	return enemy_side(actor) != enemy_side(body)
 
 
+## 玩家战马独立碰撞，只有在乘时才与骑手组成一个战斗目标。友军、空马和自己的马不结算。
+static func recipient(contact: Node) -> CharacterBody3D:
+	var body := contact as CharacterBody3D
+	if not body or not body.is_in_group("horse"):
+		return body
+	var rider := body.get("rider") as CharacterBody3D
+	if not is_instance_valid(rider) or not rider.get("riding") or rider.get("mount_horse") != body:
+		return null
+	return rider
+
+
+static func damage(body: CharacterBody3D, contact: CharacterBody3D, point: Vector3,
+		amount: float, direction: String, source: CharacterBody3D) -> void:
+	if contact.has_method("mount_guard"):
+		var guard: float = contact.mount_guard(point)
+		if guard >= 0.0:
+			body.take_damage(amount, direction, source, guard)
+			return
+	body.take_damage(amount, direction, source)
+
+
 static func clear_path(actor: CharacterBody3D, body: CharacterBody3D, origin: Vector3, point: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(origin, point, BODY_MASK, exclusions(actor))
 	var wall := actor.get_world_3d().direct_space_state.intersect_ray(ray)
@@ -69,15 +90,16 @@ func _sample(actor: CharacterBody3D, root: Vector3, tip: Vector3, origin: Vector
 	var best := INF
 	var nearest := {}
 	for hit in actor.get_world_3d().direct_space_state.intersect_shape(_query, 12):
-		var body := hit.collider as CharacterBody3D
+		var contact := hit.collider as CharacterBody3D
+		var body := recipient(contact)
 		if not body or not foe(actor, body) or (body.has_method("is_dead") and body.is_dead()):
 			continue
-		var chest := body.global_position + Vector3.UP * 1.02
+		var chest := contact.global_position + Vector3.UP * 1.02
 		var factor := clampf((chest - root).dot(axis) / axis.length_squared(), 0.0, 1.0)
 		var point := root + factor * axis
-		if factor < best and clear_path(actor, body, origin, point):
+		if factor < best and clear_path(actor, contact, origin, point):
 			best = factor
-			nearest = {"body":body, "point":point, "fraction":factor}
+			nearest = {"body":body, "contact":contact, "point":point, "fraction":factor}
 	return nearest
 
 
@@ -120,10 +142,11 @@ func punch(actor: CharacterBody3D, serial: int, direction: String, hand: Vector3
 	query.exclude = exclusions(actor)
 	var origin := actor.global_position + Vector3.UP * 1.26
 	for hit in actor.get_world_3d().direct_space_state.intersect_shape(query, 8):
-		var body := hit.collider as CharacterBody3D
-		if foe(actor, body) and (not body.has_method("is_dead") or not body.is_dead()) and clear_path(actor, body, origin, hand):
+		var contact := hit.collider as CharacterBody3D
+		var body := recipient(contact)
+		if foe(actor, body) and (not body.has_method("is_dead") or not body.is_dead()) and clear_path(actor, contact, origin, hand):
 			_punch_serial = serial
-			body.take_damage(amount, direction, actor)
+			damage(body, contact, hand, amount, direction, actor)
 			return true
 	return false
 
@@ -134,7 +157,7 @@ func strike(actor: CharacterBody3D, serial: int, direction: String, start: Vecto
 	if hit.is_empty():
 		return false
 	var body: CharacterBody3D = hit.body
-	var damage := Rules.impact(amount, body.global_position - actor.global_position,
+	var scaled := Rules.impact(amount, body.global_position - actor.global_position,
 			motion(actor) - motion(body), hit.fraction)
-	body.take_damage(damage, direction, actor)
+	damage(body, hit.contact, hit.point, scaled, direction, actor)
 	return true

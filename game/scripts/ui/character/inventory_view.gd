@@ -10,7 +10,7 @@ const MID := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const ROW := 54
 const ARMOR := {"头":"SlotHead", "肩":"SlotShoulders", "身":"SlotBody", "内衬":"SlotLining", "手":"SlotArms", "腿":"SlotFeet"}
-const SLOT_NAMES := {"头":"头盔", "肩":"披膊", "身":"身甲", "内衬":"内衬", "手":"护臂", "腿":"足部"}
+const SLOT_NAMES := {"头":"头盔", "肩":"披膊", "身":"身甲", "内衬":"内衬", "手":"护臂", "腿":"足部", "马甲":"马甲"}
 var book
 var gear: Gear
 var panel: Control
@@ -37,7 +37,7 @@ func build(owner, width: float) -> void:
 	rows.sort()
 	# 随队物资只在对应分类列出摘要，不作为可穿戴、丢弃或远程装卸的行囊散件。
 	var stores := {}
-	counts.mount = book._game.carts + int(book._game.pack)
+	counts.mount = int(counts.get("mount",0)) + book._game.carts + int(book._game.pack)
 	counts.food = book._game.food.size()
 	if book._filter == "mount":
 		if book._game.carts > 0:
@@ -80,11 +80,13 @@ func build(owner, width: float) -> void:
 	if not stores.is_empty():
 		book._message("随队物资仅供查阅　　装卸辎重请靠近马车按 F")
 		return
-	book._message("拖到人物或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
+	book._message("拖到模型或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
 
 
 func _empty_hint() -> String:
-	if book._filter in ["food", "mount"]:
+	if book._filter == "mount":
+		return "暂无车马鞍具"
+	if book._filter == "food":
 		return "车队暂无此类物资" if book._game.carts > 0 else "暂无马车，可在集市购置"
 	return "尚无此类物品" if book._filter != "" else "行囊空空"
 
@@ -160,17 +162,33 @@ func _setup_figure() -> void:
 	model.queue_redraw()
 	_bind(model, "model")
 	_hint = book._label(panel, "按住人物左右拖动转身", x-206, 621, 412, 29, 15, Ink.MUTED, MID)
-	for i in ARMOR.size():
-		var key: String = ARMOR.keys()[i]
-		_slot(key, ARMOR[key], SLOT_NAMES[key], Vector2(x-259, 64+i*92), i)
-	for i in Gear.SLOTS.size():
-		_slot(Gear.SLOTS[i], "Carry"+str(i+1), "携行 " + str(i+1), Vector2(x+179, 118+i*118), 6)
+	for cell: Dictionary in slot_layout():
+		var pos := Vector2(x-259, 64+cell.index*92) if cell.body else Vector2(x+179, 78+cell.index*108)
+		_slot(cell.key, cell.node, cell.caption, pos, cell.glyph)
 	_target = book._layer(panel, x+265, 88, _w-x-269, 548)
 	_target.name = "DropSpace"
 	_target.mouse_filter = Control.MOUSE_FILTER_STOP
 	_target.draw.connect(_drop_art)
 	_bind(_target, "ground")
 	UI.edge(panel, Vector2(561,660), Vector2(_w-32,660))
+
+
+## 人物六格在左，四个携行位和独立的马甲位在右。商店沿用同样顺序。
+static func slot_layout() -> Array:
+	var slots := []
+	for i in ARMOR.size():
+		var key: String = ARMOR.keys()[i]
+		slots.append({"key":key,"node":ARMOR[key],"caption":SLOT_NAMES[key],"glyph":i,"body":true,"index":i})
+	for i in Gear.SLOTS.size():
+		slots.append({"key":Gear.SLOTS[i],"node":"Carry"+str(i+1),"caption":"携行 "+str(i+1),"glyph":6,"body":false,"index":i})
+	slots.append({"key":Gear.Equip.MOUNT_SLOT,"node":"SlotBarding","caption":"马甲","glyph":7,"body":false,"index":Gear.SLOTS.size()})
+	return slots
+
+
+static func protection(row: Dictionary) -> String:
+	if row.slot == Gear.Equip.MOUNT_SLOT:
+		return "马首 %d　马身 %d　马腿 %d" % [row.head,row.body,row.leg]
+	return "护头 %d　护身 %d　护腿 %d" % [row.head,row.body,row.leg]
 
 
 func _slot(key: String, node_name: String, caption: String, pos: Vector2, glyph: int) -> void:
@@ -260,6 +278,10 @@ func _drag(_pos: Vector2, source: Control, id: String, worn: bool, zone: String)
 	return {"source": book, "revision": gear.revision, "id": id, "worn": worn, "slot":zone if worn else ""}
 
 
+func _turn_hint() -> String:
+	return "按住坐骑左右拖动转身" if book._preview.shows_mount() else "按住人物左右拖动转身"
+
+
 func drag_changed(active: bool) -> void:
 	if not is_instance_valid(_target) or not is_instance_valid(_hint):
 		return
@@ -270,7 +292,7 @@ func drag_changed(active: bool) -> void:
 		b.set_meta("accepting", active and _accepts(Vector2.ZERO, data, key))
 		b.queue_redraw()
 	if not active or not data is Dictionary:
-		_hint.text = "按住人物左右拖动转身"
+		_hint.text = _turn_hint()
 	elif data.get("worn", false):
 		_hint.text = "拖回左栏卸下　·　拖至右侧放在脚边"
 	elif gear.slot(data.id)=="杂":
@@ -335,6 +357,7 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 		book._replace = ""
 	_loose = extra
 	book.selected = id
+	_hint.text = "按住坐骑左右拖动转身" if gear.slot(id) == Gear.Equip.MOUNT_SLOT else "按住人物左右拖动转身"
 	for k in book._items:
 		UI.mark(book._items[k], id == k and (not gear.worn(k) or extra))
 	var preview := gear.bag.equipped_by("player")
@@ -387,7 +410,7 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 		cap = gear.ammo_caption(id,dest) if wearing else "下一袋  %d / %d 支" % [left,Profile.capacity(id)]
 	book._label(detail, cap, 0, 43, 187, 27, 15, Ink.TEXT).name = "PieceQuantity"
 	book._label(detail, "负重  %.2f" % gear.piece_weight(id,left), 183, 43, 114, 27, 15, Ink.TEXT, RIGHT)
-	var stats := gear.effect_text(id) if weapon else "护头 %d　　 护身 %d　　 护腿 %d" % [item.head, item.body, item.leg]
+	var stats := gear.effect_text(id) if weapon else protection(item)
 	var lines: Label = book._note(detail, stats, 0, 78, 298, 48, 15, Ink.TEXT)
 	lines.name = "PieceStats"
 	lines.max_lines_visible = 2
@@ -396,6 +419,8 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	lines.tooltip_text = stats
 	lines.add_theme_constant_override("line_spacing", 2)
 	var sub := "穿戴中" if wearing else "试穿中"
+	if slot == Gear.Equip.MOUNT_SLOT:
+		sub = "坐骑已装备" if wearing else "坐骑试穿"
 	if weapon:
 		sub = "携行 " + dest.right(1) if wearing else ("四格已满" if full else "携行预览")
 	if wearing and Profile.kind(id)=="throw":
@@ -405,7 +430,10 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	if extra:
 		sub = ("身上余 %d 支" % gear.arrow_count(id)) if Profile.kind(id) == "arrows" else ("可分格携带" if Profile.kind(id)=="throw" else "行囊备用")
 	book._label(detail, sub, 0, 122, 164, 29, 15, Ink.MUTED)
-	book._label(detail, "力量 %d / 需求 %d" % [power,req], 155, 122, 142, 29, 15, book.WARN if power < req else Ink.TEXT, RIGHT)
+	if slot == Gear.Equip.MOUNT_SLOT:
+		book._label(detail, "由坐骑负担" if wearing else "穿上后由马负担", 155, 122, 142, 29, 15, Ink.MUTED, RIGHT)
+	else:
+		book._label(detail, "力量 %d / 需求 %d" % [power,req], 155, 122, 142, 29, 15, book.WARN if power < req else Ink.TEXT, RIGHT)
 	var use: Button = book._button(detail, "Wear", act, 0, 159, 296, 42,
 			book._send.bind("take_off" if wearing else "wear", id, dest), true, full or (extra and not gear.can_wear(id,dest)))
 	use.visible = not extra or swap or Profile.kind(id)=="throw"

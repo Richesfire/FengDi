@@ -88,6 +88,14 @@ class WeaponTableTest(TestCase):
             with self.subTest(errors=errors), self.assertRaisesRegex(ValueError, "第27行"):
                 equipment.weapon_row(row(**errors), 27)
 
+    def test_barding_is_mount_equipment(self):
+        values = dict(zip(equipment.ARMOR_HEADER, ["ma_bard_t4", "玄札马甲", "马甲", 34, 48, 0, 18, 1450, 0, 4]))
+        item = equipment.basic_row("装备表", 36, values)
+        self.assertEqual((item["slot"], item["head"], item["body"], item["leg"]), ("马甲", 34, 48, 0))
+        for key, val in (("需求力量", 2), ("装备编号", "无模型"), ("护腿", -1)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                equipment.basic_row("装备表", 36, {**values, key: val})
+
     def test_duplicate_names_both_rows(self):
         with patch.object(equipment.openpyxl, "load_workbook", return_value=Table(row(), row())):
             with self.assertRaisesRegex(ValueError, "第3行.*第2行"):

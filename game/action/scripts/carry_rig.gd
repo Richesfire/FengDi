@@ -69,6 +69,13 @@ func setup(sk: Skeleton3D, actor: CharacterBody3D = null) -> void:
 	fetched.visible = false
 
 
+## 持械与收拔末帧都从同一份挂点读取，背挂和腰挂保持独立。
+static func in_hand(id: String) -> Transform3D:
+	var library: AnimationLibrary = preload("res://action/animations/ias_refined.res")
+	var grips: Dictionary = library.get_meta(&"grip_offsets", {})
+	return grips.get(Profile.model(id), Transform3D.IDENTITY)
+
+
 static func mesh_for(id: String) -> ArrayMesh:
 	if not _meshes.has(id):
 		var path := "res://assets/carry/" + Profile.model(id) + ".res"
@@ -397,9 +404,9 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 		var rest := _rest(id, key, n, shafts.size())
 		_seats[id] = [_sk.find_bone(rest[0]), rest[1]]
 		if id == main:
-			_set_part(id, "LeftHand" if key == "bow" else HAND, Transform3D.IDENTITY)
+			_set_part(id, "LeftHand" if key == "bow" else HAND, in_hand(id))
 		elif id == off:
-			_set_part(id, ARM, Transform3D.IDENTITY)
+			_set_part(id, ARM, in_hand(id))
 		else:
 			_set_part(id, rest[0], rest[1])
 		if key == "arrows":

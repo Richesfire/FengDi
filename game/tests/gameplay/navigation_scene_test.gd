@@ -28,10 +28,18 @@ func _move(change: Vector2) -> void:
 	await _frames(2)
 
 
+func _open_wheel() -> void:
+	# 实际手势用单调时钟计时。固定渲染帧率测试可能在 230 毫秒内跑完数十帧游戏时间。
+	await _key(KEY_TAB,true)
+	var limit := Time.get_ticks_msec() + 390
+	while not _world.tab_held and Time.get_ticks_msec() < limit:
+		await process_frame
+	await _frames(2)
+
+
 func _wheel(index: int, heading := "") -> void:
 	var facing := Vector2(_hero.cam_yaw, _hero.cam_pitch)
-	await _key(KEY_TAB,true)
-	await create_timer(0.39).timeout
+	await _open_wheel()
 	check(_world.tab_held and _world.tab_cross.is_visible_in_tree() and _hero.world_ui_blocked, "长按显示轮盘")
 	if index >= 0:
 		await _move([Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT][index] * 120.0)
@@ -159,21 +167,18 @@ func _run() -> void:
 	check(_game.gear.snapshot() == saved, "地图滚轮与快捷键不改装备")
 	await _tap(KEY_TAB)
 	check(not _world.map_open and not _hero.world_ui_blocked and not _hero.riding, "Tab 关闭地图不误上马")
-	await _key(KEY_TAB,true)
-	await create_timer(0.34).timeout
+	await _open_wheel()
 	await _tap(KEY_RIGHT)
 	check(_world.tab_sel == 1,"方向键辅助选择")
 	await _tap(KEY_ESCAPE)
 	await _key(KEY_TAB,false)
 	check(not _world.sheet_open and not _hero.world_ui_blocked and not _world.pause_menu.visible and not _hero.riding, "Esc 撤销轮盘不误暂停")
-	await _key(KEY_TAB,true)
-	await create_timer(0.34).timeout
+	await _open_wheel()
 	await _press_mouse(MOUSE_BUTTON_RIGHT,true)
 	await _press_mouse(MOUSE_BUTTON_RIGHT,false)
 	await _key(KEY_TAB,false)
 	check(not _world.tab_held and not _hero.is_blocking and not _hero.riding, "右键取消")
-	await _key(KEY_TAB,true)
-	await create_timer(0.34).timeout
+	await _open_wheel()
 	await _move(Vector2.LEFT * 80)
 	_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await _key(KEY_TAB,false)
@@ -275,7 +280,7 @@ func _transition_checks(source:Camera3D) -> void:
 	await _wheel(0)
 	check(_book.visible and _book.page=="study" and _book._sky.is_visible_in_tree() and _book._root.modulate.a==1.0 and root.get_camera_3d()==source and _world._wheel_camera.lens==null,"减弱动效时星空立即到位")
 	await _tap(KEY_I)
-	check(_book.page=="bag" and _book.section=="items" and not _book._sky.visible and _book._slots.size()==10,"天赋到行囊不残留星图")
+	check(_book.page=="bag" and _book.section=="items" and not _book._sky.visible and _all_slots(),"天赋到行囊不残留星图")
 	await _tap(KEY_C)
 	check(_book.page=="study" and _book._stars._display=="盾防" and _book._slots.is_empty(),"行囊到天赋重置星环")
 	await _tap(KEY_ESCAPE)
@@ -309,25 +314,30 @@ func _talent_checks() -> void:
 	check(stars._display=="盾防","点青龙回到盾防")
 
 
+func _all_slots() -> bool:
+	var keys := Book.Gear.Equip.SLOTS
+	return _book._slots.size()==keys.size() and _book._slots.has_all(keys)
+
+
 func _inventory_checks() -> void:
 	await create_timer(.25).timeout
-	if not check(_book.page=="bag" and _book._items.is_empty() and _game.gear.carried().size()==3 and _book._slots.size()==10 and is_instance_valid(_book._preview),"军户初装只在十处格位显示"):
+	if not check(_book.page=="bag" and _book._items.is_empty() and _game.gear.carried().size()==3 and _all_slots() and _game.gear.barding().is_empty() and is_instance_valid(_book._preview),"军户初装三件，马甲格留空"):
 		return
 	var original := _game.gear.snapshot()
 	var middle := _book._preview.get_global_rect().get_center().x
 	var edge := _book._list.get_global_rect().end.x
 	var slots: Array[Rect2] = []
-	for key: String in ["头","肩","身","内衬","手","腿","武1","武2","武3","武4"]:
+	for key: String in Book.Gear.Equip.SLOTS:
 		var tile: Button = _book._slots.get(key)
 		if not check(is_instance_valid(tile) and tile.is_visible_in_tree(),"同屏格位 "+key):
 			continue
 		var rect := tile.get_global_rect()
-		var flank := rect.position.x>middle if key.begins_with("武") else rect.end.x<middle
+		var flank := rect.position.x>middle if key.begins_with("武") or key=="马甲" else rect.end.x<middle
 		check(flank and rect.position.x>edge and Rect2(Vector2.ZERO,root.size).encloses(rect) and not slots.any(func(other:Rect2):return other.intersects(rect)),"人物两侧格位无重叠 "+key)
 		slots.append(rect)
 	await _shot("Items")
 	await _tap(KEY_RIGHT)
-	check(_book._filter=="melee" and _book._items.is_empty() and _book._slots.size()==10,"方向键转入空分类仍能看人物格位")
+	check(_book._filter=="melee" and _book._items.is_empty() and _all_slots(),"方向键转入空分类仍能看人物格位")
 	await _click("SlotBody")
 	check(_book.selected=="qin_body_t2" and not _book._items.has("qin_body_t2") and _book._slots["身"].get_meta("chosen",false),"从空分类直接查看穿戴中的身甲")
 	for key: String in Book.FILTERS:

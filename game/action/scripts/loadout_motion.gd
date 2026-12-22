@@ -610,7 +610,7 @@ static func _draw_part(_sk: Skeleton3D, rig: Rig, _chest: int, r: Reach, links: 
 		basis = seat.basis.slerp(base.basis, smoothstep(.31, .94, t))
 	var pivot := hand.origin.lerp(seat * r.grip, 1.0 - smoothstep(0.0, .10, t))
 	var at := Transform3D(basis, pivot - basis * r.grip * (1.0 - release))
-	part.transform = hand.affine_inverse() * at
+	part.transform = hand.affine_inverse() * at * Transform3D.IDENTITY.interpolate_with(Rig.in_hand(r.item), release)
 
 
 ## 实战、野战弓手和演武共用同一伸手曲线。只在手指接触箭杆前后校正右臂，保留步态与骑姿。
@@ -707,7 +707,8 @@ func _apply_reach(r: Reach) -> void:
 				var contact := float(r.pose.get_meta("contact"))
 				var gap := r.gap * (1.0 - smoothstep(contact, contact + .25, sample))
 				xf = xf.translated_local(Vector3(0, 0, -gap))
-			rig.parts[r.item].transform = xf
+			var grip_weight := smoothstep(float(r.pose.get_meta("contact")), r.pose.length, sample)
+			rig.parts[r.item].transform = xf * Transform3D.IDENTITY.interpolate_with(Rig.in_hand(r.item), grip_weight)
 	else:
 		_draw_part(_sk, rig, _chest, r, links, idle_hand, start)
 

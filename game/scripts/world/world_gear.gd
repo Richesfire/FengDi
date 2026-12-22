@@ -5,7 +5,7 @@ const Inventory := preload("res://scripts/items/inventory.gd")
 const Money := preload("res://scripts/items/economy.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
-const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬", "杂": "杂物"}
+const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬", "马甲": "马甲", "杂": "杂物"}
 const VERSION := 5
 const OLD_SETS := {"qin_body_t4":"qin_shoulder_t4", "qin_body_t5":"qin_shoulder_t5", "qin_body_t6":"qin_shoulder_t6"}
 const Profile := preload("res://action/scripts/carry_profile.gd")
@@ -548,6 +548,11 @@ func weight() -> float:
 		var id: String = hero.equip[key]
 		total += piece_weight(id, _worn_ammo[key]) - piece_weight(id)
 	return total
+
+
+func barding() -> Dictionary:
+	var id: String = hero.equip.get(Equip.MOUNT_SLOT, "")
+	return table.get_item(id) if id != "" else {}
 
 
 func protection() -> float:

@@ -12,7 +12,8 @@
       "肩",
       "手",
       "腿",
-      "内衬"
+      "内衬",
+      "马甲"
     ],
     "weapon": [
       "武1",
@@ -30,10 +31,10 @@
     "horse_bonus": 15
   },
   "count": {
-    "armor": 33,
+    "armor": 35,
     "weapon": 22,
     "misc": 1,
-    "total": 56
+    "total": 58
   },
   "items": [
     {"kind": "armor", "id": "qin_helm_t1", "name": "秦·布巾", "slot": "头", "head": 4, "body": 0, "leg": 0, "weight": 0.25, "price": 20, "strength": 0, "tier": 1},
@@ -69,6 +70,8 @@
     {"kind": "armor", "id": "qin_shoulder_t4", "name": "秦·札披膊", "slot": "肩", "head": 0, "body": 8, "leg": 0, "weight": 0.72, "price": 500, "strength": 5, "tier": 4},
     {"kind": "armor", "id": "qin_shoulder_t5", "name": "秦·加片披膊", "slot": "肩", "head": 0, "body": 12, "leg": 0, "weight": 0.9, "price": 1680, "strength": 7, "tier": 5},
     {"kind": "armor", "id": "qin_shoulder_t6", "name": "秦·精制披膊", "slot": "肩", "head": 0, "body": 18, "leg": 0, "weight": 1.06, "price": 5760, "strength": 9, "tier": 6},
+    {"kind": "armor", "id": "ma_bard_t2", "name": "革制马甲", "slot": "马甲", "head": 0, "body": 24, "leg": 0, "weight": 8.5, "price": 350, "strength": 0, "tier": 2},
+    {"kind": "armor", "id": "ma_bard_t4", "name": "玄札马甲", "slot": "马甲", "head": 34, "body": 48, "leg": 0, "weight": 18.0, "price": 1450, "strength": 0, "tier": 4},
     {"id": "w_greatsword_t1", "name": "双手长剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 2.5, "price": 160, "strength": 0, "combat": {"style": "back", "shield_style": "", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_greatsword_t1"}},
     {"id": "w_sword_t1", "name": "青铜短剑", "slot": "武", "kind": "weapon", "tier": 1, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 80, "strength": 0, "combat": {"style": "side", "shield_style": "side", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_sword_t1"}},
     {"id": "w_sword_t2", "name": "铁剑", "slot": "武", "kind": "weapon", "tier": 2, "head": 0, "body": 0, "leg": 0, "weight": 1.5, "price": 240, "strength": 0, "combat": {"style": "side", "shield_style": "side", "thrust": false, "ride": true, "brace": false, "couch": false, "rate": 1.0, "power": 1.0, "tags": [], "model": "w_sword_t2"}},

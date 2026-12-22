@@ -320,7 +320,7 @@ func _state() -> void:
 	var current: bool = id in _game._clock.active_countries()
 	_detail("天下势力　 /　"+war.attitude(id),id,"治所　" + (home.name if not state.seats.is_empty() else "暂无据点"),
 			[["可调兵力",str(state.army)+" 人"],["驻防合计",str(guard)+" 人"],["军心",str(state.morale)]],
-			lines,"城内短按 Tab → 军务，可投效或解籍","",
+			lines,"城内短按 Tab → 会见当地长官，可投效、调兵或交涉","",
 			"军籍　%s　 ·　声望 %d　 ·　%s" % [war.allegiance if war.allegiance != "" else "自由身",war.renown,"本地战区" if current else "远方旧报"])
 
 
@@ -345,6 +345,9 @@ func _forces() -> void:
 		label = "来自%s的机动部队，正在%s一带游弋。" % [group.country,_game.region.place(group.post).get("name","附近")]
 	var track := "取消追踪" if _game.parties.tracking == group.id else "追踪这支队伍"
 	var hint := "敌军会主动攻击　 ·　0 选全军，F1 下令" if item.status == "敌对" else "靠近按 F 交谈"
+	var task: String = _game.war.council.objective(_game.war,group)
+	if task!="":
+		hint = "围城 · " + ("击败巡军可削弱城防 25 点" if task=="破防" else "截断敌军粮道可迫退至多 8 名围军")
 	if item.status == "敌对" and not _game.active_battle:
 		var departing: Dictionary = _world.recruit_street.departing() if _world.recruit_street != null else {}
 		var ours := _game.parties.player_power(_game.morale,departing)

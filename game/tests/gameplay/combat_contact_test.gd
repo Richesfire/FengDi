@@ -24,6 +24,7 @@ func _run() -> void:
 	await _wall_at_hand()
 	await _guard_tempo()
 	await _line_of_fire()
+	await _barding()
 	await _hold_the_line()
 	await _field()
 	print("[实物交锋] 核对 ", _checks, " 项，失败 ", _errors)
@@ -355,6 +356,43 @@ func _line_of_fire() -> void:
 	archer.queue_free()
 	victim.queue_free()
 	await _frame(3)
+
+
+func _barding() -> void:
+	var here := _hero.global_position + Vector3(6.0,0.0,2.0)
+	var shooter := _spawn({"division":2},false,here + Vector3.LEFT * 3.0)
+	var friend := _spawn({"division":1},true,here + Vector3.BACK * 3.0)
+	var defs := Fighter.HorseBarding.Equipment.new()
+	_check(defs.load_tables(Profile.Paths.d("generated/equipment.json")), "马甲读取同一张表")
+	for id: String in ["","ma_bard_t2","ma_bard_t4"]:
+		var troop := _spawn({"division":3,"tier":4,"barding":id},true,here)
+		var row := defs.get_item(id)
+		await _frame(2)
+		var skin := troop._horse.get_node_or_null("ma/Skeleton3D/HorseBarding")
+		_check((skin == null if id == "" else skin != null and skin.get_meta("horse_barding_id") == id), "骑兵马甲可明确留空或指定 " + id)
+		for h: float in [0.45, 1.05, 1.90]:
+			var mid := here + Vector3.UP*h
+			var ray := PhysicsRayQueryParameters3D.create(mid + Vector3.LEFT*1.5,mid+Vector3.RIGHT*1.5,Trace.BODY_MASK)
+			var hit := troop.get_world_3d().direct_space_state.intersect_ray(ray)
+			var hp := troop.health
+			var mult := 100.0 / (100.0 + float(row.get("leg" if h<0.66 else "body",0)))
+			if h > 1.46:
+				mult = 1.0-(troop.rank-1)*0.05
+			_check(hit.get("collider")==troop and not Flight.resolve(hit,friend,10.0) and hp == troop.health
+					and Flight.resolve(hit,shooter,10.0) and is_equal_approx(hp-troop.health,10.0*mult),
+					"命中 %.2f 米，友军无伤，马腿、马身和骑手防护独立 %s" % [h,id])
+		var helm := 100.0 / (100.0 + float(row.get("head",0)))
+		_check(is_equal_approx(troop.mount_guard(troop.to_global(Vector3(0,1.52,0.7))),helm),"前上方马首防护 " + id)
+		troop.set_mounted(false)
+		_check(troop.mount_guard(here+Vector3.UP)<0.0 and not troop._horse.visible, "离鞍后不借用马甲属性 " + id)
+		troop.queue_free()
+		await _frame(2)
+	var idle := _scene.get_node("Horse") as CharacterBody3D
+	_check(not Trace.recipient(idle) and not Flight.resolve({"collider":idle,"position":idle.global_position},friend,10.0),
+			"无人骑乘时不向玩家转交伤害")
+	shooter.queue_free()
+	friend.queue_free()
+	await _frame(2)
 
 
 func _hold_the_line() -> void:

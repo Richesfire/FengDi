@@ -147,7 +147,10 @@ func _valid_anchor(id: String, p: Vector2) -> bool:
 
 
 func _seed(id: String, kind: String, home: String, nation: String, p: Vector2, post := "") -> void:
-	if p.distance_squared_to(_here) > INFO_RADIUS * INFO_RADIUS:
+	# 都城中心距城外粮道可超过常规情报半径。只登记本城攻守目标，近景实例仍按原距离加载。
+	var siege: Dictionary = _game.war.council.camps.get(post,{})
+	var objective := not siege.is_empty() and kind in ["vanguard","patrol"] and _game.war.allegiance in [siege.a,siege.b]
+	if not objective and p.distance_squared_to(_here) > INFO_RADIUS * INFO_RADIUS:
 		return
 	if not _field.groups.has(id) and (p.distance_to(_here) < 32.0 or not _valid_anchor(id,p)):
 		return
@@ -173,7 +176,8 @@ func _roads(place: Dictionary) -> void:
 			_seed("guard."+local+"."+mark,"patrol",local,local,offset + side * 83.0 - tangent * 56.0,place.id)
 			var enemies := _game.war.enemies(local)
 			if not enemies.is_empty() and side == Vector2.DOWN:
-				var foe: String = enemies[posmod(hash(place.id),enemies.size())]
+				var siege: Dictionary = _game.war.council.camps.get(place.id,{})
+				var foe: String = siege.get("a",enemies[posmod(hash(place.id),enemies.size())])
 				_seed("scout."+local+"."+foe+"."+mark,"vanguard",local,foe,offset + side * 355.0 - tangent * 67.0,place.id)
 
 

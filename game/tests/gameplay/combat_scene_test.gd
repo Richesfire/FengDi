@@ -224,6 +224,12 @@ func _cavalry() -> void:
 	var dealt := before - float(_dummy.health)
 	_check(dealt > 25.0 and dealt <= 75.0 and not _hero.technique.busy(), "骑枪冲刺命中一次、收枪，含相对速度")
 	_check(_hero.riding and _kit.shield and _kit.rig.socket_for(COUCH) == "RightHand", "冲刺结束保留坐骑、长铍和盾")
+	horse.apply_barding("ma_bard_t4")
+	var armor := _gear.table.get_item("ma_bard_t4")
+	_check(Tech.Trace.recipient(horse) == _hero and is_equal_approx(horse.mount_guard(horse.to_global(Vector3(0,1.0,0))),
+			100.0/(100.0 + float(armor.body))), "玩家坐骑按马身防护结算")
+	_check(is_equal_approx(horse.mount_guard(horse.to_global(Vector3(0,1.57,-.85))),100.0/(100.0+float(armor.head))),
+			"玩家马首在前方，使用护面防护")
 	await _meet_pike(horse)
 
 

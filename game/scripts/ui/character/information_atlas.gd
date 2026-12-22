@@ -457,7 +457,7 @@ func _identity() -> void:
 			label.add_theme_constant_override("line_spacing",6)
 		"封地":
 			if war.fiefs.is_empty():
-				_paragraph("尚无受封的城邑。\n\n投效一国后，该国领地仍由当地长官管理。")
+				_paragraph("尚无受封的城邑。\n\n投效后参与攻城，声望达到 10 时可在新占城邑的「攻守军令」中请封。")
 				return
 			var sc := _scroll(_pane,26,223,630,395)
 			var box := VBoxContainer.new()
@@ -511,7 +511,12 @@ func _diplomacy() -> void:
 		var front: Dictionary = war.fronts[_item]
 		_title("交战国　 /　双方战绩",a+"　与　"+b,"本轮交锋 %d 回合　　 历次合计伤亡 %d 人" % [front.engaged,front.casualties])
 		bars = [["胜场",stats.get("wins",[0,0])],["折损人数",stats.get("losses",[0,0])],["现有兵力",[war.states[a].army,war.states[b].army]]]
-		_label("分国战绩自开始记载时累计，早期伤亡仅列合计。",590,39,16,FAINT)
+		var seat: String = war.council.at_front(war,front)
+		if seat!="":
+			var s: Dictionary = war.council.camps[seat]
+			_label("%s围%s　围军 %d　驻军 %d　城防 %d%%　第 %d 轮" % [s.a,_game.region.place(seat).name,s.men,war.garrisons[seat].men,s.wall,s.rounds+1],590,39,16,FAINT)
+		else:
+			_label("分国战绩自开始记载时累计，早期伤亡仅列合计。",590,39,16,FAINT)
 	else:
 		var days := floori(maxf(0.0,_world.clock_min-war.treaties[_item].since)/1440.0)
 		_title(_group+"　 /　"+("盟情" if kind == "ally" else "贸易往来"),a+"　与　"+b,"缔约已有 %d 日" % days)

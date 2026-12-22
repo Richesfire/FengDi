@@ -71,13 +71,14 @@ func _run() -> void:
 			and g.add("w_arrow_t1", 15) and g.add("qin_body_t2"), "测试同名与开封散件")
 	await _tap(KEY_I)
 	await create_timer(.36).timeout
-	check(_book._slots.size() == 10 and not _book.find_child("Tab_worn", true, false), "六处衣甲和四个携行位同屏")
+	check(_book._slots.size() == 11 and _book._slots.has("马甲") and not _book.find_child("Tab_worn", true, false), "六处衣甲、四个携行位和独立马甲位同屏")
 	for slot in _book._slots:
 		var tile := _book._slots[slot] as Button
 		var rect := tile.get_global_rect()
 		check(tile.is_visible_in_tree() and rect.position.x > _book._list.get_global_rect().end.x
 				and rect.end.y < root.size.y and rect.end.x < root.size.x, "格位在左栏外可见 " + slot)
 	await _shot("KitAll")
+	await _test_barding()
 	var dry := g.snapshot()
 	await _drag_item("Item_qin_helm_t3", "SlotBody")
 	await _drag_item("Item_w_spear_t2", "SlotShoulders")
@@ -182,3 +183,37 @@ func _run() -> void:
 	print("[拾取] 核对 ", _checks, " 项，失败 ", _errors)
 	print("[拾取] ", "PASS" if _errors==0 else "FAIL")
 	quit(0 if _errors==0 else 1)
+
+
+func _test_barding() -> void:
+	var g := _game.gear
+	var before := g.snapshot()
+	var light := "ma_bard_t2"
+	var heavy := "ma_bard_t4"
+	var worn := "Model/ma/Skeleton3D/HorseBarding"
+	var horse := _world.get_node_or_null("Horse")
+	if not check(horse != null, "玩家坐骑已就绪"):
+		return
+	var base := g.weight()
+	var defense := g.incoming()
+	var weapon := g.primary()
+	check(g.add(light) and g.add(heavy), "行囊接收两套测试马甲")
+	await _click("SlotBarding")
+	check(_book._filter=="mount" and _book._items.has(light) and _book._items.has(heavy), "空马甲位筛选车马鞍具")
+	await _click("Item_"+heavy)
+	check(_book._preview.shows_mount() and not _book._preview._actor.visible and not horse.has_node(worn), "马甲只在预览马显示")
+	await _shot("BardingBag")
+	await _drag_item("Item_"+heavy,"SlotBody")
+	check(not g.worn(heavy) and g.worn("qin_body_t2"), "马甲不能拖到身甲格")
+	await _drag_item("Item_"+heavy,"SlotBarding")
+	check(g.worn(heavy) and g.barding().get("body")==48 and is_equal_approx(g.weight(),base+g.piece_weight(light))
+			and is_equal_approx(g.incoming(),defense) and g.primary()==weapon, "马甲由马承重，不影响人物防护与武器")
+	check(horse.has_node(worn) and horse.get_node(worn).get_meta("horse_barding_id","")==heavy, "实景坐骑同步重甲")
+	await _drag_item("Item_"+light,"Fitting")
+	check(g.worn(light) and g.bag.count(heavy)==1 and not g.worn(heavy) and horse.has_node(worn)
+			and horse.get_node(worn).get_meta("horse_barding_id","")==light,"替换马甲，旧甲归包")
+	await _drag_item("SlotBarding","Rows")
+	check(not g.worn(light) and g.bag.count(light)==1 and not horse.has_node(worn),"马甲拖回行囊，坐骑卸甲")
+	check(g.take_loose(light) and g.take_loose(heavy) and g.snapshot()==before,"测试后行囊完全复原")
+	await _click("Filter0")
+	await _frames(4)

@@ -1,5 +1,5 @@
 extends SceneTree
-## 只在导出时运行。将 12 号试装网格拍成透明图标，游戏中直接读图，不实例化试装场景。
+## 人甲和马甲直接拍摄源网格。游戏内读取同一份透明缩略图，不为每一行创建试装场景。
 ## godot --path game --script res://tools/bake_armor_icons.gd -- ren_outfit.res 输出目录
 var _view := SubViewport.new()
 var _cam := Camera3D.new()
@@ -7,6 +7,8 @@ var _piece := MeshInstance3D.new()
 var _icons := SpriteFrames.new()
 var _mat := StandardMaterial3D.new()
 var _library: MeshLibrary
+var _barding: MeshLibrary
+var _leather: Material
 
 
 func _initialize() -> void:
@@ -23,6 +25,16 @@ func _run() -> void:
 	if not _library:
 		quit(2)
 		return
+	# 全量重建优先使用同批马甲。独立重出人甲图标时保留游戏中已安装的马甲。
+	var barding_path := args[1].path_join("ma_barding.res")
+	if not FileAccess.file_exists(barding_path):
+		barding_path = "res://assets/actors/ma_barding.res"
+	_barding = load(barding_path) as MeshLibrary
+	if not _barding or _library.find_item_by_name("qin_body_t4") < 0:
+		push_error("缺少马甲或共用的漆革图集")
+		quit(2)
+		return
+	_leather = _library.get_item_mesh(_library.find_item_by_name("qin_body_t4")).surface_get_material(0)
 	DirAccess.make_dir_recursive_absolute(args[1])
 	_view.size = Vector2i(288,288)
 	_view.transparent_bg = true
@@ -50,13 +62,15 @@ func _run() -> void:
 	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat.roughness = .68
 	_icons.remove_animation(&"default")
-	var sheet := Image.create_empty(6*96, 6*96, false, Image.FORMAT_RGBA8)
-	var kinds := ["helm", "body", "shoulder", "arm", "boot", "cloth"]
+	var sheet := Image.create_empty(6*96, 7*96, false, Image.FORMAT_RGBA8)
+	var kinds := ["helm", "body", "shoulder", "arm", "boot", "cloth", "bard"]
 	for i in kinds.size():
 		for tier in range(1,7):
 			if kinds[i] == "shoulder" and tier < 4:
 				continue
-			var id := "qin_%s_t%d" % [kinds[i],tier]
+			if kinds[i] == "bard" and tier not in [2,4]:
+				continue
+			var id := ("ma_bard_t%d" % tier) if kinds[i] == "bard" else ("qin_%s_t%d" % [kinds[i],tier])
 			var pic := await _render(id, kinds[i])
 			if pic == null or pic.get_used_rect().size.x < 18:
 				push_error("衣装无有效轮廓："+id)
@@ -70,6 +84,7 @@ func _run() -> void:
 			_icons.add_animation(id)
 			_icons.add_frame(id,tex)
 	_icons.set_meta("outfit_sha256", FileAccess.get_sha256(args[0]))
+	_icons.set_meta("barding_sha256", FileAccess.get_sha256(barding_path))
 	var err := ResourceSaver.save(_icons, args[1].path_join("armor_icons.res"), ResourceSaver.FLAG_COMPRESS)
 	sheet.save_png(args[1].path_join("armor_icons.png"))
 	print("[衣甲图标] ",_icons.get_animation_names().size()," 件；写入 ",err)
@@ -81,12 +96,15 @@ func _render(id: String, kind: String) -> Image:
 	var bounds := AABB()
 	var side := kind in ["shoulder","arm","boot","cloth"]
 	var rot := Basis(Vector3.RIGHT, .23) * Basis(Vector3.UP, -.82 if side else -.38)
+	var library := _barding if kind == "bard" else _library
+	if kind == "bard":
+		rot = Basis(Vector3.RIGHT, .19) * Basis(Vector3.UP, 1.02)
 	var first := true
 	for name_: String in [id,id+"_skirt"] if kind == "body" else [id]:
-		var index := _library.find_item_by_name(name_)
+		var index := library.find_item_by_name(name_)
 		if index < 0:
 			return null
-		var source := _library.get_item_mesh(index)
+		var source := library.get_item_mesh(index)
 		var arr := source.surface_get_arrays(0)
 		var points: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var normals: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
@@ -116,7 +134,7 @@ func _render(id: String, kind: String) -> Image:
 		arr[Mesh.ARRAY_WEIGHTS] = null
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
 		# 图标用和实装一致的浮雕、旧铜与编绳。拍摄前同步旋转切线。
-		var material := source.surface_get_material(0) as StandardMaterial3D
+		var material := (_leather if kind == "bard" else source.surface_get_material(0)) as StandardMaterial3D
 		mesh.surface_set_material(mesh.get_surface_count()-1,material if material and material.albedo_texture else _mat)
 	_piece.mesh = mesh
 	_cam.position = bounds.get_center() + Vector3.BACK * 3

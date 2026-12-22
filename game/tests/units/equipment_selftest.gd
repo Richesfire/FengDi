@@ -81,11 +81,19 @@ func _signature() -> void:
 		ok(e.has_method(fn), "有扩展函数 %s" % fn)
 
 
-# 2) 读表：30 件护甲 + 21 件武器
+# 2) 按实际用途分开检查人物、坐骑与随身物品
 func _load() -> void:
 	var e := Equip.new()
 	ok(e.load_tables(DATA), "load_tables(equipment.json) 成功")
-	ok(e.item_count() == 56, "共 56 件（护甲 33 + 武器 22 + 杂物 1，实际 %d）" % e.item_count())
+	ok(e.item_count() == 58, "共 58 件（人甲 33 + 马甲 2 + 武器 22 + 杂物 1，实际 %d）" % e.item_count())
+	var rider := soldier(1)
+	for barding in ["ma_bard_t2", "ma_bard_t4"]:
+		var part := e.get_item(barding)
+		ok(part.get("slot") == Equip.MOUNT_SLOT and part.get("kind") == "armor", "坐骑装备独立槽 " + barding)
+		ok(e.equip(rider, Equip.MOUNT_SLOT, barding) and item_in(e,rider,Equip.MOUNT_SLOT) == part, "穿马甲 " + barding)
+		ok(near(e.total_weight(rider),0,.001) and near(e.armor_value(rider,"身"),0,.001) and e.check_strength(rider).ok,
+				"马甲不增加骑手防护、负重和力量门槛")
+	ok(e.unequip(rider, Equip.MOUNT_SLOT) and item_in(e,rider,Equip.MOUNT_SLOT).is_empty(), "可单独卸马甲")
 	ok(e.has_item("qin_body_t4"), "有 qin_body_t4（秦·札甲）")
 	ok(e.has_item("w_sword_t1"), "有 w_sword_t1")
 	ok(not e.has_item("没有这件"), "没有的 id → has_item false")
@@ -263,7 +271,9 @@ func _save_roundtrip() -> void:
 
 	var q := Equip.new()
 	q.from_dict(JSON.parse_string(JSON.stringify(d)))
-	ok(q.item_count() == 56, "往返后 56 件（实际 %d）" % q.item_count())
+	ok(q.item_count() == e.item_count(), "往返后件数保持一致")
+	for id in ["ma_bard_t2","ma_bard_t4"]:
+		ok(not q.get_item(id).is_empty() and q.get_item(id)==e.get_item(id), "马甲逐项往返 " + id)
 	ok(q.get_item("qin_body_t6") == e.get_item("qin_body_t6"), "往返后 qin_body_t6 一字不差")
 
 	var empty := Equip.new()

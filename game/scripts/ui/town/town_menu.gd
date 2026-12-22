@@ -4,7 +4,7 @@ signal chosen(page: String)
 signal dismissed
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const OPTIONS := [
-	["official", "会见当地长官", "军籍与驿传"],
+	["official", "会见当地长官", "军籍 · 攻守 · 外交"],
 	["market", "集市", "买卖与换装"],
 	["forge", "铁匠铺", "试装与打造"],
 	["tavern", "酒肆", "结识与邀约"],

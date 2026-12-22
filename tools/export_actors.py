@@ -8,7 +8,10 @@ import json
 import struct
 import bpy
 
-model, stage = (Path(x).resolve() for x in sys.argv[sys.argv.index("--") + 1:])
+args = sys.argv[sys.argv.index("--") + 1:]
+if len(args) != 2 and not (len(args) == 3 and args[2] == "--character-only"):
+    raise ValueError("需要 model、临时目录，可加 --character-only")
+model, stage = (Path(x).resolve() for x in args[:2])
 stage.mkdir(parents=True, exist_ok=True)
 
 
@@ -124,6 +127,7 @@ collapse_fingers(arm, body, data["bones"])
 body.name = "Body"
 export(arm, body, "character")
 write_clips(stage / "character.glb", data)
-arm = open_rig("坐骑/11_*.blend", "ma")
-body = bpy.data.objects["FD_Ma_LOD0"]
-export(arm, body, "horse", True)
+if "--character-only" not in args:
+    arm = open_rig("坐骑/11_*.blend", "ma")
+    body = bpy.data.objects["FD_Ma_LOD0"]
+    export(arm, body, "horse", True)

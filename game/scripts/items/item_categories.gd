@@ -16,6 +16,8 @@ static func of(gear: Gear, id: String) -> String:
 		"bow", "crossbow", "throw", "arrows": return "ranged"
 		"shield": return "lining"
 	var slot := gear.slot(id)
+	if slot == Gear.Equip.MOUNT_SLOT:
+		return "mount"
 	if slot == "内衬":
 		return "lining"
 	if slot != "杂":

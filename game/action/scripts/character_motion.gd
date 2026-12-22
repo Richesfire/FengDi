@@ -1,11 +1,12 @@
 extends RefCounted
 
 const REFINED: AnimationLibrary = preload("res://action/animations/ias_refined.res")
-const CLIPS = {
-	&"idle_empty": preload("res://action/animations/idle_empty.tres"),
-	&"hit_empty": preload("res://action/animations/hit_empty.tres"),
-	&"hit_weapon": preload("res://action/animations/hit_weapon.tres"),
-}
+const HIT_WEAPON := preload("res://action/animations/hit_weapon.tres")
+
+
+static func _original(clip: StringName) -> Animation:
+	return HIT_WEAPON if clip == &"hit_weapon" else REFINED.get_animation(clip)
+
 
 static func install(ap: AnimationPlayer) -> AnimationLibrary:
 	var library := ap.get_animation_library(&"").duplicate(false) as AnimationLibrary
@@ -14,12 +15,12 @@ static func install(ap: AnimationPlayer) -> AnimationLibrary:
 		if library.has_animation(clip):
 			library.remove_animation(clip)
 		library.add_animation(clip, REFINED.get_animation(clip))
-	for clip in CLIPS:
+	for clip: StringName in [&"hit_empty", &"hit_weapon"]:
 		if library.has_animation(clip):
 			library.remove_animation(clip)
-		var local := CLIPS[clip].duplicate() as Animation
+		var local := _original(clip).duplicate() as Animation
 		if clip == &"hit_empty":
-			_blend_back_to_guard(local, ap.get_animation(&"s_idle_weapon"))
+			_blend_back_to_guard(local, library.get_animation(&"s_idle_weapon"))
 		library.add_animation(clip, local)
 	ap.remove_animation_library(&"")
 	ap.add_animation_library(&"", library)
@@ -114,7 +115,7 @@ static func _blend_back_to_guard(anim: Animation, idle: Animation) -> void:
 		var target := idle.find_track(anim.track_get_path(track), kind)
 		if target < 0:
 			continue
-		var begin := anim.length - 0.18
+		var begin := maxf(0.0, anim.length - 0.18)
 		if kind == Animation.TYPE_POSITION_3D:
 			anim.position_track_insert_key(track, begin, anim.position_track_interpolate(track, begin))
 			anim.position_track_insert_key(track, anim.length, idle.position_track_interpolate(target, 0.0))
@@ -129,7 +130,7 @@ static func _blend_back_to_guard(anim: Animation, idle: Animation) -> void:
 # Blend the live pose into an instance-local clip. Never edit the source resource.
 static func capture(ap: AnimationPlayer, sk: Skeleton3D, clip: StringName, idle := "s_idle_weapon") -> void:
 	var anim := ap.get_animation(clip)
-	var original: Animation = CLIPS[clip]
+	var original := _original(clip)
 	# 受击尾帧回到本次手持的动作组。只改角色自己的副本，不累积上一次过渡。
 	if clip == &"hit_empty" and ap.has_animation(idle) and anim.get_meta("stance", "s_idle_weapon") != idle:
 		var next := original.duplicate() as Animation

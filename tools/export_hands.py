@@ -11,10 +11,8 @@ from mathutils import Matrix, Quaternion
 
 def export(folder, dest):
     record = {"rate": 24, "sources": {}, "clips": {}}
-    for index in ("05", "06", "07", "08", "14", "15", "16", "17"):
+    for index in ("05", "06", "07", "08", "14", "15", "16", "17", "18"):
         matches = list(folder.glob(index + "_*.blend"))
-        if index == "14" and not matches:
-            continue
         src, = matches
         bpy.ops.wm.open_mainfile(filepath=str(src), load_ui=False, use_scripts=False)
         scene = bpy.context.scene
@@ -33,10 +31,12 @@ def export(folder, dest):
         if record.setdefault("bones", names) != names:
             raise ValueError("指骨不匹配 " + src.name)
         for act in bpy.data.actions:
-            if act.name == "switch_shield" or act.name.startswith("演示_"):
+            if act.name.startswith("演示_"):
                 continue
             if act.name in record["clips"]:
                 raise ValueError("有重名动作 " + act.name)
+            if not act.slots or not act.slots[0]:
+                raise ValueError("缺少骨架动作槽 " + act.name)
             arm.animation_data.action = None
             for b in arm.pose.bones:
                 if b.bone.use_deform or b.name.startswith(("CTRL_", "FK_")):

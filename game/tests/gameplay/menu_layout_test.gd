@@ -291,7 +291,7 @@ func _bow_preview() -> void:
 func _gallery_checks() -> void:
 	var g := gallery
 	var model := g.figure
-	check(model.skeleton.get_bone_count()==50 and model._hands.get_animation_list().size()==232,"完整动作与指骨")
+	check(model.skeleton.get_bone_count()==50 and model._hands.get_animation_list().size()==245 and model._hands.has_animation("switch_shield") and model._hands.has_animation("fd_crossbow_reload"),"完整动作与指骨")
 	var touched := {}
 	for category in Figure.SETS.size():
 		g.select(category)

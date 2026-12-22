@@ -2,6 +2,7 @@ extends Node3D
 ## 战役和校场共用落点、实体外观、距离、朝向和遮挡检查。归属和存档由各自场景处理。
 const Rig := preload("res://action/scripts/carry_rig.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
+const Barding := preload("res://action/scripts/horse_barding.gd")
 const REACH := 2.3
 var models := {}
 var _hero: CharacterBody3D
@@ -117,6 +118,14 @@ static func _make(id: String, left := -1) -> Node3D:
 		view = bag
 	elif kind != "":
 		view = Rig._make(id)
+	elif id.begins_with("ma_bard_"):
+		var barding := MeshInstance3D.new()
+		barding.mesh = Barding.piece(id)
+		if not barding.mesh:
+			barding.free()
+			return null
+		barding.material_override = Barding.material()
+		view = barding
 	elif id.begins_with("misc_"):
 		var parcel := MeshInstance3D.new()
 		parcel.mesh = preload("res://assets/carry/parcel_linen.res")

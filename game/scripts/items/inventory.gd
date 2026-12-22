@@ -17,7 +17,7 @@ extends RefCounted
 const CATALOG := "res://data/generated/equipment.json"
 
 ## 槽位：护甲五件 + 武器四格（与 equipment.gd 一致；catalog 里也有一份，以 catalog 为准）
-const DEFAULT_SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
+const DEFAULT_SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4", "马甲"]
 const WEAPON_SLOTS := ["武1", "武2", "武3", "武4"]
 
 var stock: Dictionary = {}       # item_id -> 可分配件数（不含穿在身上的）

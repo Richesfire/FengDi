@@ -206,6 +206,7 @@ func _contact(facing: Vector3) -> bool:
 		var sample := start.lerp(point, float(i) / steps)
 		_query.transform = Transform3D(Basis.IDENTITY, sample)
 		var best: CharacterBody3D
+		var struck: CharacterBody3D
 		var nearest := INF
 		for hit in _actor.get_world_3d().direct_space_state.intersect_shape(_query, 12):
 			var contact := hit.collider as CollisionObject3D
@@ -213,10 +214,7 @@ func _contact(facing: Vector3) -> bool:
 				if (contact.collision_layer & MOUNT_CHEST) == 0:
 					continue
 				contact = contact.get_parent() as CharacterBody3D
-			var other := contact as CharacterBody3D
-			if kind == "brace" and other and other.is_in_group("horse"):
-				# 玩家坐骑有独立实体。只把实际撞在枪尖上的在乘战马归给骑手。
-				other = other.get("rider") as CharacterBody3D
+			var other := Trace.recipient(contact)
 			if not other or not Trace.foe(_actor, other) or (other.has_method("is_dead") and other.is_dead()):
 				continue
 			var delta := other.global_position - _actor.global_position
@@ -227,13 +225,14 @@ func _contact(facing: Vector3) -> bool:
 				continue
 			if delta.length_squared() < nearest:
 				best = other
+				struck = contact as CharacterBody3D
 				nearest = delta.length_squared()
 		if best:
 			var value := 5.0 if kind == "kick" else 6.5
 			if stance():
 				var closing := (Trace.motion(_actor) - Trace.motion(best)).dot(facing)
 				value = _amount * clampf(1.0 + closing * 0.105, 1.1, 3.0)
-			best.take_damage(value, kind, _actor)
+			Trace.damage(best, struck, sample, value, kind, _actor)
 			if not stance() and best.has_method("stagger"):
 				best.stagger(facing, kind == "kick")
 			return true

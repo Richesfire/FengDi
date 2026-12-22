@@ -15,6 +15,7 @@ var fronts := {}
 var history := {}
 var treaties := {}
 var fiefs := []
+var council := preload("res://scripts/world/war_council.gd").new()
 var reports: Array = []
 var allegiance := ""
 var renown := 0
@@ -50,6 +51,8 @@ func initialize() -> void:
 	history.clear()
 	treaties.clear()
 	fiefs.clear()
+	council.camps.clear()
+	council.pending.clear()
 	_links.clear()
 	_active_country = "#"
 	var index := _region.seats()
@@ -182,7 +185,7 @@ func hostile(a: String, b: String) -> bool:
 func attitude(nation: String) -> String:
 	if nation == "":
 		return "无主"
-	if nation == allegiance:
+	if nation == allegiance or treaties.get(pair(allegiance,nation),{}).get("kind","")=="ally":
 		return "友军"
 	if hostile(allegiance, nation) or relation.get(nation, 0) <= -30:
 		return "敌对"
@@ -196,6 +199,8 @@ func serve(nation: String) -> bool:
 	allegiance = nation
 	if nation == "":
 		fiefs.clear()
+		council.pending.clear()
+		for camp: Dictionary in council.camps.values(): camp.joined = false
 	_news("军籍", nation if nation != "" else previous, "", "投效" + nation if nation != "" else "离开" + previous,
 			"此后与所效力势力的敌军交战。" if nation != "" else "已解下军籍，恢复自由身份。", true)
 	return true
@@ -268,12 +273,14 @@ func advance(minutes: float) -> void:
 			if state.local >= Clock.DAY - 0.00000001:
 				state.local = 0.0
 				_muster(state)
+		# 同一时刻多条战线按顺序结算，刚刚易主的城不能被下一条战线立刻再打一遍。
+		var resolved := {}
 		for link: String in _active:
 			var front: Dictionary = fronts[link]
 			front.phase += step
 			if front.phase >= TURN - 0.00000001:
 				front.phase = 0.0
-				_turn(front)
+				_turn(front,resolved)
 		remaining -= step
 	_event_minute = -1.0
 
@@ -282,11 +289,15 @@ func _muster(state: Dictionary) -> void:
 	state.turn += 1
 	if state.seats.is_empty():
 		return
-	state.army = mini(state.cap, state.army + 2 + mini(4, state.seats.size()))
+	var deployed := 0
+	for s: Dictionary in council.camps.values():
+		if s.a==owner(state.seats[0]): deployed += s.men
+	state.army = mini(state.cap-deployed, state.army + 2 + mini(4, state.seats.size()))
 	state.morale = mini(75, state.morale + 1)
 	for id: String in state.seats:
 		var g: Dictionary = garrisons[id]
-		g.men = mini(g.cap, g.men + 1)
+		if not council.camps.has(id):
+			g.men = mini(g.cap, g.men + 1)
 	revision += 1
 
 
@@ -310,12 +321,12 @@ func _nearest_seat(state: Dictionary, from: String) -> String:
 	return target
 
 
-func _turn(f: Dictionary) -> void:
+func _turn(f: Dictionary, resolved := {}) -> void:
 	f.round += 1
 	var a: Dictionary = states[f.a]
 	var b: Dictionary = states[f.b]
 	if a.seats.is_empty() or b.seats.is_empty():
-		f.war = false
+		if f.war: _peace(f)
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([f.a, f.b, int(f.round), 209])
@@ -323,7 +334,7 @@ func _turn(f: Dictionary) -> void:
 		if f.truce > 0:
 			f.truce -= 1
 			return
-		if int(f.round) % 15 != 0:
+		if treaties.has(pair(f.a,f.b)) or int(f.round) % 15 != 0:
 			return
 		var other: String = f.b if f.a == "秦" else f.a
 		var weight := 0.44
@@ -345,6 +356,11 @@ func _turn(f: Dictionary) -> void:
 	if f.engaged >= 15 or (f.engaged > 3 and mini(a.morale, b.morale) < 20):
 		_peace(f)
 		return
+	var invested := council.at_front(self,f)
+	if invested != "":
+		resolved[invested] = true
+		council.turn(self,invested)
+		return
 	var bias := float(a.army) / maxf(1.0, float(a.army + b.army))
 	var attack: String = f.a if rng.randf() < clampf(bias, 0.22, 0.78) else f.b
 	var defend: String = f.b if attack == f.a else f.a
@@ -353,6 +369,8 @@ func _turn(f: Dictionary) -> void:
 	if source.army < 8:
 		return
 	var id := _nearest_seat(dest, source.home)
+	if council.camps.has(id) or resolved.has(id): return
+	resolved[id] = true
 	var g: Dictionary = garrisons[id]
 	var town := _region.place(id)
 	var send := mini(source.army, rng.randi_range(18, 36))
@@ -388,11 +406,14 @@ func _turn(f: Dictionary) -> void:
 			tag = "易主"
 			body += "当地募兵沿用原乡兵种。"
 	_news(tag, attack, defend, title, town.name + " · " + body)
+	if win and g.owner == defend and g.men > 0 and source.army>=24 and attack!="匈奴":
+		council.start(self,id,attack,false)
 	if dest.seats.is_empty():
 		_peace(f)
 
 
 func _peace(f: Dictionary) -> void:
+	council.lift(self,council.at_front(self,f))
 	f.war = false
 	f.truce = 8
 	_news("停战", f.a, f.b, "%s与%s停战" % [f.a, f.b], "两军收兵，巡队不再因这场战争主动交战。")
@@ -404,8 +425,13 @@ func capture(id: String, by: String) -> bool:
 	var g: Dictionary = garrisons[id]
 	var old: Dictionary = states[g.owner]
 	var next: Dictionary = states[by]
+	council.lift(self,id)
+	council.pending.erase(id)
 	old.seats.erase(id)
 	old.towns -= 1
+	if old.seats.is_empty():
+		for post: String in council.camps.keys():
+			if council.camps[post].a==g.owner: council.lift(self,post)
 	if old.home == id and not old.seats.is_empty():
 		old.home = old.seats[0]
 	next.seats.append(id)
@@ -450,6 +476,8 @@ func snapshot() -> Dictionary:
 	for link: String in fronts:
 		var f: Dictionary = fronts[link]
 		stored.fronts[link] = [f.war, f.round, f.phase, f.engaged, f.truce, f.last, f.casualties]
+	if not council.camps.is_empty(): stored["camps"] = council.camps.duplicate(true)
+	if not council.pending.is_empty(): stored["pending"] = council.pending.duplicate()
 	return stored
 
 
@@ -553,7 +581,7 @@ func restore(data: Variant) -> bool:
 	_order = int(data.order)
 	renown = int(data.renown)
 	allegiance = data.allegiance
-	return true
+	return council.read(self,data)
 
 
 func apply_ownership() -> void:

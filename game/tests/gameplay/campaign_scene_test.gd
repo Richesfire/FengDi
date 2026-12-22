@@ -529,7 +529,7 @@ func _four_slots() -> void:
 	await _click("Filter"+str(Book.FILTERS.keys().find("lining")))
 	check(_book._items.is_empty() and _game.gear.worn("w_arrow_t1") and _game.gear.worn("w_shield_t1"),"已携行的箭袋与盾只在格位显示")
 	await _click("Carry4")
-	check(_book._filter=="" and _book.selected=="w_bow_t1" and _book._slots.size()==10 and _book._slots["武4"].get_meta("chosen",false),"第四携行位跨分类定位弓并保留十格")
+	check(_book._filter=="" and _book.selected=="w_bow_t1" and _book._slots.size()==11 and _book._slots["武4"].get_meta("chosen",false),"第四携行位跨分类定位弓并保留十一格")
 	await _shot("FourSlots")
 	var in_bag := _game.gear.snapshot()
 	await _mouse(MOUSE_BUTTON_WHEEL_UP, Vector2(670,320))
@@ -583,7 +583,23 @@ func _store_dressing() -> void:
 	var money := _game.money.gold
 	await _store()
 	var p := _book.trade
-	check(p._slots.size()==10 and p.find_children("PrimaryBand","",true,false).size()==1, "两份清单只用一列共同分类")
+	check(p._slots.size()==11 and p._slots.has("马甲") and p.find_children("PrimaryBand","",true,false).size()==1, "两份清单共用一列分类和独立马甲位")
+	await _click("SlotBarding",p)
+	var bard := "ma_bard_t2"
+	var path := "ma/Skeleton3D/HorseBarding"
+	check(p._keys[p._filter]=="mount" and p.find_child("Item_"+bard,true,false)!=null,"马甲位直达车马分类")
+	await _shop_drag("Item_"+bard,"SlotHead")
+	check(not p.order.dirty(),"马甲不能穿到人物身上")
+	await _shop_drag("Item_"+bard,"SlotBarding")
+	check(p.order.outfit.worn(bard) and p._model.shows_mount() and p.order.quote().net==-g.price(bard)
+			and not g.worn(bard),"马甲试穿与真实货款分开")
+	await _shot("TradeBarding")
+	await _click("Pose",p)
+	check(p._model.shows_mount() and not p._model._horse.has_node(path) and p.order.outfit.worn(bard),"裸马对照不动订单")
+	await _click("Pose",p)
+	check(p._model._horse.has_node(path),"恢复马甲对照")
+	await _shop_drag("SlotBarding","Store")
+	check(not p.order.dirty() and not p._model.shows_mount() and p._model._actor.visible,"拖回撤单，预览重新显示人物")
 	await _click("TradeFilter"+str(p._keys.find("armor")),p)
 	check(p.find_child("Item_qin_helm_t2",true,false)!=null and p.find_child("Bag_qin_body_t1",true,false)!=null
 			and p.find_child("Item_w_bow_t1",true,false)==null and p.find_child("Bag_w_greatsword_t1",true,false)==null,

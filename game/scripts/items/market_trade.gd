@@ -335,6 +335,8 @@ func quote() -> Dictionary:
 		if is_loose_item(id):
 			pieces += incoming + outgoing
 			weight += float(_game.gear.table.get_item(id).weight) * delta
+	# 货单按买卖数量增减随身重量。已穿在马上的一件须另计，试卸、替换和原件出售时反向调整。
+	weight += float(_game.gear.barding().get("weight",0.0)) - float(outfit.barding().get("weight",0.0))
 	var balance := _game.money.gold + total
 	weight += _game.money.wallet_weight(maxi(balance, 0))
 	var changed := equipment_changed()

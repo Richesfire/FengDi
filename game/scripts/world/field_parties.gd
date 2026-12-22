@@ -74,6 +74,14 @@ func status(row: Dictionary) -> String:
 	return _war.attitude(row.country)
 
 
+func allied_aid(row: Dictionary, target: Dictionary) -> bool:
+	var side := _war.allegiance
+	if side=="" or row.country=="" or target.country=="" or row.country==target.country:
+		return false
+	return _war.treaties.get(_war.pair(side,row.country),{}).get("kind","")=="ally" \
+			and _war.hostile(side,target.country) and not _war.treaties.has(_war.pair(row.country,target.country))
+
+
 func rivals(a: Dictionary, b: Dictionary) -> bool:
 	if a.country == "" or b.country == "":
 		return a.country != b.country

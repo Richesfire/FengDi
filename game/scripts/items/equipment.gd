@@ -14,7 +14,8 @@ const DATA := "res://data/generated/equipment.json"
 ## 槽位：护甲六件（披膊独立）+ 武器四格（04 §2，可任意搭配，弓要另占一格放箭）
 const ARMOR_SLOTS := ["头", "身", "肩", "手", "腿", "内衬"]
 const WEAPON_SLOTS := ["武1", "武2", "武3", "武4"]
-const SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4"]
+const MOUNT_SLOT := "马甲"
+const SLOTS := ["头", "身", "肩", "手", "腿", "内衬", "武1", "武2", "武3", "武4", MOUNT_SLOT]
 const PARTS := ["head", "body", "leg"]
 
 const STR_SHORT_ARMOR_MULT := 0.6     # 04 §6：力量不足 → 该部位 ×0.6
@@ -59,8 +60,8 @@ func load_tables(path: String = DATA) -> bool:
 			bad += 1
 			continue
 		if kind == "":
-			kind = _ARMOR if ARMOR_SLOTS.has(slot) else _WEAPON
-		if kind == _ARMOR and not ARMOR_SLOTS.has(slot):
+			kind = _ARMOR if ARMOR_SLOTS.has(slot) or slot == MOUNT_SLOT else _WEAPON
+		if kind == _ARMOR and not ARMOR_SLOTS.has(slot) and slot != MOUNT_SLOT:
 			printerr("[equip] load_tables: 护甲 %s 槽位「%s」 不认识" % [id, slot])
 			bad += 1
 			continue
@@ -161,6 +162,8 @@ func total_weight(soldier: Dictionary) -> float:
 	var eq := _equip_of(soldier, false)
 	var total := 0.0
 	for slot in SLOTS:
+		if slot == MOUNT_SLOT:
+			continue
 		var id := str(eq.get(slot, ""))
 		if id == "" or not _items.has(id):
 			continue
@@ -176,6 +179,8 @@ func check_strength(soldier: Dictionary) -> Dictionary:
 	var need := 0
 	var short: Array = []
 	for slot in SLOTS:
+		if slot == MOUNT_SLOT:
+			continue
 		var id := str(eq.get(slot, ""))
 		if id == "" or not _items.has(id):
 			continue

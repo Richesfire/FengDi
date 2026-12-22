@@ -56,6 +56,7 @@ var _index := {}
 var _selection := ""
 var _source := ""
 var _stowed := true
+var _bare_horse := false
 var _wing := 0
 var _mid := 0
 var _bottom := 0
@@ -261,6 +262,8 @@ func _build_figure(angle: float) -> void:
 	_model = Preview.new()
 	_model.name = "TradeFitting"
 	_model.large = true
+	# 横向转马时头尾也要留在两列格位之间。
+	_model.mount_frame = 3.72
 	_model._angle = angle
 	add_child(_model)
 	Ink.at(_model,_wing+18,65,width-36,_bottom-224)
@@ -427,10 +430,11 @@ func _comparison(id: String, zone: String) -> String:
 		return "%s　·　每件 %d 钱　负重 %.2f\n%s" % [item.name,price,item.weight,item.description]
 	var info := "%s　%s　·　每%s %d 钱" % [order.title(id),_book.TIER[item.tier],"袋" if Profile.capacity(id)>0 else "件",price]
 	if item.kind == "armor":
-		info += "\n护头 %d　护身 %d　护腿 %d" % [item.head,item.body,item.leg]
+		info += "\n" + Inventory.protection(item)
 		if current != "" and current != id:
 			var old := order.outfit.table.get_item(current)
-			info += "\n比%s　护头 %+d　护身 %+d　护腿 %+d" % [order.title(current),item.head-old.head,item.body-old.body,item.leg-old.leg]
+			var line := "\n比%s　马首 %+d　马身 %+d　马腿 %+d" if item.slot == Gear.Equip.MOUNT_SLOT else "\n比%s　护头 %+d　护身 %+d　护腿 %+d"
+			info += line % [order.title(current),item.head-old.head,item.body-old.body,item.leg-old.leg]
 	elif Profile.capacity(id)>0:
 		if zone == BAG:
 			info += "\n%d 袋共 %d 支　下一袋 %d / %d 支" % [order.owned(id),order.owned_arrows(id),order.piece_at(id,zone).left,Profile.capacity(id)]
@@ -438,6 +442,8 @@ func _comparison(id: String, zone: String) -> String:
 			info += "\n这袋余 %d / %d 支" % [order.piece_at(id,zone).left,Profile.capacity(id)]
 	else:
 		info += "\n"+order.outfit.effect_text(id)
+	if item.slot == Gear.Equip.MOUNT_SLOT:
+		return info + "\n重量 %.2f　·　装备后由坐骑负担" % item.weight
 	info += "\n需力量 %d　负重 %.2f" % [item.strength,order.outfit.piece_weight(id,order.piece_at(id,zone).left)]
 	if int(item.strength) > int(order.outfit.hero.strength):
 		info += "　力量不足，穿戴后步速降低"
@@ -450,17 +456,14 @@ func _build_slots() -> void:
 	var width := _slots_layer.size.x
 	var h := _slots_layer.size.y
 	var slot_scale := minf(.93,minf((h-10)/490.0,width/510.0))
-	for i in 10:
-		var armor := i < 6
-		var k := i if armor else i-6
-		var key: String = Inventory.ARMOR.keys()[k] if armor else Gear.SLOTS[k]
-		var title: String = Inventory.SLOT_NAMES[key] if armor else "携行 "+str(k+1)
-		var node_name: String = Inventory.ARMOR[key] if armor else "Carry"+str(k+1)
-		var x := 11.0 if armor else width-11.0-80.0*slot_scale
-		var y := h * (k+.5) / (6.0 if armor else 4.0) - 39.0*slot_scale
+	for cell: Dictionary in Inventory.slot_layout():
+		var key: String = cell.key
+		var x := 11.0 if cell.body else width-11.0-80.0*slot_scale
+		var count := Inventory.ARMOR.size() if cell.body else Gear.SLOTS.size()+1
+		var y: float = h * (cell.index+.5) / count - 39.0*slot_scale
 		var item: String = order.outfit.hero.equip.get(key,"")
-		var button := Inventory.slot_button(_book,_slots_layer,node_name,title,Vector2(x,y).round(),
-				i if armor else 6,item,_slot_clicked.bind(key))
+		var button := Inventory.slot_button(_book,_slots_layer,cell.node,cell.caption,Vector2(x,y).round(),
+				cell.glyph,item,_slot_clicked.bind(key))
 		button.scale = Vector2.ONE*slot_scale
 		button.mouse_default_cursor_shape = CURSOR_DRAG if item != "" else CURSOR_POINTING_HAND
 		_slots[key] = button
@@ -474,6 +477,8 @@ func _slot_clicked(key: String) -> void:
 	var item: String = order.outfit.hero.equip.get(key,"")
 	if not item.is_empty():
 		_inspect(item,key)
+	elif key == Gear.Equip.MOUNT_SLOT:
+		_choose_filter(_keys.find("mount"))
 	elif key not in Gear.SLOTS and "armor" in _keys:
 		_choose_filter(_keys.find("lining" if key == "内衬" else "armor"))
 	else:
@@ -603,11 +608,16 @@ func _wear_selected() -> void:
 
 
 func _toggle_pose() -> void:
-	_stowed = not _stowed
+	if _model.shows_mount():
+		_bare_horse = not _bare_horse
+	else:
+		_stowed = not _stowed
 	_inspect(_selection,_source)
 
 
 func _inspect(id: String, source: String) -> void:
+	if id != _selection:
+		_bare_horse = false
 	_selection = id
 	_source = source
 	_book.selected = id
@@ -647,7 +657,7 @@ func _inspect(id: String, source: String) -> void:
 			worn[display_slot] = id
 			actual_slot = display_slot
 		_name.text = ("试看　" if from_list else "") + order.title(id)
-		var stats := gear.effect_text(id) if weapon else "护头 %d　护身 %d　护腿 %d" % [data.head,data.body,data.leg]
+		var stats := gear.effect_text(id) if weapon else Inventory.protection(data)
 		if Profile.capacity(id)>0:
 			preview_left = order.piece_at(id,source).left
 			var location := ("腰侧" if gear.quiver=="waist" else "后腰") if Profile.kind(id)=="arrows" else "背挂标枪袋"
@@ -655,7 +665,9 @@ func _inspect(id: String, source: String) -> void:
 			if not from_list and Profile.kind(id)=="throw" and gear.rack().count(id)>1:
 				stats = gear.ammo_caption(id,source) + "　·　此袋 %d 支" % preview_left
 		var meta := "需力量 %d　·　负重 %.2f" % [data.strength,gear.piece_weight(id,preview_left)]
-		if gear.hero.strength < data.strength:
+		if data.slot == Gear.Equip.MOUNT_SLOT:
+			meta = "重量 %.2f　·　装备后由坐骑负担" % data.weight
+		elif gear.hero.strength < data.strength:
 			meta += "　·　力量不足"
 		if from_list and dest.is_empty():
 			meta = "四格已满，拖到指定携行格替换"
@@ -665,6 +677,13 @@ func _inspect(id: String, source: String) -> void:
 		_use.disabled = not order.can_move(id,source,dest if from_list else BAG)
 		_use.text = "卸下" if not from_list else "选格位" if dest.is_empty() else "购入穿戴" if source == STORE and order.sold(id) == 0 else "穿戴"
 	_details.tooltip_text = _details.text
+	if gear.slot(preview_id) == Gear.Equip.MOUNT_SLOT:
+		_pose.text = "穿甲预览" if _bare_horse else "裸马对照"
+		_pose.tooltip_text = "比较坐骑穿甲前后的外观，不改变货单"
+		_model.fit_mount(worn,"" if _bare_horse else preview_id)
+		return
+	_bare_horse = false
+	_pose.tooltip_text = "切换手持与收挂预览，不改变实战状态"
 	_pose.text = "手持预览" if _stowed else "收挂预览"
 	if _stowed:
 		_model.fit(worn,"","",gear.quiver,gear.throw_bags(worn,actual_slot,preview_left))

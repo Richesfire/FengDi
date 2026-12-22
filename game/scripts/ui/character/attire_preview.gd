@@ -1,6 +1,10 @@
 extends Control
 ## 独立预览。只在换装或拖动时渲染一帧，试穿不修改玩家的背包和动作。
 const Outfit := preload("res://scripts/world/world_outfit.gd")
+const Barding := preload("res://action/scripts/horse_barding.gd")
+const SkinTools := preload("res://action/scripts/actor_skin.gd")
+const HUMAN_SIZE := Vector2i(510, 760)
+const MOUNT_SIZE := Vector2i(680, 584)
 const Rig := preload("res://action/scripts/carry_rig.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const MOVES := preload("res://action/animations/ias_single.res")
@@ -8,11 +12,14 @@ const POLE_MOVES := preload("res://action/animations/ias_pole.res")
 const TWO_POLE_MOVES := preload("res://action/animations/ias_polearm.res")
 const LANCE_MOVES := preload("res://action/animations/ias_lance.res")
 const EXTRA := preload("res://action/animations/ias_extra.res")
-const IDLE := preload("res://action/animations/idle_empty.tres")
+const BASE_MOTIONS := preload("res://action/animations/ias_refined.res")
 var _view: SubViewport
 var _actor: Node3D
+var _horse: Node3D
+var _horse_angle := -0.92
 var _drag := false
 var large := false
+var mount_frame := 3.02
 var _equipped := {}
 var _angle := -0.53
 var rig := Rig.new()
@@ -24,7 +31,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_DRAG
 	_view = SubViewport.new()
-	_view.size = Vector2i(510, 760)
+	_view.size = HUMAN_SIZE
 	_view.own_world_3d = true
 	_view.transparent_bg = true
 	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -60,9 +67,9 @@ func _ready() -> void:
 	var anim := _actor.get_node("AnimationPlayer") as AnimationPlayer
 	_anim = anim
 	var library := AnimationLibrary.new()
-	library.add_animation(&"idle", IDLE)
+	library.add_animation(&"idle", BASE_MOTIONS.get_animation("idle_empty"))
 	library.add_animation(&"side", MOVES.get_animation("dsj_idle_weapon"))
-	library.add_animation(&"back", anim.get_animation("s_idle_weapon"))
+	library.add_animation(&"back", BASE_MOTIONS.get_animation("s_idle_weapon"))
 	library.add_animation(&"pole", POLE_MOVES.get_animation("fd_pole_idle_weapon"))
 	library.add_animation(&"polearm", TWO_POLE_MOVES.get_animation("fd_polearm_idle_weapon"))
 	library.add_animation(&"lance", LANCE_MOVES.get_animation("fd_lance_idle_weapon"))
@@ -77,6 +84,13 @@ func _ready() -> void:
 
 
 func fit(garments: Dictionary, current := "", shield := "", quiver := "waist", bags := []) -> void:
+	if is_instance_valid(_horse) and _horse.visible:
+		_horse.hide()
+		_actor.show()
+		_view.size = HUMAN_SIZE
+		_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		_cam.position = Vector3(0, 1.24, 4.5)
+		queue_redraw()
 	_equipped = garments.duplicate()
 	Outfit.apply(_actor, _equipped, false)
 	var rack := []
@@ -106,8 +120,40 @@ func fit(garments: Dictionary, current := "", shield := "", quiver := "waist", b
 	_show_pose()
 
 
+## 只在第一次查看马甲时加载马，同一窗口内复用。切回人物时保留两边各自的旋转角。
+func fit_mount(garments: Dictionary, id: String) -> void:
+	_equipped = garments.duplicate()
+	if not is_instance_valid(_horse):
+		_horse = (load("res://action/assets/models/horse.glb") as PackedScene).instantiate()
+		_horse.name = "FittingHorse"
+		_view.add_child(_horse)
+		SkinTools.configure_horse(_horse.get_node("ma/Skeleton3D"))
+		var gait := _horse.get_node("AnimationPlayer") as AnimationPlayer
+		gait.play(&"idle")
+		gait.seek(gait.current_animation_length * .4, true)
+		gait.pause()
+	_actor.hide()
+	_horse.show()
+	if _view.size != MOUNT_SIZE:
+		_view.size = MOUNT_SIZE
+	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_cam.position = Vector3(0,1.83,5.0)
+	_cam.look_at(Vector3(0,1.05,0))
+	_cam.size = mount_frame
+	Barding.attach(_horse.get_node("ma/Skeleton3D"), id)
+	_show_pose()
+	queue_redraw()
+
+
+func shows_mount() -> bool:
+	return is_instance_valid(_horse) and _horse.visible
+
+
 func _show_pose() -> void:
-	_actor.rotation.y = _angle
+	if shows_mount():
+		_horse.rotation.y = _horse_angle
+	else:
+		_actor.rotation.y = _angle
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -116,12 +162,24 @@ func _gui_input(event: InputEvent) -> void:
 		_drag = event.pressed
 		accept_event()
 	elif event is InputEventMouseMotion and _drag:
-		_angle = wrapf(_angle + event.relative.x * 0.016, -PI, PI)
+		if shows_mount():
+			_horse_angle = wrapf(_horse_angle + event.relative.x * 0.016, -PI, PI)
+			queue_redraw()
+		else:
+			_angle = wrapf(_angle + event.relative.x * 0.016, -PI, PI)
 		_show_pose()
 		accept_event()
 
 
 func _draw() -> void:
+	if shows_mount():
+		var factor := minf(size.x / MOUNT_SIZE.x, size.y / MOUNT_SIZE.y)
+		var mid := size * .5 + Vector2.DOWN * (factor * MOUNT_SIZE.y * 1.02 / mount_frame)
+		var span := (.20 + absf(sin(_horse_angle)) * .24) * MOUNT_SIZE.x * factor * 3.02 / mount_frame
+		draw_set_transform(mid,0,Vector2(1,.14))
+		for i in range(12,0,-1):
+			draw_circle(Vector2.ZERO, span * i / 12.0, Color("0b0a0711"))
+		return
 	if large:
 		draw_set_transform(Vector2(size.x * .50, size.y * (.844 if _cam and _cam.fov>32 else .942)), 0, Vector2(1.0,.19))
 		for i in range(13,0,-1):

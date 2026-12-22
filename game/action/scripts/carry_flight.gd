@@ -95,14 +95,15 @@ static func clear_arc(actor: CharacterBody3D, target: CharacterBody3D, start: Ve
 		q.to = step(start, v, duration * float(i) / steps)
 		var hit := Shield.cast(space, q)
 		if not hit.is_empty():
-			return hit.collider == target or Trace.foe(actor, hit.collider)
+			return hit.collider == target or Trace.foe(actor, Trace.recipient(hit.collider))
 		q.from = q.to
 	return true
 
 
 static func resolve(hit: Dictionary, shooter: CharacterBody3D, amount: float,
 		velocity := Vector3.ZERO, prop: Mesh = null, kind := "") -> bool:
-	var body := hit.get("collider") as CharacterBody3D
+	var contact := hit.get("collider") as CharacterBody3D
+	var body := Trace.recipient(contact)
 	if not is_instance_valid(shooter) or not body or not Trace.foe(shooter, body):
 		return false
 	if body.has_method("is_dead") and body.is_dead():
@@ -112,7 +113,7 @@ static func resolve(hit: Dictionary, shooter: CharacterBody3D, amount: float,
 		body.on_projectile_block(hit.shield, hit.position)
 		return false
 	var before := float(body.health)
-	body.take_damage(amount, "projectile", shooter)
+	Trace.damage(body, contact, hit.position, amount, "projectile", shooter)
 	return body.health < before
 
 
@@ -166,10 +167,10 @@ func launch_at(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String,
 	global_basis = frame_for(_velocity.normalized(), _stretch)
 
 
-func _ray(a: Vector3, b: Vector3) -> Dictionary:
+func _ray(a: Vector3, b: Vector3, flight_step := 0.0) -> Dictionary:
 	_query.from = a
 	_query.to = b
-	return Shield.cast(get_world_3d().direct_space_state, _query)
+	return Shield.cast(get_world_3d().direct_space_state, _query, flight_step)
 
 
 func _physics_process(delta: float) -> void:
@@ -184,6 +185,7 @@ func sweep(delta: float) -> Dictionary:
 	if _life <= 0.0 or not is_instance_valid(_source):
 		return {"expired":true}
 	var start := global_position
+	var flight_step := 0.0 if _first else delta
 	if _first:
 		_first = false
 		if not _manual:
@@ -200,7 +202,7 @@ func sweep(delta: float) -> Dictionary:
 	else:
 		start += global_basis.x.normalized() * _reach
 	var goal := step(start, _velocity, delta)
-	var hit := _ray(start, goal)
+	var hit := _ray(start, goal, flight_step)
 	if not hit.is_empty():
 		_velocity += GRAVITY * delta * clampf(start.distance_to(hit.position) / maxf(0.00001, start.distance_to(goal)), 0.0, 1.0)
 		return hit

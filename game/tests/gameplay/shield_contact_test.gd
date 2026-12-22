@@ -236,7 +236,10 @@ func _watch() -> void:
 		await physics_frame
 	_check(guard.cover.active and guard.melee.guarding() and guard._animation.current_animation == Fighter.Cover.STEP
 			and guard.velocity.length() > 0.1 and guard.velocity.length() < guard.speed, "野战步兵举盾减速推进")
-	_check(_cast(guard, 1.29).has("shield"), "推进中可见的盾面也能挡箭")
+	var contact := _cast(guard, 1.29)
+	_check(contact.has("shield"), "推进中可见的盾面也能挡箭")
+	if contact.has("shield"):
+		_moving_contact(guard, contact.position)
 	var rng_state := guard._rng.state
 	for tick in 10:
 		guard.step(1.0 / 60.0, guard.point(), bow, false, true, ground)
@@ -261,6 +264,28 @@ func _watch() -> void:
 	guard.queue_free()
 	bow.queue_free()
 	await _frame(3)
+
+
+## 在真实持盾步态上重现人物胶囊追过上一物理步的箭尖，保留原命中位置和低射空隙。
+func _moving_contact(guard: Fighter, face: Vector3) -> void:
+	var space := guard.get_world_3d().direct_space_state
+	var axis := Vector3.BACK
+	var step := 1.0 / 60.0
+	var distance := -guard.velocity.dot(axis) * step
+	var start := face + axis * (distance * 0.90)
+	var q := PhysicsRayQueryParameters3D.create(start,start + axis * 0.7,Trace.BODY_MASK)
+	q.hit_from_inside = true
+	var raw := space.intersect_ray(q)
+	_check(distance > 0.01 and raw.get("collider") == guard and raw.position.is_equal_approx(start), "盾向前超过箭尖，箭尖已在移动胶囊内")
+	var hit := Shield.cast(space,q,step)
+	_check(hit.has("shield") and hit.collider==guard and face.distance_to(hit.position) < 0.001,
+			"移动盾扫过箭尖，仍按实际盾面落点拦截")
+	_check(not Shield.cast(space,q).has("shield") and not Shield.cast(space,q,step * 0.2).has("shield"),
+			"首次离手及不足以跨过箭尖的位移不向后借盾")
+	q.from.y = guard.global_position.y + 0.46
+	q.to = q.from + axis * 0.7
+	var low := Shield.cast(space,q,step)
+	_check(low.get("collider") == guard and not low.has("shield"), "补查移动时不扩大盾下覆盖")
 
 
 func _flight_steps() -> void:

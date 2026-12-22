@@ -283,6 +283,8 @@ func _spawn_horse_beside() -> void:
 	var h: Node3D = ps.instantiate()
 	h.name = "Horse"
 	add_child(h)
+	if h.has_method("apply_barding") and campaign != null:
+		h.apply_barding(str(campaign.gear.hero.get("equip", {}).get("马甲", "")))
 	var fwd := -player.global_transform.basis.z
 	var right := player.global_transform.basis.x
 	var pos := player.global_position + fwd * 1.2 + right * 2.0

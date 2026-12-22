@@ -1,7 +1,7 @@
 extends Node3D
 ## 招募场景只借用动作骨架。编队、移动、交谈及出城由外层管理。
 const CHARACTER := preload("res://action/assets/models/character.glb")
-const IDLE := preload("res://action/animations/idle_empty.tres")
+const BASE_MOTIONS := preload("res://action/animations/ias_refined.res")
 const CLOTH := [
 	[Color("90734e"), Color("74816e"), Color("877057")],
 	[Color("596e74"), Color("556c5a"), Color("6b6455")],
@@ -27,7 +27,7 @@ func setup(tier: int, variation: int) -> void:
 		_source = _body.mesh
 		_animation = model.get_node("AnimationPlayer")
 		var library := AnimationLibrary.new()
-		library.add_animation(&"idle", IDLE)
+		library.add_animation(&"idle", BASE_MOTIONS.get_animation("idle_empty"))
 		library.add_animation(&"run", _animation.get_animation(&"run_forward_empty"))
 		_animation.remove_animation_library(&"")
 		_animation.add_animation_library(&"", library)
@@ -39,7 +39,7 @@ func setup(tier: int, variation: int) -> void:
 	_body.mesh = _looks[key]
 	scale = Vector3.ONE * (0.923 + 0.009 * posmod(variation, 5))
 	_animation.play(&"idle")
-	_animation.seek(IDLE.length * posmod(variation, 97) / 97.0, true)
+	_animation.seek(BASE_MOTIONS.get_animation("idle_empty").length * posmod(variation, 97) / 97.0, true)
 
 func face_toward(direction: Vector3) -> void:
 	var flat := Vector3(direction.x, 0.0, direction.z)

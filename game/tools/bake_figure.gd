@@ -84,7 +84,7 @@ func _bake() -> void:
 		var entry: Dictionary = raw.clips[id]
 		var anim := Animation.new()
 		anim.step = 1.0 / 24.0
-		anim.length = (entry.n - 1) / 24.0
+		anim.length = maxf(1.0, entry.n - 1) / 24.0
 		_check(entry.rotations.size() == 30, "指骨数量 " + id)
 		for i in raw.bones.size():
 			var track := anim.add_track(Animation.TYPE_ROTATION_3D)
@@ -101,7 +101,7 @@ func _bake() -> void:
 				anim.rotation_track_insert_key(track, f / 24.0, q)
 				prev = q
 		_check(lib.add_animation(id, anim) == OK, "动作无法收录 " + id)
-	_check(lib.get_animation_list().size() == 232 and dynamic > 0, "分指动画不完整")
+	_check(lib.get_animation_list().size() == 245 and dynamic > 0, "分指动画不完整")
 	if not issues:
 		DirAccess.make_dir_recursive_absolute(args[2])
 		_check(ResourceSaver.save(pack, args[2].path_join("ren_study.scn"), ResourceSaver.FLAG_COMPRESS) == OK,"保存人物")
