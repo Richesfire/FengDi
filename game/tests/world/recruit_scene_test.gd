@@ -124,7 +124,7 @@ func _run() -> void:
 	pick.grab_focus()
 	await _tap(KEY_ENTER)
 	await _tap(KEY_ENTER)
-	_check(_rules.origin == "merchant" and _rules.economy.gold == 3500 and _dialog.visible, "商户盘缠，选后回到同一报价")
+	_check(_rules.origin == "merchant" and _rules.economy.gold == Rules.MERCHANT_START_GOLD and _dialog.visible, "商户盘缠，选后回到同一报价")
 	var t := clock.minute
 	await _tap(KEY_P)
 	await _tap(KEY_T)
@@ -133,7 +133,7 @@ func _run() -> void:
 	_check(not row.label.visible, "对话期间隐藏交谈提示")
 	await _shot("RecruitOffer")
 	await _tap(KEY_ESCAPE)
-	_check(not paused and _rules.economy.gold == 3500 and army.soldier_count() == 0, "取消未交易")
+	_check(not paused and _rules.economy.gold == Rules.MERCHANT_START_GOLD and army.soldier_count() == 0, "取消未交易")
 	_rules.economy.gold = 799
 	await _tap(KEY_F)
 	var hire := _dialog.find_child("Hire", true, false) as Button

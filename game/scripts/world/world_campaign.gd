@@ -187,7 +187,8 @@ func total_load() -> float:
 func can_buy_into_bag(id: String) -> bool:
 	if not gear.table.has_item(id):
 		return false
-	var after := gear.weight() + float(gear.table.get_item(id).weight) - money.money_weight(gear.price(id))
+	var after := gear.weight() + float(gear.table.get_item(id).weight) - money.wallet_weight()
+	after += money.wallet_weight(maxi(0, money.gold - gear.price(id)))
 	return after <= personal_capacity() * March.OVERLOAD_HARD + 0.000001
 
 

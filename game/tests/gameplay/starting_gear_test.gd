@@ -9,7 +9,7 @@ const Regions := preload("res://scripts/world/world_regions.gd")
 const EXPECT := {
 	"poor":[300, ["qin_body_t1"]],
 	"military":[1000, ["qin_body_t2","w_sword_t1","w_shield_t1"]],
-	"merchant":[3500, ["qin_body_t1","w_sword_t1"]]
+	"merchant":[Rules.MERCHANT_START_GOLD, ["qin_body_t1","w_sword_t1"]]
 }
 var _checks := 0
 var _errors := 0

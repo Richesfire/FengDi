@@ -2,6 +2,8 @@ extends SceneTree
 ## 对真实游戏蒙皮和动作逐帧验收，独立于存档。覆盖跑动、举剑、挥击、骑乘与卸装。
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Hem := preload("res://scripts/items/armor_hem.gd")
+const Motion := preload("res://action/scripts/character_motion.gd")
+const Aim := preload("res://action/scripts/combat_aim.gd")
 var errors := 0
 var checks := 0
 
@@ -45,6 +47,55 @@ func _raised_edges(hem: Hem, tier: int) -> void:
 		var edge: Vector2 = span[side]
 		_check(edge.x > .020 and edge.x < .067, "%d 阶过顶时披膊不向侧面外翻 %s" % [tier, edge])
 		_check(edge.y > .060 and edge.y < .125, "%d 阶过顶时披膊贴近肩背 %s" % [tier, edge])
+
+
+func _cycles_and_rider(ap: AnimationPlayer, sk: Skeleton3D, hem: Hem) -> void:
+	var library := Motion.install(ap)
+	for label in ["idle_empty", "walk_forward_empty", "walk_back_empty", "run_forward_empty",
+			"run_back_empty", "s_idle_weapon", "s_run_forward_weapon", "s_run_back_weapon",
+			"s_walk_forward_weapon", "s_walk_back_weapon", "ride_walk", "ride_trot", "ride_gallop"]:
+		var clip := library.get_animation(label)
+		_check(clip.loop_mode == Animation.LOOP_LINEAR, label + " 连续播放")
+		ap.play(label)
+		ap.advance(clip.length * 2.25)
+		_check(ap.is_playing() and absf(ap.current_animation_position - clip.length * .25) < .0001,
+				label + " 第三轮能继续推进")
+	for label in ["jump", "mount_left", "mount_right", "s_attack_right_swing", "death", "hit_empty"]:
+		_check(library.get_animation(label).loop_mode == Animation.LOOP_NONE, label + " 不重复触发")
+	var aim := Aim.new()
+	var spine := sk.find_bone("Spine")
+	var hip := sk.find_bone("Hips")
+	aim.setup(sk, spine, sk.find_bone("Chest"))
+	aim.active = false
+	var max_waist := 0.0
+	var riding_pose := {}
+	ap.play("ride_gallop")
+	ap.seek(0, true)
+	for bone in ["Hips", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot"]:
+		var idx := sk.find_bone(bone)
+		riding_pose[idx] = sk.get_bone_pose(idx)
+	for label in ["s_attack_left_swing", "s_attack_right_swing", "s_attack_thrust_swing"]:
+		ap.play(label)
+		var length := ap.current_animation_length
+		for side in [-1, 1]:
+			for f in 25:
+				ap.seek(length * f / 24.0, true)
+				for idx in riding_pose:
+					sk.set_bone_pose(idx, riding_pose[idx])
+				var before := sk.get_bone_global_pose(hip)
+				aim.turn = Vector2(deg_to_rad(100.0 * side), -.5)
+				aim._bend()
+				hem.refresh_pose()
+				_check(sk.get_bone_global_pose(hip).is_equal_approx(before), "横砍不拧马鞍上的骨盆")
+				var q := (sk.get_bone_global_pose(spine).basis * sk.get_bone_global_rest(spine).basis.inverse()
+						* (before.basis * sk.get_bone_global_rest(hip).basis.inverse()).inverse()).get_rotation_quaternion()
+				var waist := absf(rad_to_deg(wrapf(2.0 * atan2(q.y, q.w), -PI, PI)))
+				max_waist = maxf(waist, max_waist)
+				_check(waist < 26.0, "%s 腰部扭转 %.1f°" % [label, waist])
+				_check((hem.get_bone_pose(0) * hem._pivots[0]).distance_to(
+						before * hem._hips_inverse * hem._pivots[0]) < .0001, "裙甲悬点保持在腰封")
+	print("[甲片] 骑乘双侧挥刺腰部最大扭转 %.2f°" % max_waist)
+	aim.free()
 
 
 func _run() -> void:
@@ -161,6 +212,7 @@ func _run() -> void:
 	Outfit.apply(model, {"身":"qin_body_t2", "肩":"qin_shoulder_t6"})
 	_check(torso.get_blend_shape_value(vest_idx) == 1.0 and torso.get_blend_shape_value(pad_idx) == 1.0, "混搭衬衣形态独立")
 	_check(hem._panel.mesh.resource_name == "qin_body_t2_skirt" and hem._pauldrons.mesh.resource_name == "qin_shoulder_t6", "跨阶混搭")
+	_cycles_and_rider(ap, sk, hem)
 	Outfit.apply(model, {})
 	_check(torso.get_blend_shape_value(vest_idx) == 0.0 and torso.get_blend_shape_value(pad_idx) == 0.0, "脱甲解除两层压褶")
 	_check(torso.get_blend_shape_value(left_idx) == 0.75 and torso.get_blend_shape_value(right_idx) == 0.25, "手势不被穿脱重置")

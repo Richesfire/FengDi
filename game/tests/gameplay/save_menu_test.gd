@@ -1,5 +1,6 @@
 extends SceneTree
 ## 仅在 --fresh 下运行。每次换场景都先指向独立的临时目录，绝不读取或写入玩家存档。
+const Origins := preload("res://scripts/settlements/recruitment.gd")
 const Main := preload("res://scripts/core/main.gd")
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 var home: String
@@ -121,7 +122,7 @@ func exercise() -> void:
 	if not check(not paused and first.begins_with("auto_") and store.catalog().size() == 1, "选择出身后建立独立自动档"):
 		return
 	var start_gold: int = world.campaign.money.gold
-	check(start_gold == 3500, "开局钱款")
+	check(start_gold == Origins.MERCHANT_START_GOLD, "开局钱款")
 	await tap(KEY_ESCAPE)
 	if not check(paused and world.pause_menu.visible, "进入暂停"):
 		return

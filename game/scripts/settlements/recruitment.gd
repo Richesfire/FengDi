@@ -4,10 +4,12 @@ const Armies := preload("res://scripts/world/world_armies.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
 const Economy := preload("res://scripts/items/economy.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
+# 本地试装与交易测试。恢复正式开局时改回 3_500，已建角色仍读存档余额。
+const MERCHANT_START_GOLD := 99_999_999
 const ORIGINS := [
 	{"id": "poor", "name": "寒门", "gold": 300, "desc": "家中余粮不多，带上攒下的铜钱出门。"},
 	{"id": "military", "name": "军户", "gold": 1000, "desc": "家中世代从军，长辈为你备下盘缠。"},
-	{"id": "merchant", "name": "商户", "gold": 3500, "desc": "家中往来经商，临行分得一笔本钱。"},
+	{"id": "merchant", "name": "商户", "gold": MERCHANT_START_GOLD, "desc": "家中往来经商，临行分得一笔本钱。"},
 ]
 const CITY := {"capacity": 12, "weights": [60, 28, 10, 2]}
 const TOWN := {"capacity": 6, "weights": [80, 20]}
@@ -75,6 +77,7 @@ func choose(id: String) -> bool:
 			if row.id == id:
 				origin = id
 				economy.gold = row.gold
+				economy.test_purse = id == "merchant" and MERCHANT_START_GOLD > Economy.NORMAL_PURSE
 				return true
 	return false
 
@@ -343,8 +346,11 @@ static func empty_snapshot() -> Dictionary:
 
 
 func snapshot() -> Dictionary:
-	return {"v": 1, "origin": origin, "gold": economy.gold, "command": command,
+	var data := {"v": 1, "origin": origin, "gold": economy.gold, "command": command,
 			"expense": _expense, "seed": _seed, "towns": _towns.duplicate(true)}
+	if economy.test_purse:
+		data["test_purse"] = true
+	return data
 
 
 func restore(saved: Variant) -> bool:
@@ -356,6 +362,8 @@ func restore(saved: Variant) -> bool:
 	if not saved.origin.is_empty() and not ORIGINS.any(func(row): return row.id == saved.origin):
 		return false
 	if saved.origin == "" and saved.gold != 0:
+		return false
+	if saved.has("test_purse") and (not saved.test_purse is bool or saved.origin != "merchant"):
 		return false
 	var fraction: Variant = saved.get("expense")
 	if not (fraction is int or fraction is float) or not is_finite(fraction) or fraction < 0 or fraction >= 1:
@@ -396,6 +404,7 @@ func restore(saved: Variant) -> bool:
 	_towns = towns
 	origin = saved.origin
 	economy.gold = int(saved.gold)
+	economy.test_purse = saved.get("test_purse", false)
 	command = int(saved.command)
 	_expense = float(fraction)
 	_seed = int(saved.seed)

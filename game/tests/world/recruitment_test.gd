@@ -62,7 +62,7 @@ func _town(id: String, kind := "城", faction := "秦", points := 30) -> Diction
 
 
 func _origins() -> bool:
-	for choice in [["poor", "寒门", 300], ["military", "军户", 1000], ["merchant", "商户", 3500]]:
+	for choice in [["poor", "寒门", 300], ["military", "军户", 1000], ["merchant", "商户", Recruitment.MERCHANT_START_GOLD]]:
 		if not _reset():
 			return false
 		var offer: Dictionary = _recruits.visit(_town("a"))[0]
@@ -73,6 +73,13 @@ func _origins() -> bool:
 		_recruits.economy.gold -= 1
 		_check(not _recruits.choose(choice[0]) and _reload() and not _recruits.choose("merchant")
 				and _recruits.origin == choice[0] and _recruits.economy.gold == choice[2] - 1, "重复选择与读档不再发钱")
+		if choice[0] == "merchant":
+			_check(_recruits.economy.wallet_weight() <= 3.5, "测试盘缠存读后不会超重")
+			var old := _recruits.snapshot()
+			old.erase("test_purse")
+			old.gold = 12000
+			_check(_recruits.restore(old) and _recruits.economy.gold == 12000
+					and _recruits.economy.wallet_weight() == 12.0, "老商户不领测试金也不减重")
 	return true
 
 

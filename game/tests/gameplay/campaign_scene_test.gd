@@ -162,7 +162,7 @@ func _run() -> void:
 	await _click("Root0", _world.recruit_dialog)
 	await _click("ConfirmOrigin", _world.recruit_dialog)
 	await _frames(6)
-	if not check(_game.growth.root == "ziwei" and _game.money.gold == 3500 and not paused, "点选商户与紫微垣"):
+	if not check(_game.growth.root == "ziwei" and _game.money.gold == Rules.MERCHANT_START_GOLD and not paused, "点选商户与紫微垣"):
 		quit(1)
 		return
 	check(_ctl.town().get("id") == "xianyang", "咸阳城务")
@@ -197,17 +197,17 @@ func _run() -> void:
 	check(_book.trade.order.lines.is_empty(),"拖回撤销")
 	await _click("Add_w_shield_t1")
 	await _tap(KEY_ESCAPE)
-	check(_game.gear.snapshot()==initial and _game.money.gold==3500,"离开未成交")
+	check(_game.gear.snapshot()==initial and _game.money.gold==Rules.MERCHANT_START_GOLD,"离开未成交")
 	await _store()
 	var goods := ["qin_body_t3","qin_helm_t3","w_greatsword_t1","w_shield_t1"]
 	for id in goods:
 		await _click("Add_" + id)
 	print("[货单] ",_book.trade.order.lines," ",_book.trade.order.quote())
-	check(_game.gear.snapshot() == initial and _game.money.gold==3500,"确认前不入库")
+	check(_game.gear.snapshot() == initial and _game.money.gold==Rules.MERCHANT_START_GOLD,"确认前不入库")
 	if not await _click("Complete"):
 		quit(1)
 		return
-	check(_game.money.gold == 2320 and not _hero.lmb_held and not _hero.is_attacking and _world.clock_min-before<2,"整单扣款")
+	check(_game.money.gold == Rules.MERCHANT_START_GOLD - 1180 and not _hero.lmb_held and not _hero.is_attacking and _world.clock_min-before<2,"整单扣款")
 	await _tap(KEY_I)
 	for id in goods:
 		await _click("Item_" + id)

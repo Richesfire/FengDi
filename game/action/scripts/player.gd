@@ -237,7 +237,7 @@ var _ride_anchor: Transform3D = Transform3D()     # 当前鞍座（骨骼锚点�
 var _ride_twist: float = 0.0                      # 平滑后的扭转量(-1..1)
 var _ride_aim_yaw: float = 0.0                    # 平滑后的骑乘攻击水平角（相对马正前）
 var _ride_aim_side: int = 1                       # 当前攻击侧：+1 左 / -1 右（越过中线即切）
-var _ride_aim_switching: bool = false             # 是否正在换侧限速过渡
+var _ride_aim_pitch := 0.0
 # 弹簧骨骼（布娃娃式次级运动）参数
 @export var spring_stiffness: float = 200.0
 @export var spring_drag: float = 2.0
@@ -456,6 +456,7 @@ func _process(delta: float):
 	if is_holding_cam:
 		aim_pitch = saved_body_pitch
 	var _combat_aim: bool = is_charging or is_attacking or is_blocking or is_recovering or _ranged_aiming()
+	_aim_modifier.balance_torso = riding or _combat_aim or is_moving
 	if not riding or _combat_aim:
 		_update_head_rotation(delta)   # 骑乘时仅在攻击/格挡下用瞄准覆盖(朝镜头)；否则交给弹簧骨骼
 
@@ -858,7 +859,7 @@ func _dismount():
 	_ride_twist = 0.0
 	_ride_aim_yaw = 0.0
 	_ride_aim_side = 1
-	_ride_aim_switching = false
+	_ride_aim_pitch = 0.0
 	_mount_base_anim = &"mount"
 	_ride_side = 1
 	_set_ride_anim_side(1)
@@ -956,16 +957,12 @@ func _apply_ride_twist(delta: float) -> void:
 	var aiming: bool = is_charging or is_attacking or is_blocking or is_recovering or _ranged_aiming()
 	var turn: float = 0.0 if aiming else Input.get_axis("move_left", "move_right")
 	_ride_twist = move_toward(_ride_twist, turn, ride_twist_speed * delta)
-	for pair in [["Spine", deg_to_rad(3.5)], ["Chest", deg_to_rad(5.5)]]:
-		var idx: int = skeleton.find_bone(pair[0])
-		if idx < 0:
-			continue
-		skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)   # 每帧都先清本骨覆盖（回正不残留、也不累加自转）
-		if absf(_ride_twist) < 0.001:
-			continue
-		var cur: Transform3D = skeleton.get_bone_global_pose(idx)
-		var q: Quaternion = Quaternion(Vector3.UP, -float(pair[1]) * _ride_twist)
-		skeleton.set_bone_global_pose_override(idx, Transform3D(Basis(q) * cur.basis, cur.origin), 1.0, true)
+	if not aiming:
+		# 收势结束后平滑交还骑姿，避免单帧从侧身跳回马头方向。
+		_ride_aim_yaw = move_toward(_ride_aim_yaw, 0.0, ride_aim_turn_speed * delta)
+		_ride_aim_pitch = move_toward(_ride_aim_pitch, 0.0, ride_aim_turn_speed * delta)
+		_aim_modifier.turn = Vector2(_ride_aim_yaw - deg_to_rad(9.0) * _ride_twist, _ride_aim_pitch)
+
 
 func _add_combo_transition(from_state: StringName, to_state: StringName, fade: float) -> void:
 	if _attack_sm_node.has_transition(from_state, to_state):
@@ -1409,7 +1406,7 @@ func _update_body_facing(delta: float):
 	var angle_diff: float = abs(wrapf(cam_yaw - rotation.y, -PI, PI))
 	var t: float = clampf(angle_diff / deg_to_rad(30.0), 0.0, 1.0)
 	var speed: float = lerpf(body_rotation_speed, 30.0, t)
-	rotation.y = lerp_angle(rotation.y, body_target_yaw, speed * delta)
+	rotation.y = lerp_angle(rotation.y, body_target_yaw, clampf(speed * delta, 0.0, 1.0))
 
 func _update_head_rotation(delta: float):
 	if not riding and (technique.busy() or (loadout and loadout.ranged.phase == "reload")):
@@ -1465,51 +1462,30 @@ func _apply_aim_bend(aim: float, delta: float):
 	if riding:
 		# 骑乘：水平攻击角限制（左右劈/上劈/下刺各自独立）
 		# 换侧判定：越过中线（马正前 dy=0）即切到另一侧
-		var switched: bool = false
 		# 只在挥刀动画期间锁死攻击侧；举刀/收刀阶段允许换侧
 		var attack_locked: bool = is_attacking
 		if not attack_locked:
 			# Godot: +yaw = 左、-yaw = 右。side=+1 表示正角(左)侧，-1 表示负角(右)侧
 			if _ride_aim_side > 0 and dy < 0.0:
 				_ride_aim_side = -1
-				switched = true
 			elif _ride_aim_side < 0 and dy > 0.0:
 				_ride_aim_side = 1
-				switched = true
 		# 瞄准抬得够高时刃已离开马身，取消正前死区（允许直接朝马头正前挥/刺）
 		# 低于阈值时用 min 缩放做过渡，避免从无限制切到有限制时瞬间转向
 		var front_min_scale: float = _ride_front_min_scale(aim)
 		var target: float = _clamp_ride_aim(dy, _ride_aim_side, front_min_scale)
-		if switched:
-			_ride_aim_switching = true
-		if _ride_aim_switching:
-			# 换侧中：按固定角速度限速扫向「当前」目标（两端异号 → 必经 0°=马头正前，不会从后面绕）
-			# 时长自然 = 需转角度 / 角速度；快到目标才停，避免端点对不上造成的瞬跳
-			var step: float = maxf(ride_aim_turn_speed, 0.001) * delta
-			_ride_aim_yaw = move_toward(_ride_aim_yaw, target, step)
-			if absf(_ride_aim_yaw - target) <= step:
-				_ride_aim_yaw = target
-				_ride_aim_switching = false
-		else:
-			_ride_aim_yaw = target   # 同侧有效范围内：即时跟随，无延迟
+		# 举刀、换侧和改变攻击方向都从当前朝向进入，横跨中线时走马头前方。
+		var step := maxf(ride_aim_turn_speed, 0.001) * delta
+		_ride_aim_yaw = move_toward(_ride_aim_yaw, target, step)
 		dy = _ride_aim_yaw
 	if is_blocking:
 		dy -= _recoil.x * 3.5 * block_body_gain
 		aim += _recoil.y * 3.0 * block_body_gain
-	var yaw_q: Quaternion = Quaternion(Vector3.UP, dy)
-	if not riding:
-		# 与非战斗移动时相同的分配（Spine 0.5 / Chest 1.0）：
-		# 否则进入攻击时 Chest 覆盖突然消失，会表现为腰部突变
-		_aim_modifier.turn = Vector2(dy, clampf(aim, CAM_PITCH_MIN, CAM_PITCH_MAX))
-		return
-	if spine_bone_idx >= 0:
-		var cur: Transform3D = skeleton.get_bone_global_pose(spine_bone_idx)
-		var rest: Transform3D = skeleton.get_bone_global_rest(spine_bone_idx)
-		var aim_frame: Basis = Basis(yaw_q) * rest.basis
-		var lateral: Vector3 = aim_frame.x.normalized().rotated(aim_frame.y.normalized(), -PI * 0.5)
-		var pitch_q: Quaternion = Quaternion(lateral, clampf(-aim, -CAM_PITCH_MAX, -CAM_PITCH_MIN))
-		var aimed: Basis = Basis(yaw_q) * cur.basis
-		skeleton.set_bone_global_pose_override(spine_bone_idx, Transform3D(Basis(pitch_q) * aimed, cur.origin), 1.0, true)
+	aim = clampf(aim, CAM_PITCH_MIN, CAM_PITCH_MAX)
+	if riding:
+		_ride_aim_pitch = aim
+	# 骑乘与步战都在动画求值后处理，不在腰椎上叠加持久的整段瞄准旋转。
+	_aim_modifier.turn = Vector2(dy, aim)
 
 # 骑乘一次攻击开始时锁定攻击侧：左攻击=左侧，右攻击=右侧；上/下按当前镜头侧
 func _lock_ride_aim_side() -> void:
@@ -1520,9 +1496,7 @@ func _lock_ride_aim_side() -> void:
 	var upper_yaw: float = frozen_move_yaw if cam_lock else cam_yaw
 	var dy: float = wrapf(upper_yaw - rotation.y, -PI, PI)
 	var new_side: int = 1 if dy >= 0.0 else -1
-	if new_side != _ride_aim_side:
-		_ride_aim_side = new_side
-		_ride_aim_switching = true
+	_ride_aim_side = new_side
 
 # 骑乘攻击的水平角限制（相对马正前方，正=左、负=右）
 # 左右劈 / 上劈 / 下刺各自独立；格挡沿用左右劈的限幅

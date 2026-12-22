@@ -40,7 +40,7 @@ func _run() -> void:
 	await _click("Origin2",_world.recruit_dialog)
 	await _click("ConfirmOrigin",_world.recruit_dialog)
 	await create_timer(0.8).timeout
-	check(_ctl.town().get("id")=="xianyang" and _game.money.gold==3500 and _line.cars.is_empty() and _line.target()==0,"商户开局无马车无辎重")
+	check(_ctl.town().get("id")=="xianyang" and _game.money.gold == RecruitScene.Rules.MERCHANT_START_GOLD and _line.cars.is_empty() and _line.target()==0,"商户开局无马车无辎重")
 	await _recruit()
 	await _purchase()
 	if not check(_line.cars.has(1) and _line.cars.has(2),"两辆车均已出现"):

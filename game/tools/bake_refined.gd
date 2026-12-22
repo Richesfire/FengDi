@@ -68,7 +68,9 @@ func _initialize() -> void:
 				continue
 			var anim := _make(label, data.bones, frames, 24.0)
 			anim.length = previous.length
-			anim.loop_mode = previous.loop_mode
+			# 冷导入时 GLB 不一定带有编辑器的循环选项。保留 _make 的步态规则。
+			if previous.loop_mode != Animation.LOOP_NONE and label != "jump":
+				anim.loop_mode = previous.loop_mode
 			anim.step = previous.step
 			_check(lib.add_animation(label, anim) == OK, label)
 		builds[key] = lib
@@ -99,7 +101,9 @@ func _make(label: String, bones: Array, frames: Array, fps: float) -> Animation:
 	anim.resource_name = label
 	anim.length = (frames.size() - 1) / fps
 	anim.step = 1.0 / fps
-	if label.ends_with("_weapon") or label.ends_with("_hold"):
+	if label.ends_with("_weapon") or label.ends_with("_hold") or label in [
+			"idle_empty", "walk_forward_empty", "walk_back_empty", "run_forward_empty",
+			"run_back_empty", "ride_walk", "ride_trot", "ride_gallop"]:
 		anim.loop_mode = Animation.LOOP_LINEAR
 	for i in bones.size():
 		var path := NodePath("ren/Skeleton3D:" + str(bones[i]))

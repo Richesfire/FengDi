@@ -24,6 +24,9 @@ const EQUIP_DATA := "res://data/generated/equipment.json"
 ## 05 §1：1000 钱 = 1 负重
 const MONEY_PER_WEIGHT := 1000.0
 
+# 仅商户测试档的额外开局资金免负重。普通存档和物品仍按原规则。
+const NORMAL_PURSE := 3_500
+var test_purse := false
 var gold: int = 0
 var inventory: Dictionary = {}      # item_id -> 件数
 
@@ -241,8 +244,9 @@ func money_weight(money: int = -1) -> float:
 
 
 ## 当前钱包占的负重（同上，读 gold）。
-func wallet_weight() -> float:
-	return money_weight(gold)
+func wallet_weight(balance: int = -1) -> float:
+	var amount := gold if balance < 0 else balance
+	return money_weight(mini(amount, NORMAL_PURSE) if test_purse else amount)
 
 
 ## 卖价（04 §5 的公式，和 equipment.gd 的 sell_price 同一条）。

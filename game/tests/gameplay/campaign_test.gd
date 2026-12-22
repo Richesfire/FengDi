@@ -154,6 +154,8 @@ func _trade() -> void:
 
 func _market_outfit() -> void:
 	var original := game.snapshot()
+	var saved_gold := game.money.gold
+	game.money.gold = 3500  # 固定试穿预算，仍须覆盖超支拒付。
 	var money := game.money.gold
 	var gear := game.gear
 	var coat := "qin_body_t2"
@@ -201,7 +203,7 @@ func _market_outfit() -> void:
 			"同款新旧箭袋件数相抵时仍按余量计价")
 	check(t.complete(HOME).ok and gear.arrow_count(arrow)==30 and gear.arrow_count(arrow,false)==7,
 			"换购后备用箭袋余量保留")
-	game.money.gold = money
+	game.money.gold = saved_gold
 	check(game.restore(original),"恢复商铺测试前行装")
 
 
@@ -234,12 +236,12 @@ func _stack_legacy() -> void:
 func _gear() -> bool:
 	var key := "qin_body_t2"
 	var bill := game.gear.price(key)
-	check(not game.execute("", "buy", key).ok and game.money.gold == 3500, "野外不能买卖")
-	check(game.execute(HOME, "buy", key).ok and game.money.gold == 3500 - bill, "价目和盘缠")
+	check(not game.execute("", "buy", key).ok and game.money.gold == Rules.MERCHANT_START_GOLD, "野外不能买卖")
+	check(game.execute(HOME, "buy", key).ok and game.money.gold == Rules.MERCHANT_START_GOLD - bill, "价目和盘缠")
 	check(game.execute("", "wear", key).ok and game.gear.incoming() < 1, "穿戴生效")
 	check(not game.execute(HOME, "sell", key).ok and game.gear.worn(key), "身上只有一件不能出售")
 	check(game.execute("", "take_off", key).ok and game.gear.incoming() == 1, "卸下归库")
-	check(game.execute(HOME, "sell", key).ok and game.money.gold == 3500 - bill + roundi(0.5 * bill), "出售回款")
+	check(game.execute(HOME, "sell", key).ok and game.money.gold == Rules.MERCHANT_START_GOLD - bill + roundi(0.5 * bill), "出售回款")
 	check(game.gear.add(key) and game.execute("", "wear", key).ok, "拾取后可以直接穿上")
 	var gold := game.money.gold
 	check(not game.execute(HOME, "repair", key).ok and game.money.gold == gold, "旧维修指令不能扣钱")
@@ -325,6 +327,7 @@ func _supply() -> bool:
 	check(game.execute("", "gift", "", "", 1).ok and game.money.gold == amount - 100, "四兵一英雄犒赏")
 	clock.advance(Clock.DAY)
 	check(game.morale == 63, "过一天增加士气")
+	game.money.test_purse = false  # 对照正常铜钱负重。
 	game.money.gold = 200000
 	check(is_equal_approx(game.speed(), 17.6), "轻度超载减速")
 	game.money.gold = 230000

@@ -336,7 +336,7 @@ func quote() -> Dictionary:
 			pieces += incoming + outgoing
 			weight += float(_game.gear.table.get_item(id).weight) * delta
 	var balance := _game.money.gold + total
-	weight += _game.money.money_weight(maxi(balance, 0))
+	weight += _game.money.wallet_weight(maxi(balance, 0))
 	var changed := equipment_changed()
 	if _closed or _version() != _stamp:
 		reason = "货单已失效，请重新打开商铺"
