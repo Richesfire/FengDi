@@ -261,11 +261,16 @@ func _service() -> bool:
 		check(not failed.ok and game.money.gold == before, "野外、跳级、调用在场兵均无效")
 	check(not game.execute(HOME,"upgrade","qin_t1_01","qin_t2_01").ok,"无军装不能升级")
 	check(game.execute(HOME,"craft","qin_t1_01","qin_t2_01").ok and game.money.gold == before-400,"打造付款")
+	check(not game.execute(HOME,"upgrade","qin_t1_01","qin_t2_01").ok and armies.qualified("qin_t1_01")==0,"新兵有军装但无历练不能升阶")
+	game.study("操练",12)
+	check(armies.qualified("qin_t1_01")==1,"只训练可调士兵")
 	var saved := game.snapshot()
 	check(game.restore(saved) and game.uniforms.get("qin_t2_01")==1,"军装存读")
 	check(game.execute(HOME, "upgrade", "qin_t1_01", "qin_t2_01").ok and game.money.gold == before-400
 			and game.uniforms.is_empty() and game.execute(HOME,"craft","qin_t2_01","qin_t3_02").ok
-			and game.execute(HOME, "upgrade", "qin_t2_01", "qin_t3_02").ok, "逐级配发，只付一次")
+			and not game.execute(HOME,"upgrade","qin_t2_01","qin_t3_02").ok, "二阶重新积累历练")
+	game.study("操练",24)
+	check(game.execute(HOME, "upgrade", "qin_t2_01", "qin_t3_02").ok, "逐级配发，只付一次")
 	check(armies.soldier_count() == 4 and armies.available("qin_t3_02") == 1
 			and (before - game.money.gold) * 2 == rules.cost(3), "总人数与直招累计双倍")
 	check(armies.settle("player", ticket.serial, {}), "可正常结算")
@@ -279,7 +284,13 @@ func _service() -> bool:
 	check(game.execute(HOME, "accept", dest.id).ok and not game.execute(HOME, "deliver").ok
 			and not game.execute(HOME, "accept", routes[1].id).ok, "未到驿站不可交信，不重接")
 	var s := game.snapshot()
-	check(game.restore(JSON.parse_string(JSON.stringify(s, "", true, true))) and game.snapshot() == s, "在途存读")
+	var disk: Dictionary = JSON.parse_string(JSON.stringify(s,"",true,true))
+	# Godot 的十进制解析可能差最后一位。限于人物历练小数，回读必须严格等于磁盘值。
+	for key in ["effort","xp"]:
+		for id in s.growth[key]:
+			check(absf(s.growth[key][id]-disk.growth[key][id])<1e-12,"人物历练精度 "+id)
+			s.growth[key][id] = disk.growth[key][id]
+	check(game.restore(disk) and game.snapshot() == s, "在途存读")
 	check(game.execute(dest.id, "deliver").ok and game.money.gold == before + dest.pay
 			and not game.execute(dest.id, "deliver").ok and game.deliveries == 1, "仅结算一次")
 	return true

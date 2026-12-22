@@ -7,6 +7,7 @@ const Motion := preload("res://action/scripts/loadout_motion.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const SkinTools := preload("res://action/scripts/actor_skin.gd")
 const Blood := preload("res://action/scripts/hit_blood.gd")
+const Kit := preload("res://scripts/army/unit_kit.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const Melee := preload("res://action/scripts/melee_cycle.gd")
 const Trace := preload("res://action/scripts/blade_trace.gd")
@@ -42,9 +43,7 @@ var _attacking_bow: bool:
 	get: return _shot.phase != ""
 var ranged_id := ""
 var ranged_kind := ""
-var _preferred := ""
-var _shield_choice := ""
-var _sidearm := "w_sword_t1"
+var _kit := {}
 const CONTACT := 10.0
 const BOW_MIN := 5.5
 const BOW_RANGE := 46.0
@@ -97,6 +96,7 @@ var stance := 0
 var arrows := 0
 var blunt := false
 var knocked_out := false
+var dropped_kit := []
 static var _ridden := {}
 
 
@@ -161,44 +161,17 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 
 
 func _load_arms(spec: Dictionary) -> void:
-	var title := str(spec.get("name", ""))
-	var long_haft := not archer and ("矛" in title or "戈" in title or (not hero and slot % 3 == 1))
-	_sidearm = "w_spear_t1" if long_haft else "w_sword_t1"
-	_preferred = str(spec.get("weapon", _sidearm))
-	if Profile.kind(_preferred) in Shot.TYPES:
-		ranged_id = _preferred
-		_preferred = _sidearm
-		archer = true
-	elif archer or spec.get("ranged", "") != "":
-		archer = true
-		var ranged_default := "w_crossbow_t1" if "弩" in title or "蹶张" in title else "w_bow_t1"
-		if "投矛" in title or "投手" in title:
-			ranged_default = "w_javelin_t1"
-		ranged_id = str(spec.get("ranged", ranged_default))
+	_kit = Kit.issue(spec,hero,slot)
+	ranged_id = _kit.ranged
 	ranged_kind = Profile.kind(ranged_id)
-	archer = archer and ranged_kind in Shot.TYPES
-	if archer:
-		if ranged_kind == "throw":
-			arrows = Profile.capacity(ranged_id)
-		else:
-			_quiver_id = Profile.first("arrows",str(spec.get("quiver","")))
-			arrows = Profile.capacity(_quiver_id)
-	_shield_choice = str(spec.get("shield", "w_shield_t1" if rank > 1 and not archer else ""))
+	archer = ranged_kind in Shot.TYPES
+	_quiver_id = _kit.quiver
+	arrows = _kit.ammo
 	_choose_weapon(horseman)
 
 
 static func inspect_arms(spec: Dictionary, individual: bool) -> Array:
-	# 使用同一套选械规则，不实例化角色、碰撞体或动画。
-	var probe := new()
-	probe.rank = int(spec.get("tier",3))
-	probe.hero = individual
-	probe.division = int(spec.get("division",1))
-	probe.archer = probe.division in [2,4]
-	probe.horseman = probe.division in [3,4]
-	probe._load_arms(spec)
-	var ids := [probe._weapon,probe._shield,probe.ranged_id,probe._quiver_id]
-	probe.free()
-	return ids
+	return Kit.arms(Kit.issue(spec,individual,0),int(spec.get("division",1)) in [3,4])
 
 
 func set_hostility(enemy: bool) -> void:
@@ -211,8 +184,9 @@ func set_hostility(enemy: bool) -> void:
 
 
 func _choose_weapon(on_horse: bool) -> void:
-	_weapon = Profile.melee_choice([_preferred, _sidearm, "w_sword_t1", "w_spear_t1", "w_greatsword_t1"], on_horse)
-	_shield = _shield_choice if Profile.kind(_shield_choice) == "shield" and Profile.accepts_shield(_weapon) else ""
+	var arms := Kit.arms(_kit,on_horse)
+	_weapon = arms[0]
+	_shield = arms[1]
 	_style = Profile.style(_weapon, _shield != "") if _weapon != "" else "empty"
 
 
@@ -469,7 +443,8 @@ func take_damage(amount: float, direction := "", source: Node = null) -> void:
 		focus = source
 		think = Rules.HIT_STUN + 1.05
 	if is_dead():
-		knocked_out = hostile and source is CharacterBody3D and source.get("blunt") == true
+		knocked_out = source is CharacterBody3D and source.get("blunt") == true
+		dropped_kit = [slot,arrows,mounted]
 		_mark.hide()
 		if is_in_group("enemy"):
 			remove_from_group("enemy")

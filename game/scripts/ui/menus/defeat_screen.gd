@@ -1,10 +1,14 @@
 extends CanvasLayer
 ## 只暂停当前世界，保留原来的苏醒流程。
 signal wake_requested
+signal retreat_requested
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Field := preload("res://scripts/ui/common/field_ink.gd")
 var _date: Label
 var _wake: Button
+var _retreat: Button
+var _status: Label
+var _help: Label
 var _page: Control
 var _panel: Control
 
@@ -19,20 +23,25 @@ func _ready() -> void:
 	_page.draw.connect(_veil)
 	_panel = Control.new()
 	_page.add_child(_panel)
-	_panel.size = Vector2(600,360)
+	_panel.size = Vector2(690,396)
 	_panel.draw.connect(_rule)
 	_date = Ink.label(_panel,"",18,Ink.MUTED,"serif",HORIZONTAL_ALIGNMENT_CENTER)
-	Ink.at(_date,0,0,600,40)
+	Ink.at(_date,0,0,690,40)
 	var heading := Ink.label(_panel,"战　败",70,Ink.PAPER,"script",HORIZONTAL_ALIGNMENT_CENTER)
-	Ink.at(heading,0,43,600,100)
-	var line := Ink.label(_panel,"你在战斗中失去了意识。",21,Ink.TEXT,"serif",HORIZONTAL_ALIGNMENT_CENTER)
-	Ink.at(line,0,178,600,42)
+	Ink.at(heading,0,43,690,100)
+	_status = Ink.label(_panel,"",21,Ink.TEXT,"serif",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(_status,0,176,690,42)
 	_wake = Field.action(_panel,"苏　醒")
 	_wake.name = "Wake"
 	Ink.at(_wake,180,247,240,55)
 	_wake.pressed.connect(_request)
-	var help := Ink.label(_panel,"回车　苏醒",15,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_CENTER)
-	Ink.at(help,0,315,600,37)
+	_retreat = Field.action(_panel,"",false)
+	_retreat.name = "WithdrawToTown"
+	_retreat.clip_text = true
+	_retreat.pressed.connect(func(): retreat_requested.emit())
+	Ink.at(_retreat,306,245,355,55)
+	_help = Ink.label(_panel,"",16,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(_help,0,311,690,66)
 	_page.resized.connect(_arrange)
 	_arrange()
 
@@ -52,7 +61,7 @@ func _veil() -> void:
 
 
 func _rule() -> void:
-	Field.divider(_panel,Vector2(300,156),211,1)
+	Field.divider(_panel,Vector2(345,156),211,1)
 
 
 func _request() -> void:
@@ -60,10 +69,18 @@ func _request() -> void:
 		wake_requested.emit()
 
 
-func open(date: String) -> void:
+func open(date: String, destination := "", losses := "") -> void:
 	if visible:
 		return
 	_date.text = date
+	_status.text = losses if losses!="" else "你在战斗中失去了意识。"
+	_retreat.visible = destination != ""
+	_retreat.text = destination
+	_wake.text = "就地苏醒"
+	Ink.at(_wake,30 if _retreat.visible else 225,245,250 if _retreat.visible else 240,55)
+	_help.text = "回车就地苏醒，恢复 1 点生命。"
+	if _retreat.visible:
+		_help.text += "\n撤回不另收费，途中照常消耗粮饷。进城按 J 可接驿书。"
 	show()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -83,4 +100,7 @@ func close() -> void:
 func _input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		get_viewport().set_input_as_handled()
-		_request()
+		if _retreat.is_visible_in_tree() and _retreat.has_focus():
+			retreat_requested.emit()
+		else:
+			_request()

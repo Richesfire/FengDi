@@ -89,6 +89,7 @@ var _wait_paused := false
 var clock_min: float:
 	get: return world_time.minute
 var defeat_screen: DefeatScreen
+var _refuge := {}
 var _clock_acc := 0.0
 const TileStream := preload("res://scripts/terrain/tile_stream.gd")
 var _stream_tiles: TileStream
@@ -406,6 +407,7 @@ func _build_menus() -> void:
 	defeat_screen = DefeatScreen.new()
 	add_child(defeat_screen)
 	defeat_screen.wake_requested.connect(_wake_player)
+	defeat_screen.retreat_requested.connect(_return_to_safety)
 	recruit_dialog = RecruitDialog.new()
 	add_child(recruit_dialog)
 	recruit_dialog.origin_selected.connect(_select_origin)
@@ -451,7 +453,37 @@ func _show_defeat() -> void:
 	look_locked = false
 	player.set_process_input(false)
 	ui_layer.visible = false
-	defeat_screen.open(_clock_text())
+	_refuge = {}
+	var details := ""
+	var label := ""
+	if journey != null and recruitment.origin != "":
+		if wilds != null and wilds.brief.report.get("result") == "defeat":
+			var result := wilds.brief.report
+			details = "阵亡 %d 人　·　负伤 %d 人　·　失陷 %d 人" % [result.lost,result.wounded,0 if result.missing=="" else 1]
+		if not recruit_street.inside() and _march_km_per_day()>0.0:
+			var site := world_regions.refuge(_player_lonlat(),campaign.war.attitude)
+			if not site.is_empty():
+				var route := WorldTravel.new(_player_lonlat(),Vector2(site.lon,site.lat),_march_km_per_day(),true)
+				if route.error.is_empty():
+					_refuge = site
+					var destination: String = site.name + ("镇" if site.kind == "县治" and site.name.length() == 1 else "")
+					label = "撤往%s　约 %d 小时" % [destination,ceili(route.days*24.0)]
+	defeat_screen.open(_clock_text(),label,details)
+
+
+func _return_to_safety() -> void:
+	if not defeat_screen.visible or _refuge.is_empty() or not player.is_defeated():
+		return
+	var site := _refuge
+	_wake_player()
+	if player.is_defeated() or campaign.active_battle:
+		return
+	await _travel_ll(Vector2(site.lon,site.lat),true)
+	if journey != null and journey.town().get("id","")==site.id:
+		if campaign.money.gold < recruitment.cost(1) or not campaign.job.is_empty():
+			toast("抵达%s　·　按 J 办理驿书，可赚取盘缠" % site.name)
+		else:
+			toast("抵达%s　·　按 T 养伤，进坊按 F 募兵" % site.name)
 
 
 func _wake_player() -> void:
@@ -459,8 +491,10 @@ func _wake_player() -> void:
 		return
 	ui_layer.visible = true
 	player.set_process_input(true)
+	_refuge = {}
 	defeat_screen.close()
 	_update_hud()
+	_save_game()
 
 
 func _open_wait() -> void:
@@ -475,7 +509,7 @@ func _open_wait() -> void:
 	_short_interact = false
 	player.set_process_input(false)
 	player.set("world_ui_blocked", true)
-	wait_menu.set_options(armies.has_companions(), not campaign.food.is_empty(), player.get("health") < player.get("max_health"))
+	wait_menu.set_options(armies.has_companions(), not campaign.food.is_empty(), player.get("health") < player.get("max_health") or armies.wounded()>0)
 	wait_menu.open(clock_min, "当前　%s" % _clock_text())
 	_wait_paused = not get_tree().paused
 	get_tree().paused = true
@@ -503,6 +537,8 @@ func _do_wait(hours: int) -> void:
 	var before := float(player.get("health"))
 	var spent := recruitment.economy.gold
 	var morale_before := campaign.morale
+	var injured_before := armies.wounded()
+	var qualified_before := armies.promotion_count()
 	# 按开始时的资源判断可进行的活动，之后只推进一次世界时钟。
 	if journey != null:
 		campaign.study(activity, hours)
@@ -518,6 +554,10 @@ func _do_wait(hours: int) -> void:
 	var gain := float(player.get("health")) - before
 	if gain > 0.0:
 		notes.append("生命 +%.1f" % gain)
+	if injured_before > armies.wounded():
+		notes.append("伤愈归队 %d 人" % (injured_before-armies.wounded()))
+	if qualified_before < armies.promotion_count():
+		notes.append("可升阶 %d 人" % armies.promotion_count())
 	if spent != recruitment.economy.gold:
 		notes.append("开销 %d 钱" % (spent - recruitment.economy.gold))
 	if morale_before != campaign.morale:
@@ -728,7 +768,8 @@ func _hire_recruit() -> void:
 	campaign.practice("统御", 0.5)
 	_close_recruit()
 	_save_game()
-	toast("%s已入队，余 %d 钱　　P 查看部队" % [title, recruitment.economy.gold])
+	var next := "长按 Tab 右划，在军队里看野外军情" if armies.soldier_count() == 1 else "P 查看部队"
+	toast("%s已入队，余 %d 钱　　%s" % [title,recruitment.economy.gold,next])
 
 
 func _close_recruit() -> void:
@@ -942,9 +983,9 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_traveling = true
 	_close_map()
 	player.set("world_ui_blocked", true)
-	var km := roundi(route.distance_km)
-	var duration := Calendar.number(roundi(route.days))
-	_show_boot("正在前往……行程 %d 公里（%d 公里/日），约 %s 日" % [km, int(route.speed), duration])
+	var distance := "%d 米" % roundi(route.distance_km*1000.0) if route.distance_km < 1.0 else "%d 公里" % roundi(route.distance_km)
+	var duration := "%d 小时" % ceili(route.days*24.0) if route.days < 1.0 else Calendar.number(roundi(route.days))+"日"
+	_show_boot("正在前往……行程 %s（%d 公里/日），约 %s" % [distance,int(route.speed),duration])
 	boot_layer.set_progress(0.02)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -959,7 +1000,7 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	_update_hud()
 	_update_sun()
 	hud.refresh_minimap(true)
-	toast("行 %d 公里，历时 %s 日" % [km, duration])
+	toast("行 %s，历时 %s" % [distance,duration])
 	print("[旅行] -> %.2f, %.2f（%.0f 公里，%.1f 日）" % [
 			route.destination.x, route.destination.y, route.distance_km, route.days])
 	_hide_boot()

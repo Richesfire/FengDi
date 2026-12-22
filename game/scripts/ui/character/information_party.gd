@@ -187,8 +187,11 @@ func refresh(game:Campaign,hero:CharacterBody3D) -> void:
 	labels.condition.text = ""
 	match _action:
 		"养伤":
-			_go.disabled = _go.disabled or hero.health>=hero.max_health
+			var patients := game.armies.wounded()
+			_go.disabled = _go.disabled or (hero.health>=hero.max_health and patients==0)
 			labels.condition.text = "生命已满" if hero.health>=hero.max_health else "当前生命　%.1f / %.0f" % [hero.health,hero.max_health]
+			if patients > 0:
+				labels.condition.text = "伤兵 %d 人 · 最早再养伤 %d 时" % [patients,ceili(game.armies.recovery_eta()/120.0)]
 		"烹饪":
 			_go.disabled = _go.disabled or game.food.is_empty()
 			labels.condition.text = "还没有军粮" if game.food.is_empty() else "军粮　%d 种" % game.food.size()
@@ -201,10 +204,10 @@ func refresh(game:Campaign,hero:CharacterBody3D) -> void:
 
 func _effect(level: int) -> String:
 	match selected:
-		"医术": return "脱战后每日恢复约 %.1f 生命，养伤时约 %.1f。" % [_game.recovery_rate(),_game.recovery_rate()*1.5]
+		"医术": return "每日恢复 %.1f 生命，养伤时 %.1f，伤兵加倍恢复。" % [_game.recovery_rate(),_game.recovery_rate()*1.5]
 		"后勤": return "有队伍和存粮时，每日消耗一种军粮的概率为 %d%%。" % maxi(10,35-2*level)
 		"烹饪": return "眼下军粮折合 %.1f 种，预计每日士气变化 %+d。" % [_game.diversity(),_game.daily_morale()]
 		"交易": return "出售完好行装时，回收价比基础售价提高 %d%%。" % (3*mini(level,10))
-		"教练": return "带队操练时，每天额外获得 %.1f 点统御基础历练。" % (.1*level)
+		"教练": return "操练每时每人获得 %d 历练，每日额外获得 %.1f 统御历练。" % [2+mini(level,10),.1*level]
 		"向导": return "已送达 %d 封驿信。" % _game.deliveries
 	return "这项技能尚无额外的队伍效果。"

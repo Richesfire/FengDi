@@ -26,7 +26,7 @@ func _run() -> void:
 	if not OS.get_cmdline_user_args().has("--fresh"):
 		quit(2)
 		return
-	for test in [_origins, _prices, _distribution, _pools, _over_limit, _bad_saves]:
+	for test in [_origins, _prices, _distribution, _pools, _rotation, _visits, _over_limit, _bad_saves]:
 		# 发生脚本异常的用例也不能记作通过。
 		_check(_reset() and test.call() == true, str(test.get_method()))
 	print("[招募数据] 核对 %d 项，失败 %d 项" % [_checks, _errors])
@@ -160,7 +160,69 @@ func _pools() -> bool:
 	_clock.advance(Clock.DAY - 1.0)
 	_check(_recruits.visit(far).size() == 5, "激活远国不追补冻结期")
 	_clock.advance(1.0)
-	_check(_recruits.visit(far).size() == 6 and _reload() and _recruits.visit(home) == next, "本地满一天才补齐，读档不重抽")
+	_check(_recruits.visit(far).size() == 6 and _reload() and _recruits.visit(home) != next, "本地满一天才补齐，活跃过十天的旧城已经轮换")
+	var stable := _recruits.visit(home)
+	_check(_reload() and _recruits.visit(home) == stable, "当天重载不重抽")
+	return true
+
+
+func _rotation() -> bool:
+	var town := _town("seed", "城")
+	_recruits.choose("merchant")
+	var first := _recruits.visit(town)
+	var legacy := _recruits.snapshot()
+	for row: Dictionary in legacy.towns.seed.slots:
+		row.unit = "qin_t2_01"
+		row.erase("turn")
+	_check(_recruits.restore(legacy), "旧名册自动排班")
+	first = _recruits.visit(town)
+	_clock.advance(3.0 * Clock.DAY - 1.0)
+	_check(_recruits.visit(town) == first and _recruits.next_rotation("seed")==1, "未满三日不会赶走应募者")
+	_clock.advance(1.0)
+	_check(_recruits.quote(first[3]).is_empty() and not _recruits.hire(first[3]), "轮换时旧对话已失效")
+	var next := _recruits.visit(town)
+	_check(next.filter(func(q):return q.gen==1).size()==3 and next[0]==first[0], "按四批轮换，保留其余人选")
+	var waiting := _recruits.next_rotation("seed")
+	_recruits.transfer_clock("seed","齐")
+	town.faction = "齐"
+	_clock.advance(Clock.DAY*33)
+	_check(_recruits.visit(town)==next and _recruits.next_rotation("seed")==waiting, "易主后剩余时间转移，冻结国家不补算")
+	_clock.set_country("齐")
+	_clock.advance(Clock.DAY*2000)
+	var later := _recruits.visit(town)
+	_check(later.size()==12 and later[3].gen==501 and later.any(func(q):return q.tier==1), "跨年限次换人，高阶满城也会恢复")
+	_check(_reload() and _recruits.visit(town)==later and not _recruits.hire(next[0]), "读档保留轮次，旧票过期")
+	return true
+
+
+func _visits() -> bool:
+	var town := _town("trace","城","秦",24)
+	town["wards"] = range(24)
+	_recruits.choose("merchant")
+	var state := _recruits.snapshot()
+	state.gold = 80000
+	var all_ok := true
+	for seed_ in 12:
+		state.seed = seed_
+		if not _recruits.restore(state):
+			return false
+		var offers := _recruits.visit(town)
+		for i in [9,6,3,0,1]:
+			if i==3:
+				_clock.advance(Clock.DAY/4.0)
+			if not _recruits.hire(offers[i]):
+				return false
+		var aside := _recruits.snapshot()
+		var later := []
+		for i in 21:
+			_clock.advance(Clock.DAY)
+			later = _recruits.visit(town)
+		var expected: Array = _recruits.snapshot().towns.trace.slots
+		if not _recruits.restore(aside):
+			return false
+		var after_trip := _recruits.visit(town)
+		all_ok = all_ok and after_trip==later and _recruits.snapshot().towns.trace.slots==expected
+	_check(all_ok,"在外二十一日和每天回城，空缺补齐后的坊口、兵种与批次一致")
 	return true
 
 
@@ -215,7 +277,7 @@ func _bad_saves() -> bool:
 		bad.towns.a[pair[0]] = pair[1]
 		_reject(bad, pair[0])
 	for pair in [["unit", "?"], ["unit", "zhao_t1_01"], ["unit", "qin_t5_01"], ["ready", INF],
-			["ready", -2], ["route", -1], ["route", good.towns.a.slots[1].route], ["gen", 0.1]]:
+			["ready", -2], ["turn", -1], ["turn", NAN], ["turn", "坏"], ["route", -1], ["route", good.towns.a.slots[1].route], ["gen", 0.1]]:
 		var bad := good.duplicate(true)
 		bad.towns.a.slots[0][pair[0]] = pair[1]
 		_reject(bad, pair[0])

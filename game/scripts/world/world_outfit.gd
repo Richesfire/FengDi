@@ -1,5 +1,6 @@
 extends RefCounted
 ## 主世界换装只替换当前实例的显示网格。物理、动画树和挂点仍由动作系统管理。
+const Kit := preload("res://scripts/army/unit_kit.gd")
 const Hem := preload("res://scripts/items/armor_hem.gd")
 const BASE := preload("res://action/assets/models/character.glb")
 const Actor := preload("res://scripts/settlements/recruit_actor.gd")
@@ -13,15 +14,7 @@ static var _tunic: StandardMaterial3D
 
 ## 供近景秦军和校场陈列使用。只生成外观槽，不增发物品，也不替代出生与部队的数值。
 static func uniform(rank: int) -> Dictionary:
-	var tier := clampi(rank, 1, 6)
-	var set_ := {"身":"qin_body_t%d" % tier, "腿":"qin_boot_t%d" % tier}
-	if tier >= 2:
-		set_["头"] = "qin_helm_t%d" % tier
-		set_["手"] = "qin_arm_t%d" % tier
-		set_["内衬"] = "qin_cloth_t%d" % tier
-	if tier >= 4:
-		set_["肩"] = "qin_shoulder_t%d" % tier
-	return set_
+	return Kit.uniform(rank)
 
 
 static func _fitted_piece(id: String) -> Mesh:

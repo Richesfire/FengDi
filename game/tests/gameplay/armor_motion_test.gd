@@ -18,6 +18,35 @@ func _check(ok: bool, why: String) -> void:
 			print("[甲片] FAIL ", why)
 
 
+## 铰点贴身时，整排札片的前后两角仍可能向外翻。按实际蒙皮顶点验左右两侧。
+func _raised_edges(hem: Hem, tier: int) -> void:
+	var data := hem._pauldrons.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var joints: PackedInt32Array = data[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = data[Mesh.ARRAY_WEIGHTS]
+	var inverse := hem.get_bone_pose(Hem.COUNT).affine_inverse()
+	var span := [Vector2.ZERO, Vector2.ZERO]
+	for i in verts.size():
+		var p := Vector3.ZERO
+		var moving := false
+		for j in 4:
+			var k := 4 * i + j
+			if weights[k] <= .0001:
+				continue
+			moving = moving or joints[k] > Hem.COUNT
+			p += weights[k] * (hem.get_bone_pose(joints[k]) * verts[i])
+		if not moving:
+			continue
+		var side := 0 if verts[i].x > 0 else 1
+		var offset := inverse * p - hem._pegs[side]
+		var out := offset.x if side == 0 else -offset.x
+		span[side] = Vector2(maxf(span[side].x, out), maxf(span[side].y, -offset.z))
+	for side in 2:
+		var edge: Vector2 = span[side]
+		_check(edge.x > .020 and edge.x < .067, "%d 阶过顶时披膊不向侧面外翻 %s" % [tier, edge])
+		_check(edge.y > .060 and edge.y < .125, "%d 阶过顶时披膊贴近肩背 %s" % [tier, edge])
+
+
 func _run() -> void:
 	var model := Outfit.BASE.instantiate() as Node3D
 	root.add_child(model)
@@ -37,6 +66,10 @@ func _run() -> void:
 		var garment := sk.get_node("ArmorHem") as Hem
 		_check(garment._guards == (tier >= 4), "按阶配披膊")
 		_check(garment._panel.mesh.get_surface_count() == 1 and garment._pivots.size() == 8, "八片共一个绘制面")
+		var center := Vector3.ZERO
+		for pin: Vector3 in garment._pivots:
+			center += pin
+		_check(garment._belt_center.distance_to(center / 8.0) < .0001, "换装后在本件裙甲的悬点中心采样")
 		_check(sk.get_bone_count() == 20 and garment._panel.get_node(garment._panel.skeleton) == garment, "独立服装骨架")
 	var hem := sk.get_node("ArmorHem") as Hem
 	var max_step := 0.0
@@ -95,6 +128,14 @@ func _run() -> void:
 				previous[side] = guard.basis
 	_check(folded == 2 and dropped == 2, "左右均有叠压与复位")
 	_check(widest > .2 and asymmetry > .1 and trailing > .05, "左右活动与余摆")
+	# 同骨架不同几何。三副披膊都要检验过顶压叠，之后再检查垂臂复位。
+	for tier in [4, 5, 6]:
+		Outfit.apply(model, Outfit.uniform(tier))
+		ap.play("s_attack_up_raise")
+		ap.seek(ap.current_animation_length * .98, true)
+		sk.force_update_all_bone_transforms()
+		hem.refresh_pose()
+		_raised_edges(hem, tier)
 	ap.stop()
 	sk.reset_bone_poses()
 	sk.force_update_all_bone_transforms()

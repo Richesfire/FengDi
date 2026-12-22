@@ -69,11 +69,18 @@ func _check_lapels(tier: int) -> void:
 	var faces := PackedVector3Array()
 	var top := Vector3.ZERO
 	var crossing := 0.0
+	var belt_top := 0.0
+	var belt_bottom := INF
 	for i in vertices.size():
 		var p := vertices[i]
-		if p.z < 0.018 or p.y < 1.40:
+		if p.z < 0.018:
 			continue
 		var tile := floori(uv[i].x * 8) + 8 * floori(uv[i].y * 4)
+		if tile == 27 and absf(p.x) < 0.12 and p.z > 0.10:
+			belt_top = maxf(belt_top, p.y)
+			belt_bottom = minf(belt_bottom, p.y)
+		if p.y < 1.40:
+			continue
 		if tile == 28 and absf(p.x) < 0.005:
 			crossing = maxf(crossing, p.y)
 		if tile < 15 and absf(p.x) < 0.095:
@@ -84,6 +91,11 @@ func _check_lapels(tier: int) -> void:
 					top.x = maxf(top.x, p.y)
 				else:
 					top.z = maxf(top.z, p.y)
+	# 单验领口会放过整片向下拉长的胸甲。腰线和露在腰封外的甲长各自限制。
+	_check(belt_top > 1.12 and belt_top < 1.16 and belt_bottom > 1.04 and belt_bottom < 1.085,
+			"%d 阶腰封留在腰间" % tier)
+	_check(top.y - belt_top > 0.345 and top.y - belt_top < 0.395,
+			"%d 阶胸甲长度应和腰封配套，避免为遮颈拉长整件" % tier)
 	_check(crossing > 1.53 and crossing - top.y > 0.012 and crossing - top.y < 0.055,
 			"%d 阶胸甲应贴近交领并保留交叉处" % tier)
 	_check(minf(top.x, top.z) >= top.y - 0.005 and minf(top.x, top.z) > 1.495,

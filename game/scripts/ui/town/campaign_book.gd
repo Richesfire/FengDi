@@ -848,9 +848,9 @@ func _army() -> void:
 
 func _smith() -> void:
 	var rows := _game.armies.roster()
-	_ledger("军队打造","在军中选定升阶方向。\n\n先按目标兵种打造军装，再配发给可调士兵。每人一套，换装后升一阶。\n\n打造时收取全款，配发不再收费。")
+	_ledger("军队打造","上阵或按 T 等待时选择操练，士兵就能积累历练。\n\n按目标兵种打造军装。历练足够且伤愈后，每人配发一套即可升阶。\n\n打造时付清，配发不再收费。")
 	_label(_body,"军装订单",380,22,300,42,22,GOLD)
-	_label(_body,"可调士兵　%d 人" % rows.soldiers,698,22,365,42,17,MUTED,HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(_body,"可升 %d 人　·　养伤 %d 人" % [_game.armies.promotion_count(),_game.armies.wounded()],698,22,365,42,17,MUTED,HORIZONTAL_ALIGNMENT_RIGHT)
 	_rect(_body,380,77,688,1,LINE)
 	var branches := []
 	for row in rows.units:
@@ -866,18 +866,20 @@ func _smith() -> void:
 			var target := _game.armies.template(to)
 			var price := _game.upgrade_price(to)
 			var available := _game.armies.available(from.id)
+			var qualified := _game.armies.qualified(from.id)
 			var ready := int(_game.uniforms.get(to,0))
 			var possible := mini(maxi(0,available-ready),floori(float(_game.money.gold)/maxi(1,price)))
 			var y := i*98
 			var pair: String = from.id+"_"+to
 			_rect(box,0,y,670,92,Color("30281f"))
-			_label(box,"%s → %s" % [from.name,target.name],12,y+2,409,37,17)
-			_label(box,"%s　可调 %d 人　军装 %d 套　每套 %d 钱" % [TIER[target.tier],available,ready,price],12,y+44,404,35,15,MUTED)
+			_label(box,"%s → %s" % [from.name,target.name],12,y,395,33,17)
+			_label(box,"%s　每套 %d 钱　已备 %d 套" % [TIER[target.tier],price,ready],12,y+31,401,26,15,MUTED)
+			_label(box,"历练 %d / 每人 %d　·　可升 %d　·　养伤 %d" % [from.xp,from.need,qualified,from.wounded],12,y+58,401,26,15,GOLD if qualified>0 else MUTED)
 			_button(box,"Craft_"+pair,"打造 1 套",421,y+6,113,37,_send.bind("craft",from.id,to),true,possible<1)
 			_button(box,"CraftBatch_"+pair,"打造 %d 套" % possible if possible >= 2 else "批量打造",541,y+6,120,37,_send.bind("craft",from.id,to,possible),false,possible<2)
-			_button(box,"Promote_"+pair,"换装 1 人",421,y+49,113,37,_send.bind("upgrade",from.id,to),true,mini(ready,available)<1)
-			_button(box,"Batch_"+pair,"换装 %d 人" % mini(ready,available) if mini(ready,available) >= 2 else "批量换装",541,y+49,120,37,_send.bind("upgrade",from.id,to,mini(ready,available)),false,mini(ready,available)<2)
-	_message("军装按目标兵种保留。换装只改变兵种，部队总人数不变。")
+			_button(box,"Promote_"+pair,"换装 1 人",421,y+49,113,37,_send.bind("upgrade",from.id,to),true,mini(ready,qualified)<1)
+			_button(box,"Batch_"+pair,"换装 %d 人" % mini(ready,qualified) if mini(ready,qualified) >= 2 else "批量换装",541,y+49,120,37,_send.bind("upgrade",from.id,to,mini(ready,qualified)),false,mini(ready,qualified)<2)
+	_message("历练按兵种共用，每人只能选择一个晋升方向。未配发的军装会保留。")
 
 
 func _inn() -> void:

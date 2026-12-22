@@ -50,11 +50,11 @@ func power(units: Dictionary, morale: int, night := false, slope := 0.0) -> floa
 	return score * (0.45 + morale * 0.01) * (0.83 if night else 1.0)
 
 
-func player_power(morale: int) -> float:
+func player_power(morale: int, departing := {}) -> float:
 	var units := {}
 	var roster := _armies.roster()
 	for row: Dictionary in roster.units:
-		units[row.id] = row.count
+		units[row.id] = maxi(0,row.count - row.wounded - int(departing.get(row.id,0)))
 	return 2.6 + roster.members.filter(func(person):return person.alive).size() * 4.0 + power(units, morale)
 
 

@@ -15,6 +15,7 @@ var _thigh := PackedInt32Array()
 var _knee := PackedInt32Array()
 var _neutral := PackedVector3Array()
 var _pivots := PackedVector3Array()
+var _belt_center := Vector3.ZERO
 var _normals := PackedVector3Array()
 var _angles := PackedFloat32Array()
 var _speeds := PackedFloat32Array()
@@ -88,6 +89,11 @@ func wear(mesh: Mesh, shoulder: Mesh, live: bool) -> void:
 		_started = false
 		if mesh:
 			_pivots = mesh.get_meta("hinges")
+			# 同一套动画会换穿布衣和不同腰高的札甲。换装时取悬点中心，逐帧沿用。
+			_belt_center = Vector3.ZERO
+			for pin: Vector3 in _pivots:
+				_belt_center += pin
+			_belt_center /= COUNT
 			_stiffness = 68.0 if mesh.resource_name == "qin_body_t1_skirt" else 112.0
 			_speeds.fill(0.0)
 			_angles.fill(0.0)
@@ -107,7 +113,7 @@ func _fit_guards() -> void:
 		var arm := inverse * shoulder.direction_to(elbow)
 		var outside := sign_x * arm.x
 		var lateral := smoothstep(.49, .91, outside) * smoothstep(-.64, -.05, arm.y)
-		var raised := smoothstep(.05, .80, arm.y) * (1.0 - lateral)
+		var raised := smoothstep(-.01, .69, arm.y) * (1.0 - lateral)
 		var opening := smoothstep(.34, .94, outside)
 		var sweep := atan2(arm.z, maxf(.30, -arm.y))
 		var lift := smoothstep(-.76, .10, arm.y)
@@ -116,9 +122,9 @@ func _fit_guards() -> void:
 		for i in 3:
 			var t := float(i) * .5
 			var pin := peg + Vector3(sign_x * (.057 + .041 * t + .027 * t * t), .028 - .139 * t - .029 * t * t, .004)
-			var pitch := -sweep * (.61 + .24 * t) * (1.0 - .75 * lift)
+			var pitch := -sweep * (.61 + .24 * t) * (1.0 - .75 * lift) - .05 * raised
 			var flare := clampf((outside - .33) * (.21 + .32 * t), -.15, .45)
-			var yaw := (.42 + .12 * t) * lift * arm.z + .28 * raised
+			var yaw := (.42 + .12 * t) * lift * arm.z + .27 * raised
 			var roll := lerpf(flare + opening * (.13 + .24 * t), .92 + .33 * t + .73 * arm.y, lateral)
 			var turn := Basis(Vector3.UP, sign_x * yaw) * Basis(Vector3.BACK, sign_x * roll) * Basis(Vector3.RIGHT, pitch)
 			var along := (.017 + .145 * t) * (1.0 - .87 * lift)
@@ -129,7 +135,8 @@ func _fit_guards() -> void:
 			var reach := .054 + .102 * t
 			var extended := peg + Vector3(sign_x * (outside * reach - .074 * arm.y), .079 + arm.y * reach, .006 + arm.z * reach)
 			point = point.lerp(extended, lateral)
-			var tucked := peg + Vector3(sign_x * (.044 + .012 * t), .068 - .034 * t, -.058 - .002 * t)
+			# 上臂过顶时下排向肩背叠收。外缘随排次向内收，避免两角从袖子两侧翻出。
+			var tucked := peg + Vector3(sign_x * (.027 - .012 * t), .077 - .04 * t, -.054 + .001 * t)
 			point = point.lerp(tucked, raised)
 			set_bone_pose(9 + i * 2 + side, chest * Transform3D(turn, point - turn * pin))
 
@@ -174,7 +181,7 @@ func _process(delta: float) -> void:
 		return
 	var belt := _actor.get_bone_global_pose(_hips) * _hips_inverse
 	var frame := global_basis * belt.basis
-	var center := global_transform * (belt * Vector3(0, 1.045, 0))
+	var center := global_transform * (belt * _belt_center)
 	var displacement := center - _last
 	_last = center
 	if not _started or displacement.length() > 1.5 or delta > .12:

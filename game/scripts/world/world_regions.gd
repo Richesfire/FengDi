@@ -118,6 +118,25 @@ func change_owner(id: String, owner: String) -> bool:
 	return true
 
 
+## 只有战败时才查一次。按实际距离选择可落脚、有坊市、当前不敌对的城镇。
+func refuge(origin: Vector2, attitude: Callable) -> Dictionary:
+	if not origin.is_finite():
+		return {}
+	var best := INF
+	var found := {}
+	for town: Dictionary in _places.values():
+		if town.kind not in ["都","城","县治"]:
+			continue
+		var distance := TG.distance_m(origin.x,origin.y,town.lon,town.lat)
+		if distance >= best or (town.country != "" and attitude.call(town.country) == "敌对"):
+			continue
+		if TG.is_water(town.lon,town.lat) or TG.dem_at(town.lon,town.lat) < 0.5:
+			continue
+		best = distance
+		found = town
+	return found.duplicate()
+
+
 ## 委托只连接真实聚落。逐城计算只发生在打开驿站时，近海无法落脚的点不进入候选。
 func routes_from(id: String, limit := 3) -> Array:
 	if not _places.has(id):

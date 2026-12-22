@@ -277,6 +277,39 @@ func city_offset(city: Dictionary) -> Vector2:
 	return position_xz - Vector2(player.global_position.x, player.global_position.z)
 
 
+## 与野外队伍使用相同的地表投影和行军偏移。进城后也能看出该往哪个方向出门。
+func tracked_offset() -> Vector2:
+	if _soul or campaign == null or terrain == null or player == null or campaign.active_battle:
+		return Vector2.ZERO
+	var parties := campaign.parties
+	var row: Dictionary = parties.groups.get(parties.tracking,{})
+	if row.is_empty() or row.units.is_empty():
+		return Vector2.ZERO
+	return city_offset(row) + Vector2(row.dx,row.dz)
+
+
+func _draw_trail(heading: float, cx: float, ppd: float) -> void:
+	var at := tracked_offset()
+	if at.length_squared() < 1.0:
+		return
+	var parties := campaign.parties
+	var status := parties.status(parties.groups[parties.tracking])
+	var tint := Color("ff9774") if status == "敌对" else (Color("9ddabb") if status == "友军" else Ink.PAPER)
+	var angle := wrapf(rad_to_deg(atan2(at.x,-at.y))-heading,-180.0,180.0)
+	var mark := Vector2(cx+clampf(angle,-98.0,98.0)*ppd,7.0)
+	# 城池用金点，追踪目标用大菱与尖角。转出视野后，尖角改指向最近的一侧。
+	var towards := Vector2.DOWN if absf(angle)<=98.0 else Vector2(signf(angle),0.0)
+	var side := towards.orthogonal()
+	var tip := mark+towards*10.0
+	var chevron := PackedVector2Array([tip-side*4.0,tip+towards*4.0,tip+side*4.0])
+	compass.draw_polyline(chevron,Field.NIGHT,4.5,true)
+	compass.draw_polyline(chevron,tint,2.1,true)
+	Ink.diamond(compass,mark,9.0,Field.NIGHT)
+	Ink.diamond(compass,mark,7.0,tint)
+	Ink.diamond(compass,mark,4.0,Field.NIGHT)
+	Ink.diamond(compass,mark,2.0,Ink.PAPER)
+
+
 func _draw_compass() -> void:
 	if player == null:
 		return
@@ -330,6 +363,7 @@ func _draw_compass() -> void:
 			Ink.diamond(compass,Vector2(mx,8),3.5,Ink.GOLD)
 			last_mark[slot] = true
 
+	_draw_trail(heading,cx,ppd)
 	if field_column != null and not _soul:
 		var at := field_column.waiting_offset()
 		if at.length()>6.0:

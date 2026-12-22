@@ -27,7 +27,7 @@ func _clear_line(p: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 
-func landing() -> Vector3:
+func landing(reserved: Array[Vector3] = []) -> Vector3:
 	var f := _facing()
 	var side := f.cross(Vector3.UP)
 	# 连续丢弃时在面前扇形散开，遇到墙或陡坎就退回脚边。
@@ -40,7 +40,7 @@ func landing() -> Vector3:
 		p.y = _height.call(p.x, p.z)
 		if not p.is_finite() or absf(p.y - _hero.global_position.y) > (3.2 if _hero.riding else 1.25) or not _clear_line(p):
 			continue
-		if step < 9 and _occupied(p):
+		if step < 9 and (_occupied(p) or reserved.any(func(used: Vector3): return used.distance_squared_to(p) < .32*.32)):
 			continue
 		_next = (index + 1) % 9
 		return p

@@ -218,7 +218,7 @@ func issue(groups: Array, mode: String, value: Variant, face: Vector2) -> void:
 
 
 func _down(a: Fighter) -> void:
-	_game.battle.fallen(a.company,a.unit,a.hero,a.knocked_out)
+	_game.battle.fallen(a.company,a.unit,a.hero,a.knocked_out,a.dropped_kit)
 	_revision += 1
 
 

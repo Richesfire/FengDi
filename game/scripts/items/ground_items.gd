@@ -35,6 +35,21 @@ func _world_point(row: Dictionary) -> Vector2:
 			_terrain.global_position.z + (_terrain.center_lat - row.lat) * 110540.0)
 
 
+## 结算时先给同批遗物留位。位置用两个独立浮点数保存，避免将大经度转为单精度后落在墙的另一侧。
+func battle_sites(count: int) -> Array:
+	if _loaded != _game.ground:
+		_refresh()
+	var reserved: Array[Vector3] = []
+	var sites := []
+	for i in count:
+		var p := landing(reserved)
+		if not p.is_finite():
+			p = _hero.global_position
+		reserved.append(p)
+		sites.append({"lon":_longitude(p),"lat":_latitude(p)})
+	return sites
+
+
 func release(id: String, on_body: bool, slot := "") -> Dictionary:
 	if _loaded != _game.ground:
 		_refresh()

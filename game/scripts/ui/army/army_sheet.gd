@@ -53,7 +53,7 @@ func _build() -> void:
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title = _cell(_empty, "独自行军", 0, 185, 684, 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_cell(_empty, "目前没有同行的士兵、将领或英雄。", 0, 226, 684, 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_make_list(0, false, [["兵种", 12, 152], ["阶位", 168, 54], ["人数", 226, 88]])
+	_make_list(0, false, [["兵种", 10, 112], ["阶位", 124, 45], ["在队", 171, 43], ["养伤", 216, 44], ["可升", 262, 48]])
 	_make_list(352, true, [["姓名", 12, 105], ["身份", 121, 54], ["年龄", 179, 64], ["状态", 246, 68]])
 
 
@@ -157,6 +157,25 @@ func _paint_rows(list: Dictionary) -> void:
 			row.get_child(1).text = TIERS[clampi(int(item.tier), 0, 6)]
 			row.get_child(2).text = str(int(item.count))
 			row.get_child(2).add_theme_color_override("font_color", GOLD)
+			var wounded := int(item.get("wounded",0))
+			var ready := int(item.get("ready",0))
+			var need := int(item.get("need",0))
+			var eta := int(item.get("eta",0))
+			var tooltip := "%s　可出战 %d 人" % [title.text,item.count-wounded]
+			if need > 0:
+				tooltip += "\n兵种历练 %d，每升一人需 %d。实战、操练可积累。" % [item.xp,need]
+			else:
+				tooltip += "\n该兵种已无后续分支。"
+			if wounded > 0:
+				tooltip += "\n最早 %d 时 %02d 分后伤愈，养伤可加快归队。" % [eta/60,eta%60]
+			for j in 5:
+				var cell: Label = row.get_child(j)
+				cell.tooltip_text = tooltip
+				cell.mouse_filter = Control.MOUSE_FILTER_PASS
+				if j in [3,4]:
+					var count := wounded if j==3 else ready
+					cell.text = str(count) if count>0 else "–"
+					cell.add_theme_color_override("font_color",(Color("e99f81") if j==3 else Color("a8d4b5")) if count>0 else MUTED)
 
 
 func _draw() -> void:

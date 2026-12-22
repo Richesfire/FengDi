@@ -159,10 +159,7 @@ func _rebuild() -> void:
 	_revision = _game.armies.revision
 	_running = _street.runners.size()
 	_cars = _game.carts
-	var leaving := {}
-	for row: Dictionary in _street.runners:
-		var id: String = row.get("unit","")
-		leaving[id] = leaving.get(id,0)+1
+	var leaving := _street.departing()
 	var army := _game.armies.roster()
 	var away: Array = _game.armies.pending_battle("player").get("members",[])
 	var counts := {}

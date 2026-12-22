@@ -77,8 +77,15 @@ func _run() -> void:
 	check(not sheet.directory._buttons.field.is_empty(), "城外有敌军")
 	for key: String in sheet.directory._buttons.field:
 		check(_game.parties.status(_game.parties.groups[key]) == "敌对", "正确过滤敌我")
+	check(sheet.directory._views.field.body.text.contains("击败本队约得"),"敌我强弱和本队军资可见")
+	await _shot("Threat")
 	await _click("Track_field",sheet)
 	check(not _world.sheet_open and _game.parties.tracking != "", "跟踪野外队伍")
+	await _frames(16)
+	var target_row: Dictionary = _game.parties.groups[_game.parties.tracking]
+	var marked := wild.point(target_row)-Vector2(_hero.global_position.x,_hero.global_position.z)
+	check(street.inside() and wild.prompt.visible and _world.hud.compass.visible and _world.hud.tracked_offset().distance_to(marked)<0.1,"城内方位尺指向行军中的追踪对象")
+	await _shot("HuntBearing")
 	_game.armies.add_troops("player","qin_t2_01",4)
 	_game.armies.add_troops("player","qin_t2_03",2)
 	wild.scan()
@@ -112,6 +119,19 @@ func _run() -> void:
 	_game.battle.grace_until = 0.0
 	for i in 5: await physics_frame
 	check(not _game.active_battle and _hero.health == hp,"近处敌兵看不穿墙")
+	var drops := _world.ground_items
+	var close_sites := drops.battle_sites(4)
+	var here := _hero.global_position
+	var near_wall := true
+	for spot: Dictionary in close_sites:
+		var p := drops._world_point(spot)
+		near_wall = near_wall and p.y > wall.global_position.z and p.distance_to(Vector2(here.x,here.z)) < drops.REACH
+	check(close_sites.size()==4 and near_wall,"成批遗落物都留在墙的可拾侧")
+	var ground_y := drops._height
+	drops._height = func(x: float,z: float): return here.y-4.0 if Vector2(x-here.x,z-here.z).length()>.5 else here.y
+	var ledge := drops._world_point(drops.battle_sites(1)[0])
+	drops._height = ground_y
+	check(ledge.distance_to(Vector2(here.x,here.z))<.5,"前方陡坎无法站立，战利品落在脚边")
 	wall.queue_free()
 	for i in 45:
 		if _game.active_battle: break
@@ -162,20 +182,30 @@ func _run() -> void:
 	check(not _game.active_battle and _game.battle.victories == 1 and _game.money.gold > before, "战士自主击败山贼并支付一次")
 	check(_game.armies.pending_battle("player").is_empty() and _game.parties.groups[id].units.is_empty(), "战后解除锁定，贼队进入冷却")
 	var end_gold := _game.money.gold
+	var seized := ""
+	var sale := 0
 	check(wild.finish("victory").is_empty() and _game.money.gold==end_gold, "重复通知不发钱")
-	check(not _game.ground.pieces.is_empty(), "战场落下兵器")
+	check(not _game.ground.pieces.is_empty(), "战场按倒地者的配装遗落实物")
+	await _frames(20)
+	check(wild.brief.visible and wild.brief.report.money==end_gold-before and wild.brief._pending==_game.ground.pieces.size(),"战后短笺显示实收款和待拾数量")
+	await _shot("BattleBrief")
 	if not _game.ground.pieces.is_empty():
-		var at := _world.ground_items._world_point(_game.ground.pieces.values()[0])
-		await _stand(Vector3(at.x,0,at.y+0.35))
+		var piece: Dictionary = _game.ground.pieces.values()[0]
+		seized = piece.id
+		sale = _game.gear.resale_piece(piece.id,_game.effective("交易"),piece.left)
+		var at := _world.ground_items._world_point(piece)
+		check(at.distance_to(Vector2(_hero.global_position.x,_hero.global_position.z))<2.3, "结算遗物在实际拾取范围内")
 		for i in 45:
 			if _world.ground_items.target() > 0: break
 			await physics_frame
 		await _tap(KEY_F)
-		check(_game.ground.pieces.is_empty(), "战后走近按 F 拾取战利品")
+		check(_game.ground.pieces.is_empty() and wild.brief._pending==0, "战后走近按 F 拾取战利品，短笺只读库存")
 	_world._open_sheet("reports")
 	await _frames()
 	await _click("Filter_reports_1",sheet)
-	check(sheet.directory._views.reports.heading.text.contains("得胜"), "轮盘日志能查到刚才的战斗")
+	check(sheet.directory._views.reports.heading.text.contains("得胜")
+			and sheet.directory._views.reports.body.text.contains("入账") and sheet.directory._views.reports.body.text.contains("靠近按 F"),"轮盘日志能追溯战果及落地实物")
+	await _shot("BattleReport")
 	_world._close_sheet()
 	# 俘虏页面走实际按钮。普通兵栈的生成、战败和交换由 field_battle_test 独立验证。
 	_game.battle.captives = {"outlaw_t1_01":3}
@@ -186,6 +216,22 @@ func _run() -> void:
 	check(sheet.captives.panel.is_visible_in_tree() and sheet.captives._buttons.ransom.disabled,"野外可看不可交付")
 	_world._close_sheet()
 	await _stand(town.center)
+	if seized != "":
+		await _store()
+		await _drag_trade(seized,1)
+		check(_game.money.gold==end_gold and _book.trade.order.quote().net==sale,"真实战利品拖回市集只作估价")
+		await _shot("BattleSale")
+		await _click("Complete")
+		check(_game.money.gold==end_gold+sale,"售出战利品按物品表实收一次")
+	var before_men := _game.armies.soldier_count()
+	if check(not street.people.is_empty(),"战后仍有可用兵源"):
+		var recruit: Dictionary = street.people.values()[0]
+		var fee := _game.rules.cost(recruit.ticket.tier)
+		await _stand(recruit.actor.global_position.move_toward(town.center,1.2))
+		await _tap(KEY_F)
+		await _tap(KEY_ENTER)
+		check(_game.armies.soldier_count()==before_men+1 and _game.money.gold==end_gold+sale-fee,"卖货后再回坊招人，钱款和名册一致")
+		street.move_runners(60.0)
 	_world._open_sheet("troops")
 	await _frames(5)
 	await _click("TeamCaptives",sheet)
@@ -195,9 +241,47 @@ func _run() -> void:
 	check(_game.battle.captives.is_empty() and _game.battle.missing.is_empty() and _game.armies.available("outlaw_t1_01")==1, "回城交换、招降、收赎")
 	await _click("TeamRoster",sheet)
 	check(sheet.army.is_visible_in_tree() and not sheet.captives.panel.visible,"返回名册")
+	await _shot("AfterRoster")
 	_world._close_sheet()
+	await _withdraw(town)
 	print("[野战实测] %s　核对%d项，失败%d" % ["PASS" if _errors == 0 else "FAIL",_checks,_errors])
 	quit(0 if _errors==0 else 1)
+
+
+func _withdraw(town: Dictionary) -> void:
+	# 另一条路上模拟一次主角倒下。用真实败局按钮及行军接口撤回，避免改动玩家的正式存档。
+	var wild := _world.wilds
+	wild.scan()
+	var id: String = "road.%s.0.-1" % town.id
+	if not check(wild.nearby.has(id),"北道溃卒可供下一战"):
+		return
+	var at := wild.point(wild.nearby[id])
+	_game.battle.grace_until = _world.clock_min + 5.0
+	await _stand(Vector3(at.x,0,at.y+8.0))
+	if not check(wild.engage(id),"第二次出城可重新接战"):
+		return
+	var men := _game.armies.soldier_count()
+	var before := _game.money.gold
+	var minute := _world.clock_min
+	_hero.take_damage(3000.0)
+	await _frames(6)
+	var screen := _world.defeat_screen
+	if not check(screen.visible and paused and not _world._refuge.is_empty(),"战败时可回附近非敌对城镇"):
+		return
+	var refuge: String = _world._refuge.id
+	check(not _game.active_battle and men==_game.armies.soldier_count()+1 and _game.money.gold==before,"战败只结算一次，失陷不重复扣款")
+	await _shot("ReturnToTown")
+	await _click("WithdrawToTown",screen)
+	var until := Time.get_ticks_msec()+60000
+	while _world._traveling and Time.get_ticks_msec()<until:
+		await process_frame
+	await _frames(12)
+	check(not paused and not _hero.is_defeated() and not screen.visible and _hero.health>1,"撤回后正常操作，按路程养伤")
+	check(_ctl.town().get("id","")==refuge and _world.clock_min>=minute+720.0 and _game.money.gold==before,"撤回指定城镇，耗时至少半日，不重复收钱")
+	await _tap(KEY_J)
+	check(_book.visible and _book.page=="post","战败后可直接接驿书")
+	if _book.visible:
+		await _tap(KEY_ESCAPE)
 
 
 func _pursuit(wild, foe: Dictionary) -> void:

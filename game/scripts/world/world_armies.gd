@@ -4,12 +4,14 @@ extends RefCounted
 const Clock := preload("res://scripts/world/world_time.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
 const Mastery := preload("res://action/scripts/weapon_mastery.gd")
+const Service := preload("res://scripts/world/troop_service.gd")
 const PLAYER := "player"
 const FORMAT := 1
 # JSON 读回为 double，数量与序号需能无损往返。
 const MAX_EXACT := 9007199254740991
 var revision := 0
 var _clock: Clock
+var _care := Service.new()
 var _catalog := {}
 var _same_name := {}
 var _upgrades := {}  # 由兵种表的同文化上级字段构建，避免同名异国串线。
@@ -79,6 +81,7 @@ func rename_division(group:int, label:String) -> bool:
 func _init(clock: Clock) -> void:
 	_clock = clock
 	_clock.person_changed.connect(_on_person_changed)
+	_clock.advanced.connect(_recover)
 	create_army(PLAYER)
 
 
@@ -216,18 +219,113 @@ func branches(id: String) -> Array:
 	return _upgrades.get(id, []).duplicate()
 
 
+func wounded(id := "") -> int:
+	return _care.wounded(id)
+
+
+func recovery_eta(id := "") -> int:
+	return _care.eta(_clock.minute,id)
+
+
+func _recover(_minutes: float, extra := 0.0) -> void:
+	if _care.recover(_clock.minute,extra) > 0:
+		revision += 1
+
+
+func nurse(hours: int) -> void:
+	if hours > 0 and not _groups[PLAYER].has("battle"):
+		_recover(0.0, hours*60.0)
+
+
+func experience(id: String) -> int:
+	return int(_groups[PLAYER].get("training",{}).get(id,0))
+
+
+func requirement(id: String) -> int:
+	return Service.COST[int(_catalog[id].tier)] if _upgrades.has(id) else 0
+
+
+func qualified(id: String) -> int:
+	var need := requirement(id)
+	return mini(available(id), experience(id) / need) if need > 0 else 0
+
+
+func promotion_count() -> int:
+	var n := 0
+	for id: String in _groups[PLAYER].get("training",{}):
+		n += qualified(id)
+	return n
+
+
+func train(id: String, points: int) -> int:
+	var gained := Service.gain(_groups[PLAYER],id,requirement(id),points)
+	if gained > 0:
+		revision += 1
+	return gained
+
+
+func drill(hours: int, coach: int) -> void:
+	if hours < 1:
+		return
+	for id: String in _groups[PLAYER].units:
+		var count := available(id)
+		if count > 0:
+			var rate := mini(hours,191) * (2 + clampi(coach,0,10))
+			train(id,Service.capacity(count,rate))
+
+
+## 仅结算真正出过阵且仍在阵中的兵。预备队、伤兵和仍在出城的人不分本场历练。
+func combat_practice(deployed: Dictionary, fallen: Dictionary, prisoner: String, strength: int, won: bool) -> int:
+	var standing := {}
+	var total := 0
+	for id: String in deployed:
+		var n := int(deployed[id])-int(fallen.get(id,0))-(1 if prisoner == id else 0)
+		if n > 0:
+			standing[id] = n
+			total += n
+	if total < 1 or strength < 1:
+		return 0
+	var per_head := clampi(ceili(8.0*strength/total) + (2 if won else 0),1,24)
+	if not won:
+		per_head = maxi(1,per_head/2)
+	var earned := 0
+	for id: String in standing:
+		earned += train(id,standing[id]*per_head)
+	return earned
+
+
+## 击晕者悉数收治，普通倒地按胜负和医术分摊。先试算，只有名册结算成功才记账。
+func triage(losses: Dictionary, stunned: Dictionary, won: bool, medicine: int) -> Dictionary:
+	var kept := {}
+	var credit := _care.carry
+	var chance := mini(85, (50 if won else 25)+3*medicine)
+	var ids := losses.keys()
+	ids.sort()
+	for id: String in ids:
+		var dazed := int(stunned.get(id,0))
+		credit += (int(losses[id])-dazed)*chance
+		var n := dazed + credit/100
+		credit %= 100
+		if n > 0:
+			kept[id] = n
+	var hours := maxi(6,Service.RECOVERY_HOURS - medicine/2)
+	return {"kept":kept, "carry":credit, "at":_clock.minute+60.0*hours}
+
+
 func available(id: String, army: String = PLAYER) -> int:
 	if not _groups.has(army):
 		return 0
 	var group: Dictionary = _groups[army]
-	return int(group.units.get(id, 0)) - int(group.get("battle", {}).get("units", {}).get(id, 0))
+	var ready := int(group.units.get(id, 0)) - int(group.get("battle", {}).get("units", {}).get(id, 0))
+	return ready - wounded(id) if army == PLAYER else ready
 
 
 ## 只调换兵种，不增减总数。作战中已派出的人必须等该批结算后再升阶。
 func promote(before: String, after: String, count: int) -> bool:
-	if count < 1 or count > available(before) or after not in _upgrades.get(before, []):
+	if count < 1 or count > qualified(before) or after not in _upgrades.get(before, []):
 		return false
 	var stacks: Dictionary = _groups[PLAYER].units
+	Service.spend(_groups[PLAYER],before,count*requirement(before))
 	_take(stacks, before, count)
 	stacks[after] = int(stacks.get(after, 0)) + count
 	revision += 1
@@ -245,10 +343,10 @@ func transfer(from: String, to: String, unit: String, count: Variant) -> bool:
 	if from == to or not _groups.has(from) or not _whole(count):
 		return false
 	var stacks: Dictionary = _groups[from].units
-	var deployed: Dictionary = _groups[from].get("battle", {}).get("units", {})
-	var available := int(stacks.get(unit, 0)) - int(deployed.get(unit, 0))
-	if available < int(count) or not add_troops(to, unit, count):
+	if available(unit,from) < int(count) or not add_troops(to, unit, count):
 		return false
+	var points := Service.split(_groups[from],unit,int(count),requirement(unit))
+	Service.gain(_groups[to],unit,requirement(unit),points)
 	_take(stacks, unit, int(count))
 	return true
 
@@ -379,7 +477,11 @@ func roster(army: String = PLAYER) -> Dictionary:
 		var label: String = spec.name
 		if _same_name[label] > 1:
 			label = "%s · %s" % [label, spec.faction]
-		units.append({"id": id, "name": spec.name, "label": label, "count": stacks[id], "tier": spec.tier})
+		var row := {"id": id, "name": spec.name, "label": label, "count": stacks[id], "tier": spec.tier}
+		if army == PLAYER:
+			row.merge({"wounded":wounded(id), "eta":recovery_eta(id), "ready":qualified(id),
+					"xp":experience(id), "need":requirement(id)})
+		units.append(row)
 	var persons: Array = _by_army[army].keys()
 	persons.sort()
 	for id in persons:
@@ -412,6 +514,9 @@ func begin_battle(army: String, units: Dictionary, members: Array = []) -> Dicti
 		return {}
 	if (units.is_empty() and members.is_empty()) or not _within(units, _groups[army].units):
 		return {}
+	for unit: String in units:
+		if int(units[unit]) > available(unit,army):
+			return {}
 	var seen := {}
 	for id in members:
 		if not _id(id) or seen.has(id) or not _by_army[army].has(id):
@@ -424,12 +529,30 @@ func begin_battle(army: String, units: Dictionary, members: Array = []) -> Dicti
 	return ticket.duplicate(true)
 
 
+## 已经跑到城外的新兵加入当前批次，原有出场序号和独立人物保持不变。
+func join_battle(serial: int, arriving: Dictionary) -> int:
+	if arriving.is_empty() or not _valid_stacks(arriving,{}):
+		return 0
+	if serial == 0:
+		return int(begin_battle(PLAYER,arriving).get("serial",0))
+	var ticket: Dictionary = _groups[PLAYER].get("battle",{})
+	if ticket.get("serial") != serial:
+		return 0
+	for id: String in arriving:
+		if arriving[id] > available(id):
+			return 0
+	for id: String in arriving:
+		ticket.units[id] = int(ticket.units.get(id,0))+int(arriving[id])
+	revision += 1
+	return serial
+
+
 func pending_battle(army: String) -> Dictionary:
 	return _groups.get(army, {}).get("battle", {}).duplicate(true)
 
 
 ## 每支部队同时只有一批在场。先检查整份结果，再一次性扣除，重发旧序号不会再次扣人。
-func settle(army: String, serial: Variant, losses: Dictionary, fallen: Array = []) -> bool:
+func settle(army: String, serial: Variant, losses: Dictionary, fallen: Array = [], aid := {}) -> bool:
 	if not _groups.has(army) or not _groups[army].has("battle") or not _whole(serial):
 		return false
 	var group: Dictionary = _groups[army]
@@ -441,9 +564,20 @@ func settle(army: String, serial: Variant, losses: Dictionary, fallen: Array = [
 		if not _id(id) or id not in ticket.members or seen.has(id):
 			return false
 		seen[id] = true
+	if not aid.is_empty():
+		if army != PLAYER or not _within(aid.get("kept"),losses) or not _whole(aid.get("carry"),0) or aid.carry > 99 \
+				or not _duration(aid.get("at")) or aid.at <= _clock.minute or aid.at > _clock.minute + Service.RECOVERY_HOURS*60.0 + 1.0:
+			return false
+		_care.carry = int(aid.carry)
 	group.erase("battle")
-	for unit in losses:
-		_take(group.units, unit, int(losses[unit]))
+	for unit: String in losses:
+		var kept := int(aid.get("kept",{}).get(unit,0))
+		var removed := int(losses[unit])-kept
+		if removed > 0:
+			Service.split(group,unit,removed,requirement(unit))
+			_take(group.units,unit,removed)
+		if kept > 0:
+			_care.admit(unit,kept,aid.at)
 	for id in fallen:
 		if _clock.has_record(id):
 			if _clock.living(id):
@@ -464,6 +598,8 @@ static func _int_stacks(source: Dictionary) -> Dictionary:
 func snapshot() -> Dictionary:
 	var saved := {"v": FORMAT, "groups": _groups.duplicate(true), "people": _people.duplicate(true),
 			"next_serial": _next_serial}
+	if not _care.wards.is_empty() or _care.carry > 0:
+		saved["care"] = {"wards":_care.wards.duplicate(true),"carry":_care.carry}
 	if not _names.is_empty() or not _assigned.is_empty():
 		saved["divisions"] = {"names":_names.duplicate(), "units":_assigned.duplicate()}
 	return saved
@@ -483,6 +619,14 @@ func restore(data: Variant) -> bool:
 		if not _id(key) or not g is Dictionary or not g.get("country") is String or not _valid_stacks(g.get("units"), {}):
 			return false
 		groups[key] = {"country": g.country, "units": _int_stacks(g.units)}
+		var points: Variant = g.get("training",{})
+		if not points is Dictionary:
+			return false
+		for id in points:
+			if not g.units.has(id) or not _whole(points[id]) or points[id] > Service.capacity(int(g.units[id]),requirement(id)):
+				return false
+		if not points.is_empty():
+			groups[key]["training"] = _int_stacks(points)
 		index[key] = {}
 	for id in data.people:
 		var p: Variant = data.people[id]
@@ -545,6 +689,10 @@ func restore(data: Variant) -> bool:
 		var title: Variant = layout.names[code]
 		if not code is String or code.length()!=1 or code not in "123456789" or not _id(title) or title.length()>8 or "\n" in title:
 			return false
+	var care := Service.new()
+	if data.has("care") and not care.restore(data.care,groups[PLAYER],_clock.minute):
+		return false
+	_care = care
 	_names = layout.names.duplicate()
 	_assigned = checked
 	_groups = groups

@@ -19,7 +19,7 @@ static func _location(lon: Variant, lat: Variant) -> bool:
 			and is_finite(lon) and is_finite(lat) and absf(lon) <= 180.0 and absf(lat) <= 89.0
 
 
-func _insert(row: Dictionary) -> void:
+func _insert(row: Dictionary) -> int:
 	_serial += 1
 	var cell := _cell(row.lon, row.lat)
 	if not _cells.has(cell):
@@ -27,6 +27,7 @@ func _insert(row: Dictionary) -> void:
 	_cells[cell].append(_serial)
 	pieces[_serial] = row
 	revision += 1
+	return _serial
 
 
 func place(gear: Gear, id: String, on_body: bool, lon: float, lat: float, slot := "") -> bool:
@@ -41,11 +42,15 @@ func place(gear: Gear, id: String, on_body: bool, lon: float, lat: float, slot :
 	return true
 
 
-func spoils(gear: Gear, id: String, lon: float, lat: float) -> bool:
+func spoils(gear: Gear, id: String, lon: float, lat: float, left := -1) -> int:
 	if not gear.table.has_item(id) or not _location(lon, lat):
-		return false
-	_insert({"id":id, "lon":lon, "lat":lat, "left":Gear.full(id)})
-	return true
+		return 0
+	var full := Gear.full(id)
+	if left == -1:
+		left = full
+	if left <= 0 or left > full or (left != full and Gear.Profile.capacity(id)<=0):
+		return 0
+	return _insert({"id":id, "lon":lon, "lat":lat, "left":left})
 
 
 func nearby(lon: float, lat: float) -> Array:

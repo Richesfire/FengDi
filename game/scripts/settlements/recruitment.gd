@@ -12,6 +12,9 @@ const ORIGINS := [
 const CITY := {"capacity": 12, "weights": [60, 28, 10, 2]}
 const TOWN := {"capacity": 6, "weights": [80, 20]}
 const REFILL := Clock.DAY
+const STAY_DAYS := 3
+const ROTATION_DAYS := 4
+const ROTATION := ROTATION_DAYS * Clock.DAY
 const BASE_LIMIT := 10
 const PER_COMMAND := 3
 const COST_PER_DAY := 1
@@ -117,10 +120,18 @@ static func culture_of(town: Dictionary) -> String:
 	return CULTURES.get(town.get("faction", town.get("country", "")), "")
 
 
-func _draw(pool: Dictionary, slot: int, choices: Array) -> Dictionary:
+## 各坊错日轮换。新来者至少留足三天，之后轮到本批的当地日才离开。
+func _turn_at(slot: int, arrival: float) -> float:
+	var earliest := ceili(arrival / Clock.DAY) + STAY_DAYS
+	return (earliest + posmod(slot - earliest, ROTATION_DAYS)) * Clock.DAY
+
+
+func _draw(pool: Dictionary, slot: int, choices: Array, skip := 0) -> Dictionary:
 	var gen := 0 if slot >= pool.slots.size() else int(pool.slots[slot].gen) + 1
+	gen += skip
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([_seed, pool.id, slot, gen])
+	# 归来只补算最后一批。坊口按空缺首次补齐时的批次抽，兵种只依赖最终批次。
+	rng.seed = hash([_seed, pool.id, slot, gen-skip])
 	# 小镇四坊各留一个近点，大城另外从远处的实际坊门抽人。
 	var route := int(choices[rng.randi_range(0, choices.size() - 1)])
 	if pool.get("quarters", false) and slot < 4:
@@ -133,6 +144,8 @@ func _draw(pool: Dictionary, slot: int, choices: Array) -> Dictionary:
 	elif slot == 0 and not pool.small and choices.has(0) and choices.has(1):
 		route = rng.randi_range(0, 1)
 	choices.erase(route)
+	if gen > 0:
+		rng.seed = hash([_seed,pool.id,slot,gen,"unit"])
 	var weights: Array = TOWN.weights if pool.small else CITY.weights
 	var roll := rng.randi_range(1, 100)
 	var tier := 1
@@ -191,15 +204,40 @@ func visit(town: Dictionary) -> Array:
 		if entry.ready < 0.0:
 			free.erase(entry.route)
 	var size := mini(routes, TOWN.capacity if pool.small else CITY.capacity)
+	# 几个坊口在不同时间空出时，先到期的应募者先择位。无论玩家何时再来都得到相同的名单。
+	var due_slots := []
+	for i in mini(size,pool.slots.size()):
+		var at: float = pool.slots[i].ready
+		if at >= 0.0 and now >= at:
+			due_slots.append(i)
+	if not due_slots.is_empty():
+		due_slots.sort_custom(func(a,b):
+			var x: float = pool.slots[a].ready
+			var y: float = pool.slots[b].ready
+			return a < b if x == y else x < y)
+		for i: int in due_slots:
+			if free.is_empty():
+				break
+			var first := _turn_at(i,pool.slots[i].ready)
+			var cycles := maxi(0,floori((now-first)/ROTATION)+1)
+			var fresh := _draw(pool,i,free,cycles)
+			fresh["turn"] = first+cycles*ROTATION
+			pool.slots[i] = fresh
 	var available := []
 	for i in size:
 		if i >= pool.slots.size():
-			pool.slots.append(_draw(pool, i, free))
+			var newcomer := _draw(pool, i, free)
+			newcomer["turn"] = _turn_at(i, now)
+			pool.slots.append(newcomer)
 		var entry: Dictionary = pool.slots[i]
 		if entry.ready >= 0.0:
-			if now < entry.ready or free.is_empty():
-				continue
-			entry = _draw(pool, i, free)
+			continue
+		elif now >= entry.turn:
+			# 始终沿用原有坊口。隔年再来直接跳至当前批次，不逐日生成离场的人。
+			var cycles := 1 + floori((now-entry.turn)/ROTATION)
+			var due: float = entry.turn + cycles*ROTATION
+			entry = _draw(pool, i, [entry.route], cycles-1)
+			entry["turn"] = due
 			pool.slots[i] = entry
 		if entry.route >= routes:
 			if free.is_empty():
@@ -223,6 +261,8 @@ func transfer_clock(id: String, owner: String) -> void:
 	for row: Dictionary in pool.slots:
 		if row.ready >= 0.0:
 			row.ready = maxf(0.0, row.ready + offset)
+		else:
+			row.turn = maxf(0.0, row.turn + offset)
 	pool.country = owner
 
 
@@ -237,13 +277,32 @@ func next_refill(id: String) -> int:
 	return maxi(0, ceili(earliest - _now(pool.country))) if is_finite(earliest) else -1
 
 
+func next_rotation(id: String) -> int:
+	if not _towns.has(id):
+		return -1
+	var pool: Dictionary = _towns[id]
+	var earliest := INF
+	for row: Dictionary in pool.slots:
+		if row.ready < 0:
+			earliest = minf(earliest, row.turn)
+	return maxi(0, ceili(earliest - _now(pool.country))) if is_finite(earliest) else -1
+
+
+func remaining(ticket: Dictionary) -> int:
+	var entry := _entry(ticket)
+	if entry.is_empty():
+		return 0
+	return ceili(entry.turn - _now(_towns[ticket.town].country))
+
+
 func _entry(ticket: Dictionary) -> Dictionary:
 	var pool: Dictionary = _towns.get(ticket.get("town"), {})
 	var index: int = ticket.get("slot", -1)
 	if pool.is_empty() or index < 0 or index >= pool.slots.size():
 		return {}
 	var entry: Dictionary = pool.slots[index]
-	if entry.gen != ticket.get("gen") or entry.ready >= 0.0 or entry.route != ticket.get("route"):
+	if entry.gen != ticket.get("gen") or entry.ready >= 0.0 or entry.route != ticket.get("route") \
+			or _now(pool.country) >= entry.turn:
 		return {}
 	return entry
 
@@ -274,6 +333,7 @@ func hire(ticket: Dictionary) -> bool:
 		return false
 	economy.gold -= int(offer.cost)
 	entry.ready = _now(_towns[ticket.town].country) + REFILL
+	entry.erase("turn")
 	return true
 
 
@@ -311,12 +371,21 @@ func restore(saved: Variant) -> bool:
 		if not _supported(p.culture, p.small) or p.slots.size() > (TOWN.capacity if p.small else CITY.capacity):
 			return false
 		var used := {}
-		for row in p.slots:
+		for i in p.slots.size():
+			var row: Variant = p.slots[i]
 			if not row is Dictionary or not _units.has(row.get("unit")) or not Armies._whole(row.get("route"), 0) \
 					or not Armies._whole(row.get("gen"), 0) or not (row.get("ready") is float or row.get("ready") is int):
 				return false
 			if not is_finite(row.ready) or (row.ready < 0 and row.ready != -1) or row.unit.get_slice("_", 0) != p.culture \
 					or _units[row.unit].tier > (2 if p.small else 4):
+				return false
+			if row.ready < 0:
+				# 旧档保留当前人选，从读档时的当地时钟开始排班。
+				var turn: Variant = row.get("turn", _turn_at(i, _now(p.country)))
+				if not (turn is float or turn is int) or not is_finite(turn) or turn < 0 or turn > Armies.MAX_EXACT:
+					return false
+				row["turn"] = float(turn)
+			elif row.has("turn"):
 				return false
 			row.route = int(row.route)
 			row.gen = int(row.gen)

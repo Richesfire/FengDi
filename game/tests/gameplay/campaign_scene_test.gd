@@ -370,6 +370,17 @@ func _business() -> void:
 	await _click("Tab_smith")
 	await _click("Craft_qin_t1_01_qin_t2_01")
 	check(_game.uniforms.get("qin_t2_01")==1 and _game.armies.available("qin_t2_01")==0,"打造后配发前")
+	check(_book.find_child("Promote_qin_t1_01_qin_t2_01",true,false).disabled,"无历练时允许预制军装，不能立即配发")
+	await _tap(KEY_ESCAPE)
+	await _tap(KEY_T)
+	var training = _world.wait_menu
+	training._choose(2)
+	training._days_slider.value = 0
+	training._hours_slider.value = 4
+	await _mouse(MOUSE_BUTTON_LEFT, training._ok.get_global_transform_with_canvas() * (training._ok.size * 0.5))
+	check(_game.armies.qualified("qin_t1_01")==1, "三名新兵操练四小时，可晋升一人")
+	await _town_option("forge")
+	await _click("Tab_smith")
 	await _shot("Promotion")
 	await _click("Promote_qin_t1_01_qin_t2_01")
 	check(_game.armies.available("qin_t2_01") == 1 and _game.money.gold == gold - 480, "铁匠铺配发升阶")

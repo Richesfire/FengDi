@@ -218,6 +218,7 @@ func directory() -> Array:
 		var item := _directions("r%d/%d" % [ticket.slot, ticket.gen], ticket.name, ticket.ward, route[0])
 		item.detail = "%s　·　%d 钱" % [TIERS[ticket.tier], _rules.cost(ticket.tier)]
 		item["tier"] = ticket.tier
+		item["remaining"] = _rules.remaining(ticket)
 		records.append(item)
 	for i in place.get("shops", []).size():
 		var shop: Dictionary = place.shops[i]
@@ -352,6 +353,15 @@ func confirm(ticket: Dictionary) -> bool:
 	runners.append(row)
 	sync()
 	return true
+
+
+## 已签入名册，走到城外后才可列阵。军情、随军和接战共用这个计数。
+func departing() -> Dictionary:
+	var counts := {}
+	for row: Dictionary in runners:
+		var id: String = row.unit
+		counts[id] = int(counts.get(id,0))+1
+	return counts
 
 
 func tick(delta: float, allow: bool) -> void:

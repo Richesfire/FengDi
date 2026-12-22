@@ -279,7 +279,10 @@ func _town(shops: bool) -> void:
 	var eta := _game.rules.next_refill(place.id)
 	var region: String = place.name+"　·　"+(owner if owner != "" else "无属地")
 	var caption := "商户" if shops else "应募者"
-	var clock := "补员还需 %d 时 %02d 分" % [eta/60,eta%60] if eta >= 0 else "当地名额已满"
+	var rotation := _game.rules.next_rotation(place.id)
+	var clock := "暂无应募" if rotation < 0 else "轮换还需 %d 时 %02d 分" % [rotation/60,rotation%60]
+	if eta >= 0 and (rotation < 0 or eta <= rotation):
+		clock = "补员还需 %d 时 %02d 分" % [eta/60,eta%60]
 	_views.town.count.text = "应募 %d / %d　 ·　%s" % [count,6 if place.kind=="县治" else 12,clock]
 	var guard_text := "无驻防" if guard.is_empty() else "%d / %d 人" % [guard.men,guard.cap]
 	if _record.is_empty():
@@ -290,6 +293,9 @@ func _town(shops: bool) -> void:
 	var details: String = data.detail if shops else "费用当面交付。应募后士兵自行跑出城门，前往城外集合。"
 	if shops:
 		details += "。可到店前与商户交谈，也可在城镇内短按 Tab 直接办理。"
+	else:
+		var left := int(data.get("remaining",0))
+		details += "\n本轮还留 %d 时 %02d 分，招走后隔一日补员。" % [left/60,left%60]
 	var action: String = "取消指引" if street.tracking == data.key else "指引至" + data.ward
 	_detail(region,data.title,"%s　·　%s" % [data.ward,data.bearing],
 			[["所在街坊",data.ward],["所在城镇驻军",guard_text],["所需盘缠" if not shops else "类别",charge]],
@@ -339,6 +345,19 @@ func _forces() -> void:
 		label = "来自%s的机动部队，正在%s一带游弋。" % [group.country,_game.region.place(group.post).get("name","附近")]
 	var track := "取消追踪" if _game.parties.tracking == group.id else "追踪这支队伍"
 	var hint := "敌军会主动攻击　 ·　0 选全军，F1 下令" if item.status == "敌对" else "靠近按 F 交谈"
+	if item.status == "敌对" and not _game.active_battle:
+		var departing: Dictionary = _world.recruit_street.departing() if _world.recruit_street != null else {}
+		var ours := _game.parties.player_power(_game.morale,departing)
+		var theirs := _game.parties.power(group.units,group.morale)
+		var risk := "我军占优" if ours > theirs*1.35 else ("敌众势强" if theirs > ours*1.35 else "势均力敌")
+		var pay := _game.battle.estimate(group.units,_game.effective("掠夺"))
+		var origin := label+"\n" if post != "" or group.kind == "vanguard" else ""
+		label = "%s%s　·　击败本队约得 %d 钱，另计缴获。\n战力按兵阶和士气估算，未计附近增援。" % [origin,risk,pay]
+		if not departing.is_empty():
+			hint = "新兵 %d 人还在出城，抵达后增援　·　0 选全军，F1 下令" % Parties.count(departing)
+		if item.mode == "整队":
+			var remaining := ceili(group.resume - _game.parties.local_time(group.local))
+			label += "　整队还需 %d 分。" % maxi(0,remaining)
 	if _game.active_battle:
 		hint = "交战中　 ·　0 选全军，F1 下令"
 		if item.men == 0:
@@ -417,6 +436,7 @@ func _report(journal: bool) -> void:
 	_record.index = index
 	_report_id = event.id
 	var v: Dictionary = _views.reports
+	v.scroll.size.y = 139.0 if paging else 200.0
 	if v.get("event_id",-1) != event.id:
 		v.scroll.scroll_vertical = 0
 		v.event_id = event.id

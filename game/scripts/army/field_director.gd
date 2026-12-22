@@ -22,6 +22,7 @@ var nearby := {}
 var bodies := {}
 var modes := {}
 var prompt: Label
+var brief := preload("res://scripts/ui/hud/battle_brief.gd").new()
 var _world: Node
 var _game: Campaign
 var _field: Parties
@@ -41,6 +42,7 @@ var _directions := {}
 var _last_revision := -1
 var _politics := -1
 var _last_morale := -1
+var _last_departing := -1
 var _danger := 0.0
 var _here := Vector2.ZERO
 var _spawn_checked := {}
@@ -56,6 +58,7 @@ func setup(world: Node) -> void:
 	line = Line.new(self,_game,_hero,_surface)
 	prompt = Label.new()
 	prompt.name = "FieldOrders"
+	world.ui_layer.add_child(brief)
 	world.ui_layer.add_child(prompt)
 	prompt.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	prompt.offset_left = -350
@@ -73,6 +76,7 @@ func setup(world: Node) -> void:
 
 
 func reset() -> void:
+	brief.clear()
 	for id: String in bodies.keys():
 		_unload(id)
 	line.clear()
@@ -290,9 +294,7 @@ func engage(id: String) -> bool:
 		return true
 	if point(nearby[id]).distance_to(_point()) > DETAIL + 12.0:
 		return false
-	var busy := {}
-	for runner: Dictionary in _world.recruit_street.runners:
-		busy[runner.unit] = int(busy.get(runner.unit,0)) + 1
+	var busy: Dictionary = _world.recruit_street.departing()
 	if not _game.battle.begin(id,busy,_ll(_point())):
 		return false
 	_game.active_battle = true
@@ -307,6 +309,7 @@ func _deploy() -> void:
 	if c.is_empty():
 		return
 	_ended = false
+	brief.clear()
 	# 不在本场名单内的旧实体先离场，避免旁观者阻挡箭矢和玩家。
 	for id: String in bodies.keys():
 		if not c.lost.has(id):
@@ -340,10 +343,7 @@ func finish(result: String) -> Dictionary:
 	if not _game.active_battle or _game.battle.current.is_empty() or _ended:
 		return {}
 	var b := _game.battle
-	var at := _point()
-	var source: Dictionary = _field.groups[b.current.target]
-	var loot := at + at.direction_to(point(source)) * 1.75
-	var outcome := b.finish(_game,result,_ll(loot))
+	var outcome := b.finish(_game,result,_ll(_point()),_world.ground_items.battle_sites)
 	if outcome.is_empty():
 		return {}
 	_ended = true
@@ -355,7 +355,7 @@ func finish(result: String) -> Dictionary:
 	prompt.hide()
 	_next_scan = 0.0
 	_think = 0.0
-	_world.toast(outcome.summary + ("　·　战利品在附近" if outcome.dropped else ""))
+	brief.present(outcome,_game.money.gold,_game.rules.cost(1))
 	_world._save_game()
 	return outcome
 
@@ -363,9 +363,15 @@ func finish(result: String) -> Dictionary:
 func _aid(dt: float) -> void:
 	_next_help -= dt
 	var b := _game.battle
-	if _next_help > 0.0 or b.current.is_empty() or _game._clock.minute - b.current.start > Battle.WINDOW:
+	if _next_help > 0.0 or b.current.is_empty():
 		return
 	_next_help = 1.0
+	if b.current.has("marching"):
+		var added := b.muster(_world.recruit_street.departing())
+		if added > 0:
+			_world.toast("新兵 %d 人赶到，加入战列" % added)
+	if _game._clock.minute - b.current.start > Battle.WINDOW:
+		return
 	for id: String in nearby:
 		var row: Dictionary = nearby[id]
 		if b.current.lost.has(id):
@@ -535,6 +541,7 @@ func _physics_process(delta: float) -> void:
 			or _world._traveling or _world.boot_layer != null or _world._soul:
 		if is_instance_valid(prompt):
 			prompt.hide()
+			brief.hide()
 		return
 	if _game.parties != _field:
 		reset()
@@ -545,6 +552,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var street = _world.recruit_street
 	var hidden: bool = _world.sheet_open or _world.map_open or _world.wait_menu.visible or _world.tab_held or _world.journey.book.visible or _world.journey.town_menu.expanded
+	if not brief.report.is_empty():
+		brief.refresh_stock(_game.ground.pieces)
+		brief.step(delta,hidden or street.inside())
 	_here = _point()
 	_tick += delta
 	if _game.active_battle:
@@ -567,6 +577,7 @@ func _physics_process(delta: float) -> void:
 		if result != "":
 			finish(result)
 		elif not b.current.is_empty():
+			prompt.position.y = 71.0
 			_text("我方 %d　·　遭遇 %s　·　敌方 %d　　　撤离战场可脱战" % [1+b.side_count(false),_field.label(_field.groups[c.target]),b.side_count(true)])
 		return
 	_next_scan -= delta
@@ -581,10 +592,11 @@ func _physics_process(delta: float) -> void:
 	if _think <= 0.0:
 		var interval := minf(0.60,0.32 - _think)
 		_think = 0.32
-		if _game.armies.revision != _last_revision or _last_morale != _game.morale:
+		if _game.armies.revision != _last_revision or _last_morale != _game.morale or _last_departing != street.runners.size():
+			_last_departing = street.runners.size()
 			_last_morale = _game.morale
 			_last_revision = _game.armies.revision
-			_danger = _field.player_power(_game.morale)
+			_danger = _field.player_power(_game.morale,street.departing())
 		for row: Dictionary in nearby.values():
 			_advance_row(row,interval,protected)
 			if _game.active_battle:
@@ -596,4 +608,8 @@ func _physics_process(delta: float) -> void:
 			return
 	else:
 		_selected = ""
-	_text("" if protected else _guide())
+	var guide := _guide()
+	if guide != "":
+		var below_column: bool = _world.field_column != null and _world.field_column.waiting_offset().length()>6.0
+		prompt.position.y = 93.0 if below_column else 60.0
+	_text(guide)

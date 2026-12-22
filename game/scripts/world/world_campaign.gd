@@ -265,10 +265,13 @@ func _elapsed(minutes: float) -> void:
 
 
 func study(activity: String, hours: int) -> void:
+	if active_battle or hours < 1:
+		return
 	var days := float(hours) / 24.0
 	match activity:
 		"操练":
 			if armies.has_companions():
+				armies.drill(hours,effective("教练"))
 				practice("统御", days * (1.0 + minf(2.0, armies.soldier_count() / 20.0) + 0.1 * effective("教练")))
 				growth.advance_attribute("力", days * 1.5)
 				refresh_skills()
@@ -276,6 +279,7 @@ func study(activity: String, hours: int) -> void:
 			growth.advance_attribute("智", days * 3.0)
 			refresh_skills()
 		"养伤":
+			armies.nurse(hours)
 			practice("医术", days)
 			recovery_due.emit(0.5 * recovery_rate() * days)
 		"烹饪":
@@ -460,6 +464,8 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 				return _ok("已打造 %d 套%s军装，花费 %d 钱" % [count,armies.template(arg).name,cost*count])
 			if stock < count:
 				return _no("请先在铁匠铺打造对应军装")
+			if count > armies.qualified(id):
+				return _no("历练不足，先率队实战或等待时选择操练。军装已保留")
 			if armies.promote(id, arg, count):
 				if stock == count:
 					uniforms.erase(arg)

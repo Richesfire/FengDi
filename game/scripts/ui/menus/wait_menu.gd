@@ -9,7 +9,7 @@ const Calendar := preload("res://scripts/ui/common/world_calendar.gd")
 const MAX_DAYS := 7
 const MAX_HOURS := 23
 const ACTIVITIES := ["休整", "养伤", "操练", "读书", "烹饪"]
-const NOTES := ["按正常速度恢复生命", "生命恢复量增加一半，同时研习医术", "带队操练，锻炼统御与力量", "研读典籍，增长智力", "使用现有食材练习厨艺"]
+const NOTES := ["按正常速度恢复生命", "生命恢复加快一半，随军伤兵恢复加倍", "未受伤的士兵积累历练，同时锻炼统御与力量", "研读典籍，增长智力", "使用现有食材练习厨艺"]
 const LOCKED := ["", "未受伤", "尚无部队", "", "没有食材"]
 var _panel: Control
 var _dial: Control

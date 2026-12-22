@@ -382,7 +382,17 @@ func _refresh_wagon() -> void:
 	_labels.roster_info.text = _game.march.label_of(_game.tier(_world.player.riding))
 	_wagon.visible = _game.carts > 0
 	_pace.visible = not _wagon.visible and not _game.armies.has_companions()
-	_labels.recovery.text = "脱战恢复　%.1f 生命 / 日" % _game.recovery_rate()
+	var wounded := _game.armies.wounded()
+	var eta := _game.armies.recovery_eta()
+	var leaving: int = _world.recruit_street.runners.size() if _world.recruit_street != null else 0
+	if wounded > 0 or leaving > 0:
+		_labels.roster_info.text += "　·　可战 %d 人" % maxi(0,_game.armies.soldier_count()-wounded-leaving)
+	if leaving > 0:
+		_labels.recovery.text = "出城中 %d　·　养伤 %d　·　到场后参战" % [leaving,wounded]
+	elif wounded > 0:
+		_labels.recovery.text = "伤兵 %d　·　最早 %d 时 %02d 分归队" % [wounded,eta/60,eta%60]
+	else:
+		_labels.recovery.text = "脱战恢复　%.1f 生命 / 日" % _game.recovery_rate()
 	_labels.morale.text = "士气　%d　　每日变化　%+d" % [_game.morale,_game.daily_morale()]
 	_pace.text = "独行改用常速" if _game.fast else "独行改用快马"
 	if _wagon.visible:

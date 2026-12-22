@@ -1,5 +1,6 @@
 extends RefCounted
 ## 一场遭遇共用同一张出场清单。场景只上报谁倒下，退场、读档和战报都由这里核算。
+const Salvage := preload("res://scripts/world/battle_salvage.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const Parties := preload("res://scripts/world/field_parties.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
@@ -33,14 +34,18 @@ func begin(id: String, busy: Dictionary, at: Vector2) -> bool:
 		return false
 	var roster := _army.roster()
 	var units := {}
+	var marching := {}
 	var heroes := []
 	for person: Dictionary in roster.members:
 		if person.alive:
 			heroes.append(person.id)
 	for row: Dictionary in roster.units:
-		var count := _army.available(row.id) - maxi(0,int(busy.get(row.id, 0)))
-		if count > 0:
-			units[row.id] = count
+		var ready := _army.available(row.id)
+		var late := clampi(int(busy.get(row.id,0)),0,ready)
+		if late > 0:
+			marching[row.id] = late
+		if ready > late:
+			units[row.id] = ready-late
 	var serial := 0
 	if not units.is_empty() or not heroes.is_empty():
 		var ticket := _army.begin_battle(PLAYER, units, heroes)
@@ -50,8 +55,35 @@ func begin(id: String, busy: Dictionary, at: Vector2) -> bool:
 	current = {"target":id, "serial":serial, "units":units, "heroes":heroes, "fallen":[],
 			"foes":[id], "friends":[], "lost":{PLAYER:{},id:{}}, "start":_clock.minute,
 			"lon":float(at.x), "lat":float(at.y), "wounds":{}, "deployed":{}, "stunned":{}}
+	if not marching.is_empty():
+		current["marching"] = marching
 	call_reserves()
 	return true
+
+
+## 只接纳开战时已在出城路上的人。交战中刚刚伤愈的人留营，不能重复增援。
+func muster(departing: Dictionary) -> int:
+	if not current.has("marching"):
+		return 0
+	var arrived := {}
+	for id: String in current.marching:
+		var n := int(current.marching[id]) - maxi(0,int(departing.get(id,0)))
+		if n > 0:
+			arrived[id] = n
+	if arrived.is_empty():
+		return 0
+	var serial := _army.join_battle(current.serial,arrived)
+	if serial == 0:
+		return 0
+	current.serial = serial
+	for id: String in arrived:
+		current.units[id] = int(current.units.get(id,0)) + arrived[id]
+		current.marching[id] -= arrived[id]
+		if current.marching[id] == 0:
+			current.marching.erase(id)
+	if current.marching.is_empty():
+		current.erase("marching")
+	return Parties.count(arrived)
 
 
 ## 一次锁定全队，只为当前梯队创建角色。按兵种轮转补位，超出上限的人仍能参战。
@@ -105,7 +137,7 @@ func remaining(id: String) -> int:
 	return value
 
 
-func fallen(id: String, unit: String, hero := false, stunned := false) -> bool:
+func fallen(id: String, unit: String, hero := false, stunned := false, equipment := []) -> bool:
 	if current.is_empty() or not current.lost.has(id):
 		return false
 	if hero:
@@ -119,7 +151,9 @@ func fallen(id: String, unit: String, hero := false, stunned := false) -> bool:
 	if n > int(in_line.get(unit, 0)):
 		return false
 	loss[unit] = n
-	if stunned and id in current.foes:
+	if id in current.foes and not equipment.is_empty():
+		Salvage.record(current,id,unit,equipment)
+	if stunned and (id == PLAYER or id in current.foes):
 		if not current.stunned.has(id):
 			current.stunned[id] = {}
 		current.stunned[id][unit] = int(current.stunned[id].get(unit,0)) + 1
@@ -179,7 +213,7 @@ func exchange(count: int) -> String:
 	return _army.template(unit).name
 
 
-func finish(game, outcome: String, at: Vector2) -> Dictionary:
+func finish(game, outcome: String, at: Vector2, locate := Callable()) -> Dictionary:
 	if current.is_empty() or outcome not in ["victory","retreat","defeat","rout"]:
 		return {}
 	var won := outcome == "victory"
@@ -197,65 +231,113 @@ func finish(game, outcome: String, at: Vector2) -> Dictionary:
 				prisoner = unit
 				removed[unit] = int(removed.get(unit,0)) + 1
 				break
-	if current.serial != 0 and not _army.settle(PLAYER, current.serial, removed, current.fallen):
+	var aid := _army.triage(current.lost[PLAYER],current.stunned.get(PLAYER,{}),won,game.effective("医术"))
+	if current.serial != 0 and not _army.settle(PLAYER,current.serial,removed,current.fallen,aid):
 		return {}
-	var loss := Parties.count(current.lost[PLAYER])
+	return _post_battle(game,outcome,at,before,foes,prisoner,aid,locate)
+
+
+func estimate(units: Dictionary, looting: int) -> int:
+	return Salvage.forecast(units,_army,looting)
+
+
+func _post_battle(game, outcome: String, at: Vector2, before: int, foes: int, prisoner: String, aid: Dictionary, locate: Callable) -> Dictionary:
+	var row: Dictionary = _field.groups[current.target]
+	var won := outcome == "victory"
+	var lost := Parties.count(current.lost[PLAYER]) - Parties.count(aid.kept)
 	var title := _field.label(row)
 	var local: String = row.local if row.country == "" else game.war.allegiance
-	var extra := ""
+	var enemy_units := {}
+	var strength := 0
+	for side: String in current.foes:
+		for id: String in stacks(side):
+			enemy_units[id] = int(enemy_units.get(id,0)) + int(stacks(side)[id])
+			strength += int(current.lost[side].get(id,0)) * int(_army.template(id).tier)
+	var points := _army.combat_practice(current.deployed,current.lost[PLAYER],prisoner,strength,won)
+	var casualties := PackedStringArray()
+	var shortfall := 0
+	for id: String in current.lost[PLAYER]:
+		var wounded := int(aid.kept.get(id,0))
+		var dead := int(current.lost[PLAYER][id])-wounded
+		var spec := _army.template(id)
+		casualties.append("%s　亡 %d · 伤 %d" % [spec.name,dead,wounded])
+		shortfall += dead * (game.rules.cost(1) + (game.rules.cost(spec.tier)/2 if spec.tier>1 else 0))
 	var paid := 0
-	var dropped := false
+	var loot := []
+	var value := 0
 	var taken := 0
 	var captured_alive := {}
+	var previous_morale: int = game.morale
+	var dispatch := PackedStringArray()
 	if won:
-		taken = _captured(maxi(0, 5 + 3 * game.effective("俘虏管理") - Parties.count(captives)), captured_alive)
+		taken = _captured(maxi(0,5 + 3*game.effective("俘虏管理")-Parties.count(captives)),captured_alive)
 		victories += 1
-		paid = mini(Armies.MAX_EXACT-game.money.gold,roundi((before * 34 + 30) * (1.0 + game.effective("掠夺") * 0.05)))
+		paid = mini(Armies.MAX_EXACT-game.money.gold,estimate(enemy_units,game.effective("掠夺")))
 		game.money.gold += paid
-		game.morale = mini(100, game.morale + 8)
+		game.morale = mini(100,game.morale + 8)
 		game.practice("战术", 1.0 + 0.45 * before)
 		game.practice("统御", 0.4 * before)
-		extra = "取得%d钱，士气 +8。" % paid
+		loot = Salvage.recover(game,current,at,locate)
+		if not loot.is_empty():
+			var labels := PackedStringArray()
+			for piece: Dictionary in loot:
+				labels.append(piece.name)
+				value += int(piece.sell)
+			dispatch.append("遗落　%s，合计约 %d 钱。靠近按 F 拾取，到市集出售。" % ["、".join(labels),value])
 		if taken > 0:
-			extra += "俘获%d人。" % taken
-		if at.is_finite() and game.ground.spoils(game.gear, "w_spear_t1" if before > 4 else "w_sword_t1", at.x, at.y):
-			dropped = true
-			extra += "遗落兵器可在战场按 F 拾取。"
+			dispatch.append("俘获 %d 人，进城后在队伍名册中招降、交换或收赎。" % taken)
 	else:
 		defeats += 1
-		var price := 10 if outcome == "retreat" else 25
-		game.morale = maxi(0, game.morale - price)
-		extra = ("主动撤离" if outcome == "retreat" else ("全军溃散" if outcome == "rout" else "主角倒下")) + "，士气 −%d。" % price
+		game.morale = maxi(0,game.morale-(10 if outcome=="retreat" else 25))
+		dispatch.append({"retreat":"主动撤离。","rout":"全军溃散。","defeat":"主角倒下。"}[outcome])
 		if prisoner != "":
-			missing[prisoner] = int(missing.get(prisoner,0)) + 1
-			extra += "一名%s被俘，可回城用俘虏换回。" % _army.template(prisoner).name
+			missing[prisoner] = int(missing.get(prisoner,0))+1
+			dispatch.append("一名%s被俘，进城后可用俘虏换回。" % _army.template(prisoner).name)
+	if not casualties.is_empty():
+		dispatch.append("　".join(casualties))
+	if shortfall > 0:
+		dispatch.append("补齐阵亡兵员约需 %d 钱，按新募一阶与逐级打造军装估算。" % shortfall)
+	if not current.fallen.is_empty():
+		var dead := PackedStringArray()
+		for id: String in current.fallen:
+			dead.append(_army.profile(id).name)
+		dispatch.append("战亡　" + "、".join(dead) + "。")
+	if points > 0:
+		var ready := _army.promotion_count()
+		var promote := "%d 人可在铁匠铺换装升阶。" % ready if ready > 0 else "按 T 操练可继续积累。"
+		dispatch.append("士兵历练 +%d，%s" % [points,promote])
+	if not aid.kept.is_empty():
+		dispatch.append("伤兵在队休养，等待时选「养伤」可加快归队。")
+	if game.money.gold < game.rules.cost(1):
+		dispatch.append("钱不足以募兵，可向驿站接取送信差事。")
 	# 各队仅结算本队的损失，援军不会扣在玩家名下。
 	var posts := {}
 	for id: String in current.foes + current.friends:
 		var post := _field.patrol_post(_field.groups[id])
 		if post != "" and not posts.has(post):
 			posts[post] = game.war.garrisons[post].men
-		_field.settle(id, current.lost[id], won and id in current.foes, captured_alive.get(id,0))
+		_field.settle(id,current.lost[id],won and id in current.foes,captured_alive.get(id,0))
 	for post: String in posts:
 		var left: int = game.war.garrisons[post].men
 		if left < posts[post]:
-			extra += "%s驻军损失%d人，余%d人。" % [game.region.place(post).name, posts[post]-left, left]
+			dispatch.append("%s驻军损失%d人，余%d人。" % [game.region.place(post).name,posts[post]-left,left])
 	_field.sync_patrols({})
 	var duration := ceili(maxf(0.0,_clock.minute-current.start))
-	var detail := "对阵%s，历时%d分。敌军%d人，倒下%d人。我军阵亡%d名士兵。" % [title,duration,before,before-foes,loss]
-	if not current.fallen.is_empty():
-		var dead := PackedStringArray()
-		for id: String in current.fallen:
-			dead.append(_army.profile(id).name)
-		detail += "战亡　" + "、".join(dead) + "。"
-	detail += extra
-	game.war.player_result(local, row.country, won, detail, maxi(1,before / 2), title)
+	var wounded := Parties.count(aid.kept)
+	var morale_delta: int = game.morale-previous_morale
+	var detail := "对阵%s　历时 %d 分　敌军 %d 人 · 倒下 %d 人\n我军阵亡 %d · 负伤 %d　入账 %d 钱 · 士气 %+d" % [
+			title,duration,before,before-foes,lost,wounded,paid,morale_delta]
+	if not dispatch.is_empty():
+		detail += "\n" + "\n".join(dispatch)
+	game.war.player_result(local,row.country,won,detail,maxi(1,before/2),title)
 	current = {}
 	game.active_battle = false
 	game.revision += 1
 	grace_until = _clock.minute + (5.0 if won else 30.0)
-	return {"won": won, "money":paid, "lost":loss, "captured":taken, "missing":prisoner, "dropped":dropped, "detail":detail, "enemy":title,
-			"summary":("得胜　+%d 钱" % paid if won else "已脱离战斗") + "　·　折损 %d 人" % loss}
+	return {"won":won,"result":outcome,"money":paid,"lost":lost,"wounded":wounded,"xp":points,"captured":taken,
+			"missing":prisoner,"dropped":not loot.is_empty(),"loot":loot,"value":value,"refit":shortfall,
+			"detail":detail,"enemy":title,"foes":before,"routed":foes,"morale":morale_delta,"ready":_army.promotion_count(),
+			"summary":("得胜　+%d 钱" % paid if won else "已脱离战斗") + "　·　阵亡 %d　负伤 %d" % [lost,wounded]}
 
 
 func snapshot() -> Dictionary:
@@ -298,6 +380,13 @@ func restore(data: Variant) -> bool:
 			return false
 	elif pending.get("serial") != c.serial or pending.units != c.units or pending.members != c.heroes:
 		return false
+	if c.has("marching"):
+		if not _army._valid_stacks(c.marching,{}):
+			return false
+		c.marching = Armies._int_stacks(c.marching)
+		for id: String in c.marching:
+			if c.marching[id] > _army.available(id):
+				return false
 	var seen := {}
 	for id in c.fallen:
 		if id not in c.heroes or seen.has(id):
@@ -319,12 +408,14 @@ func restore(data: Variant) -> bool:
 	if Parties.count(c.deployed) - Parties.count(c.lost[PLAYER]) + c.heroes.size() - c.fallen.size() > LIMIT:
 		return false
 	for id in c.stunned:
-		if id not in c.foes or not _army._within(c.stunned[id],c.lost[id]):
+		if (id != PLAYER and id not in c.foes) or not _army._within(c.stunned[id],c.lost[id]):
 			return false
 		c.stunned[id] = Armies._int_stacks(c.stunned[id])
 	for k in c.wounds:
 		if not k is String or not War._time(c.wounds[k],1000.0):
 			return false
+	if not Salvage.valid(c,_field):
+		return false
 	if c.has("layout") and not _valid_layout(c):
 		return false
 	current = c
@@ -356,7 +447,7 @@ func _valid_layout(c: Dictionary) -> bool:
 		var state: Variant = layout.actors[key]
 		if not live.has(key) or not state is Dictionary or not _integer(state.get("x"), 100000, -100000) \
 				or not _integer(state.get("z"), 100000, -100000) or not _integer(state.get("yaw"), 31416, -31416) \
-				or not _integer(state.get("arrows"), 30) or not state.get("loaded") is String or not state.get("ranged") is bool \
+				or not _integer(state.get("arrows"), 999) or not state.get("loaded") is String or not state.get("ranged") is bool \
 				or not _integer(state.get("rest"), 10000) or not _integer(state.get("stun"), 10000):
 			return false
 	for group in layout.orders:
