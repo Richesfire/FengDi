@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const Keys := preload("res://scripts/input/bindings.gd")
 
 ## 主世界显式启用。独立动作场景保留原来的死亡流程。
 signal defeated
@@ -209,6 +210,10 @@ var is_mounting: bool = false       # 正播上马动画（全身）
 var is_dismounting: bool = false    # 正播下马动画（倒放，此期间人物不受控）
 var _saved_layer: int = 1           # 骑乘时保存玩家的碰撞层/掩码，下马还原
 var _saved_mask: int = 1
+signal mount_chosen(horse: Node3D)
+var allow_horse_wheel := false
+var town_prompt := ""
+var _lower_prompt := false
 var world_interact_hint := ""  # 主世界实体交互与上马共用同一条提示。独立动作场景保持为空。
 @export var mount_prompt: Label               # 屏幕提示（F · 上马）
 @export var ride_offset: Vector3 = Vector3.ZERO   # 骑乘落点相对鞍座的偏移（X左右 / Y高低 / Z前后，随马朝向旋转）
@@ -477,7 +482,7 @@ func _wheel_step(direction: int, now: int) -> bool:
 
 
 func _try_technique(key: int) -> void:
-	if key == KEY_V and technique.stance():
+	if key == KEY_X and technique.stance():
 		technique.stop()
 		return
 	if technique.busy() or is_holding_cam or is_mounting or is_dismounting or health <= 0.0 \
@@ -488,7 +493,7 @@ func _try_technique(key: int) -> void:
 	var move := ""
 	if key == KEY_E and not riding and is_on_floor() and not crouching:
 		move = "bash" if shield and is_blocking else "kick"
-	elif key == KEY_V and loadout and not is_blocking and not crouching and (riding or is_on_floor()):
+	elif key == KEY_X and loadout and not is_blocking and not crouching and (riding or is_on_floor()):
 		var motion := combat_velocity()
 		move = Technique.available(item, shield, riding, motion.dot(combat_facing()) if riding else motion.length())
 	if move.is_empty():
@@ -529,11 +534,11 @@ func _input(event: InputEvent):
 	if _defeated or world_ui_blocked:
 		return
 	if event is InputEventKey and not event.echo:
-		if event.keycode == KEY_CTRL:
+		if Keys.code(event) == KEY_Z:
 			crouching = event.pressed and not riding and not is_mounting and not is_dismounting and not technique.busy()
 			return
-		if event.pressed and event.keycode in [KEY_E, KEY_V]:
-			_try_technique(event.keycode)
+		if event.pressed and Keys.code(event) in [KEY_E, KEY_X]:
+			_try_technique(Keys.code(event))
 			get_viewport().set_input_as_handled()
 			return
 	if technique.busy() and event is InputEventMouseButton:
@@ -544,8 +549,8 @@ func _input(event: InputEvent):
 		else:
 			return
 	if loadout != null:
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_X, KEY_R, KEY_G]:
-			loadout_input.emit({KEY_X:"stow", KEY_R:"quiver", KEY_G:"drop_hand"}[event.keycode])
+		if event is InputEventKey and event.pressed and not event.echo and Keys.code(event) in [KEY_BACKSLASH, KEY_R, KEY_G]:
+			loadout_input.emit({KEY_BACKSLASH:"stow", KEY_R:"quiver", KEY_G:"drop_hand"}[Keys.code(event)])
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventMouseButton:
@@ -585,14 +590,14 @@ func _input(event: InputEvent):
 
 	# 上/下马：按交互键(F)
 	if event.is_action_pressed("interact") and not event.echo:
-		if not (world_handles_interact and event is InputEventKey and event.keycode == KEY_F):
+		if not (world_handles_interact and event is InputEventKey and Keys.code(event) == KEY_F):
 			interact_mount()
 
-	if event is InputEventKey and event.keycode == KEY_CAPSLOCK and event.pressed:
+	if event is InputEventKey and Keys.code(event) == KEY_CAPSLOCK and event.pressed and not event.echo:
 		is_walking = not is_walking
 		print("移动模式: ", "走路" if is_walking else "跑步")
 
-	if event is InputEventKey and event.keycode == KEY_QUOTELEFT:
+	if event is InputEventKey and Keys.code(event) == KEY_QUOTELEFT:
 		if event.pressed and not event.echo:
 			# 自由观察不改变出箭方向。切过去时收回尚未离手的射击，保留弩的已上弦状态。
 			if _ranged_aiming():
@@ -675,6 +680,10 @@ func _find_mount_target() -> Dictionary:
 				view_forward.y = 0.0
 			if view_forward.length_squared() > 0.0001 and view_forward.normalized().dot(to_horse.normalized()) < 0.5:   # 约 ±60°
 				continue
+		var ray := PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*1.25,horse.global_position+Vector3.UP*1.15,
+				1,[get_rid(),h.get_rid()])
+		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			continue
 		var d: float = global_position.distance_to(horse.global_position)
 		if d < best_d:
 			best_d = d
@@ -715,11 +724,23 @@ func _update_mount_prompt() -> void:
 	if _defeated:
 		mount_prompt.visible = false
 		return
+	if _lower_prompt != (town_prompt!=""):
+		_lower_prompt = town_prompt!=""
+		mount_prompt.anchor_top = .74 if _lower_prompt else .5
+		mount_prompt.anchor_bottom = mount_prompt.anchor_top
+		mount_prompt.offset_top = -19 if _lower_prompt else 60
+		mount_prompt.offset_bottom = 21 if _lower_prompt else 100
+		mount_prompt.offset_left = -180 if _lower_prompt else -100
+		mount_prompt.offset_right = 180 if _lower_prompt else 100
+	if town_prompt != "":
+		mount_prompt.text = town_prompt
+		mount_prompt.visible = not world_ui_blocked
+		return
 	if riding:
 		var can_off: bool = _can_dismount()
 		mount_prompt.visible = can_off
 		if can_off:
-			mount_prompt.text = "F · 下马"
+			mount_prompt.text = Keys.caption("interact")+" · 下马"
 		return
 	if world_interact_hint != "":
 		mount_prompt.visible = not world_ui_blocked
@@ -729,7 +750,7 @@ func _update_mount_prompt() -> void:
 	if can_mount:
 		can_mount = not _find_mount_target().is_empty()
 	if can_mount:
-		mount_prompt.text = "F · 上马"
+		mount_prompt.text = Keys.caption("interact")+(" · 上马　长按换马甲" if allow_horse_wheel else " · 上马")
 	mount_prompt.visible = can_mount
 
 func _mount_anim_for_side(side: int) -> StringName:
@@ -752,6 +773,7 @@ func _mount(h: Node3D, side: int = 0):
 	_ride_side = approach_side
 	_set_ride_anim_side(_ride_side)
 	mount_horse = h
+	mount_chosen.emit(h)
 	var start_seat: Transform3D = h.rider_anchor(_ride_side) if h.has_method("rider_anchor") else h.global_transform
 	global_position = start_seat.origin
 	global_rotation = Vector3(0.0, start_seat.basis.get_euler().y, 0.0)
@@ -1376,7 +1398,7 @@ func _update_camera(delta: float):
 		cam_returning = false
 	# ③ 回归那段不锁身体；只有按住 ~ 时才锁
 	cam_lock = is_holding_cam
-	var target_fov: float = 25.0 if Input.is_key_pressed(KEY_SHIFT) else default_fov
+	var target_fov: float = 25.0 if Keys.held("sprint") else default_fov
 	camera_3d.fov = lerpf(camera_3d.fov, target_fov, 1.0 - exp(-10.0 * delta))
 	if _cam_shake_time > 0.0:
 		_cam_shake_time = maxf(_cam_shake_time - delta, 0.0)

@@ -82,7 +82,7 @@ func _close_combat() -> void:
 	_front(8.0)
 	await _frame(21)
 	var full := float(_hero.get_node("BodyCollision").shape.height)
-	_key(KEY_CTRL)
+	_key(KEY_Z)
 	await _frame(20)
 	_check(_hero.technique.crouch > 0.98 and _hero.get_node("BodyCollision").shape.height < full - 0.32, "低姿与碰撞同步")
 	await _shot("Crouch")
@@ -94,7 +94,7 @@ func _close_combat() -> void:
 	_scene.add_child(ceiling)
 	ceiling.global_position = _hero.global_position + Vector3.UP * (full - 0.105)
 	await _frame(4)
-	_key(KEY_CTRL,false)
+	_key(KEY_Z,false)
 	await _frame(21)
 	_check(_hero.technique.crouch > 0.98 and _hero.get_node("BodyCollision").shape.height < full - 0.32, "低顶下松开不能挤进屋顶")
 	ceiling.queue_free()
@@ -109,7 +109,7 @@ func _close_combat() -> void:
 
 func _long_haft() -> void:
 	_kit.equip([PIKE], PIKE, "", "", "waist", false)
-	_key(KEY_V)
+	_key(KEY_X)
 	await _frame(34)
 	_check(_hero.technique.kind == "brace", "步战长枪可架矛")
 	await _shot("Brace",Vector3(3.6,1.63,-3.1))
@@ -142,7 +142,7 @@ func _long_haft() -> void:
 	rider.queue_free()
 	await _frame(49)
 	_kit.equip([COUCH,OFF],COUCH,OFF,"","waist",false)
-	_key(KEY_V)
+	_key(KEY_X)
 	_check(not _hero.technique.busy(), "不能在步行时骑枪冲刺")
 	_check(Tech.available(COUCH,true,true,12.0) == "couch" and Tech.available(COUCH,false,true,1.0) == "", "骑枪冲刺速度门槛")
 	_check(Tech.available(PIKE,false,true,14.0).is_empty(), "限步战长枪不能冲刺")
@@ -203,14 +203,14 @@ func _cavalry() -> void:
 	_check(_hero.riding and not _hero.is_mounting and _kit.rig.socket_for(COUCH) == "RightHand", "带长铍上马")
 	if not _hero.riding:
 		return
-	_key(KEY_V)
+	_key(KEY_X)
 	_check(not _hero.technique.busy(), "慢速不压枪")
 	Input.action_press("move_forward")
 	for i in 210:
 		await physics_frame
 		if horse.velocity.dot(_hero.combat_facing()) >= Tech.COUCH_SPEED + 1.0:
 			break
-	_key(KEY_V)
+	_key(KEY_X)
 	_check(_hero.technique.kind == "couch" and _kit.shield, "实骑提速后持盾压枪")
 	var pole := _kit.rig.parts[COUCH] as Node3D
 	var before := float(_dummy.health)

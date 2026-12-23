@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 只暂停当前世界，保留原来的苏醒流程。
 signal wake_requested
 signal retreat_requested
@@ -80,7 +81,7 @@ func open(date: String, destination := "", losses := "") -> void:
 	Ink.at(_wake,30 if _retreat.visible else 225,245,250 if _retreat.visible else 240,55)
 	_help.text = "回车就地苏醒，恢复 1 点生命。"
 	if _retreat.visible:
-		_help.text += "\n撤回不另收费，途中照常消耗粮饷。进城按 J 可接驿书。"
+		_help.text += "\n撤回不另收费，途中照常消耗粮饷。进城按 %s 可接驿书。"%Keys.caption("post")
 	show()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

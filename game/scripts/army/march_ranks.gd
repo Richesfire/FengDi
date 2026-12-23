@@ -32,6 +32,16 @@ var _totals := {}
 var _animated := false
 
 
+var _escort := []
+
+
+func set_escort(ids: Array) -> void:
+	if ids!=_escort:
+		_escort = ids
+		_revision = -1
+		_dirty = true
+
+
 func regroup() -> void:
 	if not orders.is_empty():
 		orders.clear()
@@ -167,7 +177,7 @@ func _rebuild() -> void:
 	_order.clear()
 	_totals.clear()
 	for p: Dictionary in army.members:
-		if p.id in away or not p.alive:
+		if p.id in away or p.id in _escort or not p.alive:
 			continue
 		if companions.size()>=PEOPLE_LIMIT:
 			break

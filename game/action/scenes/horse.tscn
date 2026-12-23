@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://drmw7v8bcyqa5"]
 
 [ext_resource type="Script" uid="uid://dahm6x1agw447" path="res://action/scripts/horse.gd" id="1_horse"]
-[ext_resource type="PackedScene" uid="uid://bprabs4tbdjar" path="res://action/assets/models/horse.glb" id="2_model"]
+[ext_resource type="PackedScene" path="res://action/assets/models/horse.glb" id="2_model"]
 [ext_resource type="Script" uid="uid://snkteshuhr5v" path="res://action/scripts/actor_skin.gd" id="skin_fd"]
 
 [sub_resource type="CapsuleShape3D" id="col_horse"]

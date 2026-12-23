@@ -311,7 +311,7 @@ void fragment() {
 		vec3 slabg = texture(palace_tex, wpos.xz / 6.0).rgb;
 		float sv = texture(noise_tex, wpos.xz * 0.0045).r;
 		slabg *= 0.92 + 0.16 * sv;
-		ground = mix(ground, slabg, 0.96);
+		ground = mix(ground,slabg*vec3(0.50,0.45,0.40),0.80);
 	}
 	// 集市：干硬踩实的土（比草地干、比道路亮），大块区域一眼可辨
 	float mk = 0.0;
@@ -341,7 +341,13 @@ void fragment() {
 			// 御道：中央通道改用几何甬道（cn_palace_path 抬高 6 cm）铺，这里只留两侧 0.8 m 深色石带
 			float edge = step(abs(abs(pr.x) - 7.6), 0.4);
 			slab = mix(slab, vec3(0.34, 0.33, 0.30), edge * 0.75);
-			ground = mix(ground, slab, 0.94);
+			// 宫内保留中轴与横向仪仗路，其余按夯土院、散水、树庭区分。
+			float path_x = 1.0-smoothstep(8.0,10.0,abs(pr.x));
+			float path_z = 1.0-smoothstep(5.0,7.6,abs(pr.y));
+			float forecourt = (1.0-smoothstep(43.0,44.0,abs(pr.x)))*smoothstep(174.0,178.0,pr.y);
+			float stone = max(max(path_x,path_z),forecourt);
+			vec3 common = mix(ground,vec3(0.24,0.171,0.10),0.52)*(0.83+0.22*slab_var);
+			ground = mix(common,slab*vec3(0.51,0.45,0.39),0.11+0.82*stone);
 		}
 	}
 
@@ -355,7 +361,13 @@ void fragment() {
 	ground_near = mix(ground_near,stone_color,0.48*ridge*wild);
 	ground_near *= 1.0-wild*smoothstep(800.0,1850.0,wpos.y)*0.17;
 	ground_near *= 1.0+wild*(0.23*(p_big-0.5)+0.14*(p_mid-0.5));
-	float ts_end = mix(ts, tex_strength, far_off);   // far_off=1：只用近景纹理，不混远景底图（取证用）
+	float ts_end = mix(ts,tex_strength,far_off);
+	// 飞到屋顶上方后仍能辨认庭院和街道。城外保持原有远景权重和地貌配色。
+	float urban = clamp(max(city_mask, max(mk,gp)),0.0,1.0);
+	ts_end = max(ts_end,urban*0.96);
+	ground_near *= 1.0-urban*(0.075+0.075*p_mid);
+	// 极远处瓦片和院墙开始小于一个像素，保留屋基投影与坊间巷路的层次。
+	ground_near *= 1.0-smoothstep(290.0,1350.0,view_distance)*shade_at_wall*0.47;
 	// 地表大尺度干湿斑块，打散重复的亮绿底纹。道路与城台保留原来的配色。
 	float land_dry;
 	vec3 land_surface = land_cover(field,ground_far,ground_near,ts_end,snow,slope,city_mask,land_dry);

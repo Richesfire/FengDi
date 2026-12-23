@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="80" viewBox="0 0 480 80">
+<defs>
+ <path id="tunic" d="M34 39c-1 3-4 4-10 6C12 49 8 54 6 67l13 4 2-14 1 15 36 0 1-15 3 14 12-4c-2-13-6-18-18-22-5-2-8-3-10-6l-6 11z"/>
+ <path id="head" d="M28 23q0-12 12-12t12 12v5l-2 6-6 6h-8l-6-6-2-6z"/>
+ <path id="knot" d="M33 11a7 7 0 1 1 14 0l-2 4H35z"/>
+ <g id="person"><use href="#head"/><use href="#tunic"/><use href="#knot"/></g>
+</defs>
+<g fill="white" fill-rule="evenodd">
+ <g><path d="M29 15l4-10h14l4 10-2 2H31zM26 19q14-4 28 0l-1 4H27zM29 25h22l-1 8-6 7h-8l-6-7z"/>
+ <path d="M31 41l7 11-10 19H16l1-16-2 14-10-2c1-16 11-20 26-26zm17 0l8 3c13 4 17 11 19 23l-11 2-2-12 1 14H32zM36 43h8l-4 7z"/></g>
+ <g transform="translate(80)"><use href="#knot"/><use href="#head"/>
+ <path d="M31 40l7 13-10 19H15l1-10-10 4 7-16zm18 0l21 8 4 14-12-1 3 11H33zM38 43h5l-3 7z"/>
+ <path d="M17 34l3-13 3 12 9 3-9 2-3 7-2-7-7-2z"/></g>
+ <g transform="translate(160)"><path d="M37 13l-4-5 2-4h10l2 4-4 5c7 1 13 5 14 13H23c1-8 7-12 14-13zm-17 15h40v4H20zm4 6h5l3 7-7 3zm8 0h16l-4 7h-8zm19 0h5l-1 10-7-3zM29 44l11 8 11-8 17 5 6 14-9 1-4-9v17H19V55l-4 9-9-1 6-14zm10 13l-6 12h4l5-9 6 9h4l-8-12z"/></g>
+ <g transform="translate(240)"><path d="M17 25l22-17h3l22 17h10v4H6v-4zm12 7h22l-3 6-5 4h-6l-5-4zm3 11l8 12 8-12 6 2v26H26V45zm-9 4v14l-5 10H7l4-15zm34 0l12 9 4 15H62l-5-10z"/></g>
+ <g transform="translate(320)"><use href="#person"/></g>
+</g>
+<g transform="translate(400)" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"><use href="#person"/></g>
+</svg>

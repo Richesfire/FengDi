@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 单机主世界的行军、城镇事务、恢复与成长。场景传入当前实际所在的聚落编号。
 const Battle := preload("res://scripts/world/field_battle.gd")
 const FieldParties := preload("res://scripts/world/field_parties.gd")
@@ -8,7 +9,13 @@ const Armies := preload("res://scripts/world/world_armies.gd")
 const Rules := preload("res://scripts/settlements/recruitment.gd")
 const Regions := preload("res://scripts/world/world_regions.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
+const Identity := preload("res://scripts/world/player_identity.gd")
+var identity := Identity.initial()
 const Gear := preload("res://scripts/world/world_gear.gd")
+const Market := preload("res://scripts/items/town_market.gd")
+const Stables := preload("res://scripts/settlements/stables.gd")
+var market := Market.new()
+var stables := Stables.new()
 const Growth := preload("res://scripts/world/world_growth.gd")
 const March := preload("res://scripts/army/march.gd")
 const Money := preload("res://scripts/items/economy.gd")
@@ -18,6 +25,8 @@ const HERO_MAX := 6
 const LEGACY := "taiwei"
 const QUICK := ["quiver", "shield", "draw", "select_extra"]
 const PERSONAL := ["wear", "take_off", "gift", "pace"] + QUICK
+const Visits := preload("res://scripts/settlements/town_visits.gd")
+var visits := Visits.new()
 const GUESTS := {
 	"xianyang": ["季蘅", "医术", 2, 29, 480, "从前在渭水边行医。我替伤者换药，你替我寻一条出关的路。"],
 	"v3_ch_003": ["陶照", "烹饪", 2, 24, 240, "行路人最怕一连几天只吃粟米。我会调羹，也会腌菜。"],
@@ -60,6 +69,8 @@ var _field_minutes := 0.0
 var _heal_bank := 0.0
 var _day_count := 0
 var _starting := {}
+var wardrobe_city := ""
+var _civilian := "qin_body_t1"
 
 
 func _init(clock: Clock, groups: Armies, hires: Rules, places: Regions) -> void:
@@ -77,6 +88,8 @@ func _init(clock: Clock, groups: Armies, hires: Rules, places: Regions) -> void:
 func setup() -> bool:
 	if not gear.setup(money) or not _load_origins():
 		return false
+	if not market.setup(_clock,region,gear,money.food_ids()):
+		return false
 	war.initialize()
 	if not _clock.advanced.is_connected(_elapsed):
 		_clock.advanced.connect(_elapsed)
@@ -90,6 +103,9 @@ func _load_origins() -> bool:
 		return false
 	var cfg: Variant = JSON.parse_string(source.get_as_text())
 	if not cfg is Dictionary or cfg.get("schema") != 1 or not cfg.get("origins") is Dictionary:
+		return false
+	_civilian = str(cfg.get("civilian","qin_body_t1"))
+	if gear.slot(_civilian)!="身":
 		return false
 	for entry in Rules.ORIGINS:
 		var row: Variant = cfg.origins.get(entry.id)
@@ -135,11 +151,26 @@ func choose_origin(id: String, talent: String) -> bool:
 		if not gear.add(item) or (not gear.worn(item) and not gear.put_on(item)):
 			gear.restore(previous)
 			return false
-	if not rules.choose(id):
+	if not gear.issue_civilian(_civilian) or not rules.choose(id):
 		gear.restore(previous)
 		return false
 	growth = learner
 	refresh_skills()
+	return true
+
+
+## 城门只触发一次。追兵被守军赶走、在城内遇袭或读档，都不重新挑选行装。
+func cross_gate(place: String, pursued: bool) -> bool:
+	if rules.origin == "" or place == wardrobe_city:
+		return false
+	if place != "" and region.place(place).is_empty():
+		return false
+	wardrobe_city = place
+	var target := Gear.WAR if place=="" or pursued else Gear.CIVIL
+	if target == gear.active_set:
+		return false
+	gear.change_outfit(target)
+	revision += 1
 	return true
 
 
@@ -209,8 +240,8 @@ func tier(riding := false) -> String:
 func speed(riding := false) -> float:
 	var band := tier(riding)
 	var spirits := morale if armies.has_companions() else 60
-	# 全队合计负重与单辆超载取重者。空车不能抵消另一辆超载的减速。
-	var ratio := maxf(total_load() / capacity(), train.heaviest() / Train.CAPACITY)
+	# 车队共用货单，按合计车容与全队总负重两者中较重的比例减速。
+	var ratio := maxf(total_load()/capacity(),train.weight()/maxf(1.0,train.capacity()))
 	return march.speed({"tier": band, "morale": spirits, "load": ratio, "capacity": 1.0})
 
 
@@ -350,7 +381,7 @@ func drop_piece(id: String, on_body: bool, lon: float, lat: float, slot := "") -
 		return _no("当前无法丢弃物品")
 	if not ground.place(gear, id, on_body, lon, lat, slot):
 		return _no("物品或落点已改变")
-	return _ok("已放下%s，靠近按 F 捡回" % gear.display_name(id))
+	return _ok("已放下%s，靠近按 %s 捡回" % [gear.display_name(id),Keys.caption("interact")])
 
 
 func collect_piece(key: int) -> Dictionary:
@@ -365,7 +396,7 @@ func collect_piece(key: int) -> Dictionary:
 	return _ok("已捡回%s" % gear.display_name(id))
 
 
-## 仅由主场景在实体马车交互中调用。逐车核对库存、载重与余箭。
+## 仅由主场景在实体马车交互中调用。近身核验入口，库存、载重与余箭由全队共用。
 func transfer_cargo(number: int, id: String, put: bool) -> Dictionary:
 	if active_battle:
 		return _no("交战中无法装卸马车")
@@ -373,7 +404,7 @@ func transfer_cargo(number: int, id: String, put: bool) -> Dictionary:
 	if reason != "":
 		return _no(reason)
 	var title: String = gear.display_name(id)
-	return _ok("%s已装上第 %d 辆马车" % [title, number] if put else "已取回%s" % title)
+	return _ok("%s已放入随军辎重" % title if put else "已取回%s" % title)
 
 
 ## 按正式表重新定价并验证归属。界面只传操作、聚落与对象编号，不能指定任意价格。
@@ -492,7 +523,7 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 		"cart":
 			if carts < Train.MAX_CARTS and _debit(money.price_of("cart")):
 				train.count += 1
-				return _ok("马车已在城外候命。出城后对准车身，短按 F 装卸。")
+				return _ok("马车已备好。对准车身，短按 %s 装卸共享辎重。" % Keys.caption("interact"))
 		"pack":
 			if not pack and _debit(money.price_of("pack")):
 				pack = true
@@ -512,7 +543,7 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 		"draw":
 			if gear.draw(id):
 				return _ok("已收起" if id == "empty" else str(gear.display_name(id)))
-			return _no("没有其他已携带的主手，可按 I 配置")
+			return _no("没有其他已携带的主手，可按 %s 配置" % Keys.caption("bag"))
 		"shield":
 			if gear.switch_shield():
 				return _ok("已取出%s" % gear.table.get_item(gear.shield_id()).name if gear.use_shield else "已收起盾牌")
@@ -566,10 +597,28 @@ func execute(city: String, action: String, id := "", arg := "", count := 1) -> D
 	return _no("盘缠不足或当前无法办理")
 
 
+func redeem_horse(city: String, ref: String) -> Dictionary:
+	if rules.origin=="" or active_battle or region.place(city).is_empty() or not stables.redeem(city,ref):
+		return _no("请持未核销的马券到原马厩提领")
+	return _ok("马券已核销，可以到厩前骑乘")
+
+
 func snapshot() -> Dictionary:
 	var data := {"v": 2, "uniforms":uniforms.duplicate(), "cargo": train.manifest(), "gear": gear.snapshot(), "growth": growth.snapshot(), "morale": morale,
 			"food": food.duplicate(), "carts": carts, "pack": pack, "fast": fast,
 			"job": job.duplicate(), "deliveries": deliveries, "field": _field_minutes, "heal": _heal_bank, "days": _day_count}
+	var rooms := visits.snapshot(self)
+	if not rooms.is_empty():
+		data["visits"] = rooms
+	var stock := market.snapshot()
+	if not stock.is_empty():
+		data["market"] = stock
+	if not stables.records.is_empty():
+		data["stables"] = stables.snapshot()
+	if identity!=Identity.initial():
+		data["identity"] = identity.duplicate(true)
+	if wardrobe_city!="":
+		data["wardrobe_city"] = wardrobe_city
 	if not war.states.is_empty():
 		data["war"] = war.snapshot()
 	if not parties.groups.is_empty():
@@ -644,12 +693,32 @@ func restore(data: Variant) -> bool:
 	var fighting := Battle.new(_clock, armies, companies)
 	if not fighting.restore(data.get("battle")):
 		return false
+	var appearance := Identity.checked(data.get("identity",Identity.initial()))
+	if appearance.is_empty():
+		return false
+	var arrived: Variant = data.get("wardrobe_city","")
+	if not arrived is String or (arrived!="" and region.place(arrived).is_empty()):
+		return false
+	var ledger: Variant = market.checked(data.get("market",{}))
+	var horses := Stables.new()
+	if ledger==null or not horses.restore(data.get("stables",{}),market,gear):
+		return false
+	var visitors := Visits.new()
+	if not visitors.restore(data.get("visits",{}),self):
+		return false
 	var learned := Growth.new()
 	if not learned.restore(data.get("growth")) or not gear.restore(data.get("gear")):
 		return false
+	if data.gear.v < 6 and rules.origin != "":
+		gear.issue_civilian(_civilian)
 	if learned.root == "" and rules.origin != "":
 		learned.select(LEGACY)
 		learned.levels["统御"] = rules.command
+	market.install(ledger)
+	visits = visitors
+	stables = horses
+	identity = appearance
+	wardrobe_city = arrived
 	war = politics
 	parties = companies
 	battle = fighting

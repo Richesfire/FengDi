@@ -18,6 +18,8 @@ var _actor: Node3D
 var _horse: Node3D
 var _horse_angle := -0.92
 var _drag := false
+var face := {}
+var closeup := false
 var large := false
 var mount_frame := 3.02
 var _equipped := {}
@@ -92,6 +94,8 @@ func fit(garments: Dictionary, current := "", shield := "", quiver := "waist", b
 		_cam.position = Vector3(0, 1.24, 4.5)
 		queue_redraw()
 	_equipped = garments.duplicate()
+	if not face.is_empty():
+		_actor.set_meta("fd_face",face)
 	Outfit.apply(_actor, _equipped, false)
 	var rack := []
 	for key in ["武1", "武2", "武3", "武4"]:
@@ -117,6 +121,11 @@ func fit(garments: Dictionary, current := "", shield := "", quiver := "waist", b
 	if large:
 		_cam.fov = 43.5 if tall else (27.5 if not rack.is_empty() else 25.4)
 	_cam.look_at(Vector3(0,1.42 if tall and large else 1.32 if tall else 0.99,0))
+	if closeup:
+		_cam.position = Vector3(0,1.76,1.08)
+		_cam.look_at(Vector3(0,1.69,0))
+		_cam.fov = 29.
+		_view.size = Vector2i(740,850)
 	_show_pose()
 
 
@@ -172,6 +181,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
+	if closeup:
+		return
 	if shows_mount():
 		var factor := minf(size.x / MOUNT_SIZE.x, size.y / MOUNT_SIZE.y)
 		var mid := size * .5 + Vector2.DOWN * (factor * MOUNT_SIZE.y * 1.02 / mount_frame)

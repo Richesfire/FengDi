@@ -64,7 +64,7 @@ func handle(code:Key) -> bool:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return true
 	if code<KEY_F1 or code>KEY_F8:
-		if code in [KEY_I,KEY_P,KEY_C,KEY_F,KEY_M,KEY_B,KEY_J,KEY_T,KEY_TAB,KEY_BACKSPACE]:
+		if code in [KEY_I,KEY_P,KEY_C,KEY_F,KEY_M,KEY_B,KEY_V,KEY_J,KEY_T,KEY_TAB,KEY_BACKSPACE]:
 			hide()
 		return false
 	var index := int(code-KEY_F1)

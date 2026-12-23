@@ -7,7 +7,7 @@ const FILTERS := "res://addons/fengdi_export/data_rules.json"
 const MANIFESTS := {"generated/city_assets.json":"city", "generated/tree_assets.json":"trees"}
 const REQUIRED := ["generated/water_network.bin", "generated/settlements.json",
 		"generated/relief_fixes.json", "generated/troops.json", "generated/equipment.json",
-		"generated/prices.json", "world_borders.json", "starting_loadouts.json", "field_troops.json",
+		"generated/prices.json", "world_borders.json", "starting_loadouts.json", "town_services.json", "field_troops.json",
 		"textures/ground_atlas.png", "textures/ground_normal.png", "textures/tree_atlas.png",
 		"textures/cn_city_atlas.png", "textures/bark_leaf_atlas.png", "textures/grass_sheet.png",
 		"textures/grass_sheet_arid.png", "textures/grass_sheet_south.png", "textures/grass_sheet2.png",

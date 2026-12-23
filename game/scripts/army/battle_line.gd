@@ -351,7 +351,7 @@ func _step_actor(a: Fighter, dt: float) -> void:
 	a.step(dt,aim,a.focus,fire,engage,_ground)
 
 
-func step(dt: float, show_marks: bool) -> String:
+func step(dt: float, _show_marks: bool) -> String:
 	if not _ready or _game.battle.current.is_empty():
 		return ""
 	if retreat:
@@ -371,12 +371,6 @@ func step(dt: float, show_marks: bool) -> String:
 	if _countdown <= 0.0:
 		_countdown = 0.15
 		record_wounds()
-		for a in actors:
-			if a.is_dead():
-				continue
-			var near := a.global_position.distance_squared_to(_hero.global_position) < 45.0 * 45.0
-			var fraction := clampi(ceili(a.health * 5.0 / a.maximum),1,5)
-			a.badge("◆" if not a.hostile else "━".repeat(fraction),show_marks and near,Color("9ed9b7") if not a.hostile else Color("ed836b"))
 	var b := _game.battle
 	var target: Dictionary = _game.parties.groups[b.current.target]
 	if b.side_count(true) == 0 or b.routed(true,target.morale):

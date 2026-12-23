@@ -1,4 +1,5 @@
 extends Node
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 舆图界面。主场景负责暂停角色、切换镜头和执行旅行。这里只发出玩家选择的目的地。
 signal travel_requested(point: Vector2, from_place: bool)
 signal message_requested(text: String)
@@ -647,7 +648,7 @@ func _draw_key(vs: Vector2, extent: float, k: float) -> void:
 	if has_pin:
 		help = "标记  "+Destination.distance_text(destination.origin,pin_ll)+"　　 右键  改标　　 回车  出发"
 	Palace.text(map_root,help,Vector2(177*k,vs.y-39*k),17*k,Palace.TEXT,"body",HORIZONTAL_ALIGNMENT_CENTER,extent-350*k)
-	Palace.text(map_root,"M / Tab  收起",Vector2(0,vs.y-39*k),17*k,Palace.GOLD,"body",HORIZONTAL_ALIGNMENT_RIGHT,extent-33*k)
+	Palace.text(map_root,"%s / %s  收起"%[Keys.caption("map"),Keys.caption("wheel")],Vector2(0,vs.y-39*k),17*k,Palace.GOLD,"body",HORIZONTAL_ALIGNMENT_RIGHT,extent-33*k)
 
 
 ## 地图缩放基准：内容区宽度 × 缩放倍数（1 倍 = 整幅世界图可见）

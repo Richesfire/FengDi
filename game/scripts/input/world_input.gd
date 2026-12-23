@@ -1,13 +1,22 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 在主场景原来的 _input 阶段按顺序分发，防止 UI 与角色重复消费同一按键。
 ## world 为当前主场景。独立动作场保留自己的输入处理。
 
 
 static func route(world, e: InputEvent) -> void:
+	if world.horse_wheel!=null and world.horse_wheel.visible:
+		return
+	if (world.journey!=null and world.journey.book.visible) or (world.recruit_dialog!=null and world.recruit_dialog.visible):
+		world._short_interact = false
+		return
 	if world.settings_menu != null and world.settings_menu.visible:
 		return
+	if world.sheet_open and world.sheet_panel.cargo.motion.closing:
+		world.get_viewport().set_input_as_handled()
+		return
 	if world.sheet_open and world.sheet_panel.editing_name() and e is InputEventKey:
-		if e.keycode == KEY_ESCAPE and e.pressed:
+		if Keys.code(e) == KEY_ESCAPE and e.pressed:
 			world.sheet_panel._division_name.release_focus()
 			world.get_viewport().set_input_as_handled()
 		return
@@ -19,53 +28,53 @@ static func route(world, e: InputEvent) -> void:
 	if world.state == world.St.GAME and e is InputEventKey and e.pressed and not e.echo:
 		if not world.map_open and not world._soul and not world.tab_held and world.boot_layer == null and not world._traveling \
 				and not world.wait_menu.visible and not world.pause_menu.visible and not world.settings_menu.visible and not world.player.is_defeated():
-			if world.commands != null and not world.sheet_open and not world.journey.book.visible and not world.recruit_dialog.visible and world.commands.handle(e.keycode):
+			if world.commands != null and not world.sheet_open and not world.journey.book.visible and not world.recruit_dialog.visible and world.commands.handle(Keys.code(e)):
 				world.get_viewport().set_input_as_handled()
 				return
-			if e.keycode == KEY_TAB and world._can_wheel():
+			if Keys.code(e) == KEY_TAB and world._can_wheel():
 				world._short_interact = false
 				world.tab.press(Time.get_ticks_msec())
 				world.get_viewport().set_input_as_handled()
 				return
-			if e.keycode in [KEY_I, KEY_J, KEY_C, KEY_B] and world.journey != null:
-				world.journey.show_page({KEY_I:"bag", KEY_J:"post", KEY_C:"study", KEY_B:"army"}[e.keycode])
+			if Keys.code(e) in [KEY_I, KEY_J, KEY_C, KEY_B, KEY_V] and world.journey != null:
+				world.journey.show_page({KEY_I:"bag", KEY_J:"post", KEY_C:"study", KEY_B:"flag", KEY_V:"face"}[Keys.code(e)])
 				world.get_viewport().set_input_as_handled()
 				return
-			if e.keycode == KEY_M and not world.sheet_open:
+			if Keys.code(e) == KEY_M and not world.sheet_open:
 				world._open_map()
 				world.get_viewport().set_input_as_handled()
 				return
-		if world.map_open and e.keycode in [KEY_M, KEY_TAB]:
+		if world.map_open and Keys.code(e) in [KEY_M, KEY_TAB]:
 			world._close_map()
 			world.get_viewport().set_input_as_handled()
 			return
 		if world.sheet_open and world.sheet_panel.cargo.visible:
-			if e.keycode in [KEY_ESCAPE, KEY_P, KEY_F, KEY_TAB]:
-				world._close_sheet()
+			if Keys.code(e) in [KEY_ESCAPE, KEY_P, KEY_F, KEY_TAB]:
+				world.sheet_panel.request_back()
 			world.get_viewport().set_input_as_handled()
 			return
-		if world.sheet_open and (e.keycode in [KEY_ESCAPE, KEY_F, KEY_TAB] or (e.keycode == KEY_P and world.army_sheet.visible)):
+		if world.sheet_open and (Keys.code(e) in [KEY_ESCAPE, KEY_F, KEY_TAB] or (Keys.code(e) == KEY_P and world.army_sheet.visible)):
 			world._close_sheet()
 			world.get_viewport().set_input_as_handled()
 			return
-		if e.keycode == KEY_P and not world.sheet_open and not world.map_open and not world._soul and not world.tab_held \
+		if Keys.code(e) == KEY_P and not world.sheet_open and not world.map_open and not world._soul and not world.tab_held \
 				and world.boot_layer == null and not world.wait_menu.visible and not world.pause_menu.visible and not world.settings_menu.visible:
 			world._open_sheet("troops")
 			world.get_viewport().set_input_as_handled()
 			return
 	if world.sheet_open:
 		if e is InputEventKey and e.pressed and not e.echo:
-			if e.keycode in [KEY_LEFT, KEY_RIGHT]:
-				world.sheet_panel.cycle(-1 if e.keycode == KEY_LEFT else 1)
+			if Keys.code(e) in [KEY_LEFT, KEY_RIGHT]:
+				world.sheet_panel.cycle(-1 if Keys.code(e) == KEY_LEFT else 1)
 				world.get_viewport().set_input_as_handled()
-			elif e.keycode == KEY_P:
+			elif Keys.code(e) == KEY_P:
 				world.sheet_panel.select("troops")
 				world.get_viewport().set_input_as_handled()
 		return
 	# T：原地等待（上古卷轴式）
 	if world.state == world.St.GAME and e is InputEventKey:
 		var tk := e as InputEventKey
-		if tk.pressed and not tk.echo and tk.keycode == KEY_T \
+		if tk.pressed and not tk.echo and Keys.code(tk) == KEY_T \
 				and not world.pause_menu.visible and not world.settings_menu.visible \
 				and not world.wait_menu.visible and not world.sheet_open and not world.map_open and not world._soul:
 			world._open_wait()
@@ -103,7 +112,7 @@ static func route(world, e: InputEvent) -> void:
 
 	if e is InputEventKey:
 		var k := e as InputEventKey
-		if k.keycode == KEY_F:
+		if Keys.code(k) == KEY_F:
 			if k.echo:
 				return
 			if k.pressed:
@@ -114,20 +123,26 @@ static func route(world, e: InputEvent) -> void:
 					world._close_map()
 					return
 				# F 只交互；松开时确认仍对准有效对象。
-				world._short_interact = k.is_action("interact")
+				world._short_interact = true
+				world._interact_target = _target(world)
+				if world._interact_target.begins_with("mount/") and world.horse_wheel!=null:
+					world.horse_wheel.arm()
 				return
 			var tap: bool = world._short_interact
 			world._short_interact = false
 			if tap and world.player != null and world.player.is_processing_input() and not world._soul and not world.wait_menu.visible:
+				if world._interact_target!=_target(world):
+					return
 				if world.campaign.active_battle:
 					world.player.call("interact_mount")
 					return
-				var ticket: Dictionary = world.recruit_street.candidate() if world.journey != null and world.recruit_street != null else {}
-				if not ticket.is_empty():
+				var contact: Dictionary = world.recruit_street.focus() if world.recruit_street!=null and world.journey!=null else {}
+				if not contact.is_empty():
 					if not world.player.lmb_held and not world.player.is_holding_cam and world.player.kit_ready() and not world._traveling:
-						world._begin_recruit(ticket)
-				elif world.recruit_street != null and world.journey != null and world.recruit_street.service() != "":
-					world.journey.show_page(world.recruit_street.service())
+						if contact.has("ticket"):
+							world._begin_recruit(contact.ticket)
+						else:
+							world.journey.talk_to(contact)
 				else:
 					var number: int = world.field_column.target() if world.field_column != null and not world._traveling else 0
 					var piece: int = world.ground_items.target() if world.ground_items != null and not world._traveling else 0
@@ -142,13 +157,13 @@ static func route(world, e: InputEvent) -> void:
 					elif not world._traveling and (world.wilds == null or not world.wilds.interact()):
 						world.player.call("interact_mount")
 			return
-		elif k.keycode == KEY_BACKSPACE and k.pressed and not k.echo:
+		elif Keys.code(k) == KEY_BACKSPACE and k.pressed and not k.echo:
 			# 退格：进/出灵魂观察
 			if world._soul:
 				world._exit_soul()
 			elif world.player != null:
 				world._enter_soul()
-		elif k.keycode == KEY_ESCAPE and k.pressed:
+		elif Keys.code(k) == KEY_ESCAPE and k.pressed:
 			# 鼠标捕获的开关由 IAS 的 player.gd 负责（它自己处理 ESC）；
 			# 这里只关界面/地图，避免两边各切一次导致"鼠标像坏了一样"
 			if world.map_open:
@@ -156,3 +171,24 @@ static func route(world, e: InputEvent) -> void:
 
 	if world.map_open:
 		world.atlas.handle_input(e)
+
+
+## 短按期间目标被挡、换人、物品消失，都只取消该次交互，不能落到背后另一目标。
+static func _target(world) -> String:
+	if world._traveling or world.player==null:
+		return ""
+	if not world.campaign.active_battle:
+		if world.recruit_street!=null and world.journey!=null:
+			var key: String = world.recruit_street.target_key(world.recruit_street.focus())
+			if key!="":
+				return key
+		var cart: int = world.field_column.target() if world.field_column!=null else 0
+		if cart>0:
+			return "cart/"+str(cart)
+		var piece: int = world.ground_items.target() if world.ground_items!=null else 0
+		if piece>0:
+			return "drop/"+str(piece)
+	if world.player.riding:
+		return "riding"
+	var target: Dictionary = world.player._find_mount_target()
+	return "mount/"+str(target.horse.get_instance_id()) if not target.is_empty() else ""

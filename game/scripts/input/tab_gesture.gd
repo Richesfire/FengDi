@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 同一次 Tab 从按下到松手只产生一个结果。场景负责判断当前界面能否接收它。
 signal tapped
 signal opened
@@ -50,7 +51,7 @@ func _finish(choice: int) -> void:
 ## 返回 true 表示本次输入已由 Tab 消费。等待长按时，其他按键仍可执行原操作。
 func handle(event: InputEvent, now_ms: int) -> bool:
 	if pending:
-		if event is InputEventKey and event.keycode == KEY_TAB:
+		if event is InputEventKey and Keys.code(event) == KEY_TAB:
 			if not event.pressed:
 				var short_press := now_ms - _since < HOLD_MS
 				_since = -1
@@ -72,7 +73,7 @@ func handle(event: InputEvent, now_ms: int) -> bool:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		cancel()
 	elif event is InputEventKey and not event.echo:
-		if event.keycode == KEY_TAB and not event.pressed:
+		if Keys.code(event) == KEY_TAB and not event.pressed:
 			_finish(selected)
 		elif event.pressed and event.keycode == KEY_ESCAPE:
 			cancel()

@@ -31,13 +31,17 @@ func _run() -> void:
 	await _click("Origin1",_world.recruit_dialog)
 	await _click("ConfirmOrigin",_world.recruit_dialog)
 	await create_timer(0.9).timeout
-	check(_game.money.gold == 1000 and _hero.loadout.shield and _hero.loadout.single() and _game.gear.worn("qin_body_t2"), "军户开局轻甲剑盾和一千钱")
+	check(_game.money.gold==1000 and _game.gear.worn("qin_body_t1") and _game.gear.active_set=="civil","入城平民装和一千钱")
 	await _wheel(1)
 	var sheet := _world.sheet_panel
 	await create_timer(.38).timeout
 	if not check(_world.sheet_open and sheet.page == "forces" and sheet._tabs.size()==6, "右划进入六卷军队页"):
 		quit(1)
 		return
+	await _click("Info_affairs",sheet)
+	check(sheet.page=="affairs" and sheet.find_child("Gift",true,false).disabled,"无部下时军务不可犒赏")
+	await _shot("Affairs")
+	await _click("DutyReturn",sheet)
 	await _atlas(sheet)
 	await _click("Info_identity",sheet)
 	await _click("Info_char",sheet)

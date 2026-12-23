@@ -26,7 +26,7 @@ func _run() -> void:
 	if not OS.get_cmdline_user_args().has("--fresh"):
 		quit(2)
 		return
-	for test in [_origins, _prices, _distribution, _pools, _rotation, _visits, _over_limit, _bad_saves]:
+	for test in [_origins, _prices, _distribution, _pools, _rotation, _visits, _company, _over_limit, _bad_saves]:
 		# 发生脚本异常的用例也不能记作通过。
 		_check(_reset() and test.call() == true, str(test.get_method()))
 	print("[招募数据] 核对 %d 项，失败 %d 项" % [_checks, _errors])
@@ -199,6 +199,36 @@ func _rotation() -> bool:
 	var later := _recruits.visit(town)
 	_check(later.size()==12 and later[3].gen==501 and later.any(func(q):return q.tier==1), "跨年限次换人，高阶满城也会恢复")
 	_check(_reload() and _recruits.visit(town)==later and not _recruits.hire(next[0]), "读档保留轮次，旧票过期")
+	return true
+
+
+func _company() -> bool:
+	var town := _town("ban","城","秦",16)
+	town["gather_size"] = 4
+	town["wards"] = range(16).map(func(i):return str(i/4))
+	_recruits.choose("merchant")
+	var offers := _recruits.visit(town)
+	var first := offers.slice(0,4)
+	var total := 0
+	for o: Dictionary in first:
+		total += int(_recruits.quote(o).cost)
+	_recruits.economy.gold = total-1
+	var before := _recruits.snapshot()
+	_check(not _recruits.hire_group(first) and _army.soldier_count()==0 and before==_recruits.snapshot(),"整团差一钱一人也不扣")
+	_recruits.economy.gold += 1
+	for invalid: Array in [[],[offers[2],offers[2]],[offers[0],offers[4]],[offers[3],{}]]:
+		_check(not _recruits.hire_group(invalid) and _army.soldier_count()==0 and _recruits.economy.gold==total,"空名单、重复、跨组或坏名额不能成交")
+	var stale: Array = first.duplicate(true)
+	stale[2].gen += 1
+	_check(not _recruits.hire_group(stale) and _army.soldier_count()==0 and _recruits.economy.gold==total,"过期名单整单作废")
+	_check(_recruits.hire_group(first) and _recruits.visit(town).size()==8 and _army.soldier_count()==4 and _recruits.economy.gold==0,"整组录入一次")
+	_recruits.economy.gold = total
+	_check(not _recruits.hire_group(first) and _reload() and _army.soldier_count()==4 and _recruits.visit(town).size()==8,"重载不重复领兵")
+	_clock.advance(Clock.DAY)
+	var next := _recruits.visit(town)
+	_check(next.size()==12 and not _recruits.hire_group(first) and next[1].ward==first[1].ward,"补员只换本次空出的名额")
+	_recruits.economy.gold = 100000
+	_check(_recruits.hire_group([next[2],next[3]]) and _recruits.quote(next[0])!={} and _recruits.quote(next[1])!={} and _army.soldier_count()==6,"可只招同伴，原说话者留下")
 	return true
 
 

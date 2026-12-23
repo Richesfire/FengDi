@@ -134,6 +134,7 @@ func _restore_systems(sv: Dictionary) -> void:
 	world.world_regions.load_world(world.world_time, not has_edges or legacy_empty)
 	if not world._save_read_only:
 		if _restore_campaign(sv):
+			world.recruit_street.watch.game = world.campaign
 			world.journey = CampaignController.new()
 			world.journey.name = "Campaign"
 			world.add_child(world.journey)

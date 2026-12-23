@@ -1,4 +1,5 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 全屏设置共用一份状态。鼠标、键盘和手柄均可操作，退出时写入原配置。
 signal closed
 const WorldSky := preload("res://scripts/world/world_sky.gd")
@@ -6,8 +7,9 @@ const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
 const OptionRow := preload("res://scripts/ui/common/palace_option.gd")
 const CFG_PATH := "user://settings.cfg"
-const TABS := ["显示", "画面", "音频", "操作"]
-const TAB_HINTS := ["显示方式与性能", "视野与明暗", "声音与音乐", "镜头与菜单"]
+const KeyPanel := preload("res://scripts/ui/menus/key_panel.gd")
+const TABS := ["显示", "画面", "音频", "操作", "按键操作"]
+const TAB_HINTS := ["显示方式与性能", "视野与明暗", "声音与音乐", "镜头与菜单","按键操作"]
 const SPECS := [
 	[
 		{"key":"fullscreen","label":"显示模式","choices":[false,true],"labels":["窗口","全屏"],"hint":"选择窗口或全屏显示。切换后立即生效，界面会跟随屏幕尺寸重新排布。"},
@@ -26,9 +28,12 @@ const SPECS := [
 	[
 		{"key":"mouse_sens","label":"鼠标灵敏度","min":.2,"max":3.0,"step":.05,"hint":"调整转动视角时的跟随速度。数值越大，同样的鼠标位移转过的角度越大。"},
 		{"key":"invert_y","label":"反转上下视角","choices":[false,true],"labels":["关闭","开启"],"hint":"开启后向前移动鼠标会让镜头向下看。"},
-		{"key":"less_motion","label":"减少动效","choices":[false,true],"labels":["关闭","开启"],"hint":"关闭菜单进场、背景视差和轮盘展开。不会改变战斗速度或操作时机。"}
+		{"key":"marker_opacity","label":"友军旗标不透明度","min":0.0,"max":1.0,"step":.05,"unit":"%","hint":"控制直属和盟军头顶的旗徽，调至零可完全隐藏。城内姓名另由按键控制。"},
+		{"key":"less_motion","label":"减少动效","choices":[false,true],"labels":["关闭","开启"],"hint":"关闭界面滑动、渐变、背景视差和轮盘展开。不会改变战斗速度或操作时机。"}
 	]
 ]
+var marker_opacity := .78
+var _binding: KeyPanel
 var fullscreen := false
 var vsync := true
 var fps_cap := 0
@@ -102,7 +107,7 @@ func _build() -> void:
 	_title = Ink.label(_page,"设　置",52,Ink.PAPER,"script")
 	_tag = Ink.label(_page,"锋　镝",20,Ink.BRASS,"script",HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in TABS.size():
-		var b := Ink.button(_page,TABS[i].left(1)+"　"+TABS[i].right(1),30,"script")
+		var b := Ink.button(_page,TABS[i] if i==4 else TABS[i].left(1)+"　"+TABS[i].right(1),30,"script")
 		b.name = "Section%d" % i
 		b.pressed.connect(_choose_tab.bind(i,true))
 		b.focus_entered.connect(_choose_tab.bind(i,false))
@@ -113,6 +118,9 @@ func _build() -> void:
 	_body.name = "Options"
 	_body.mouse_filter = MOUSE_FILTER_IGNORE
 	_page.add_child(_body)
+	_binding = KeyPanel.new()
+	_binding.name = "KeyPanel"
+	_body.add_child(_binding)
 	_section = Ink.label(_body,"",31,Ink.GOLD,"script")
 	_help_head = Ink.label(_body,"",18,Ink.GOLD)
 	_help = Ink.label(_body,"",17,Ink.TEXT)
@@ -163,7 +171,9 @@ func _wake() -> void:
 
 
 func _focus_first() -> void:
-	if is_visible_in_tree() and not _rows.is_empty():
+	if _tab == 4 and is_visible_in_tree():
+		_binding.first().grab_focus()
+	elif is_visible_in_tree() and not _rows.is_empty():
 		_rows[clampi(_selected,0,_rows.size()-1)].grab_focus()
 
 
@@ -200,7 +210,13 @@ func _build_rows() -> void:
 		_body.remove_child(row)
 		row.queue_free()
 	_rows.clear()
-	for spec: Dictionary in SPECS[_tab]:
+	_binding.visible = _tab == 4
+	_help_head.visible = _tab != 4
+	_help.visible = _tab != 4
+	_default.text = "恢复默认键位" if _tab==4 else "恢复默认"
+	if _tab == 4:
+		_binding.show_group(_binding.group)
+	for spec: Dictionary in ([] if _tab==4 else SPECS[_tab]):
 		var row := OptionRow.new()
 		_body.add_child(row)
 		row.setup(spec, get(spec.key))
@@ -211,13 +227,13 @@ func _build_rows() -> void:
 		_tabs[i].add_theme_color_override("font_color", Ink.PAPER if i==_tab else Ink.MUTED)
 		_tabs[i].focus_neighbor_top = _tabs[i].get_path_to(_tabs[posmod(i-1,_tabs.size())])
 		_tabs[i].focus_neighbor_bottom = _tabs[i].get_path_to(_tabs[(i+1)%_tabs.size()])
-		_tabs[i].focus_neighbor_right = _tabs[i].get_path_to(_rows[0])
+		_tabs[i].focus_neighbor_right = _tabs[i].get_path_to(_binding.first() if _tab == 4 else _rows[0])
 	for i in _rows.size():
 		var row := _rows[i]
 		row.focus_neighbor_top = row.get_path_to(_tabs[_tab] if i==0 else _rows[i-1])
 		row.focus_neighbor_bottom = row.get_path_to(_rows[i+1] if i+1<_rows.size() else _back)
-	_default.focus_neighbor_top = _default.get_path_to(_rows[-1])
-	_back.focus_neighbor_top = _back.get_path_to(_rows[-1])
+	_default.focus_neighbor_top = _default.get_path_to(_binding.first() if _tab == 4 else _rows[-1])
+	_back.focus_neighbor_top = _back.get_path_to(_binding.first() if _tab == 4 else _rows[-1])
 	_default.focus_neighbor_right = _default.get_path_to(_back)
 	_back.focus_neighbor_left = _back.get_path_to(_default)
 	_section.text = TAB_HINTS[_tab]
@@ -241,6 +257,7 @@ func _change(next: Variant, key: String) -> void:
 	match key:
 		"master_volume", "music_volume": _apply_audio()
 		"fov", "invert_y", "mouse_sens": _apply_gameplay()
+		"marker_opacity": Keys.marker_opacity = marker_opacity
 		"less_motion":
 			Ink.reduced_motion = less_motion
 			if less_motion:
@@ -251,6 +268,9 @@ func _change(next: Variant, key: String) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	if _tab==4 and _binding.capture(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT):
 		get_viewport().set_input_as_handled()
@@ -300,6 +320,8 @@ func _arrange() -> void:
 	Ink.at(_body,left,_line_y+19*k,bw,foot-_line_y-28*k)
 	_section.add_theme_font_size_override("font_size",maxi(18,roundi(30*k)))
 	Ink.at(_section,0,0,bw,54*k)
+	Ink.at(_binding,0,55*k,bw,_body.size.y-55*k)
+	_binding.layout(k)
 	var rh:=minf(78*k,h*.085)
 	for i in _rows.size():
 		var row:=_rows[i]
@@ -316,6 +338,8 @@ func _arrange() -> void:
 	_tips.add_theme_font_size_override("font_size",maxi(12,roundi(16*k)))
 	_tips.text = "Tab  分类　　　↑ ↓  选择　　　← →  调整" if w>750 else "Tab  分类　　← →  调整"
 	Ink.at(_tips,x,cy-bh*.5,w*.48,bh)
+	if _tab == 4:
+		_tips.text = "选中按键后按新键　　Esc 取消"
 	_default.add_theme_font_size_override("font_size",maxi(14,roundi(18*k)))
 	_back.add_theme_font_size_override("font_size",maxi(14,roundi(19*k)))
 	Ink.at(_default,w-x-350*k,cy-bh*.5,167*k,bh)
@@ -347,12 +371,14 @@ func _guides() -> void:
 	c.draw_polyline(PackedVector2Array([tip-Vector2(8,7)*k,tip,tip-Vector2(8,-7)*k]),Ink.GOLD,1.8*k,true)
 	c.draw_line(tip-Vector2(18*k,0),tip,Ink.BRASS,1,true)
 	var hintpos:=Vector2(_body.position.x-16*k, _body.position.y + _help_head.position.y + _help_head.size.y*.5)
-	Ink.diamond(c,hintpos,maxf(2.5,4*k),Ink.BRASS)
+	if _tab!=4:
+		Ink.diamond(c,hintpos,maxf(2.5,4*k),Ink.BRASS)
 	var v:=Vector2(_back.position.x-17*k,_back.position.y+_back.size.y*.5)
 	c.draw_line(v-Vector2(0,10*k), v+Vector2(0,10*k), Ink.RULE,1,true)
 
 
 func apply_all() -> void:
+	Keys.marker_opacity = marker_opacity
 	Ink.reduced_motion = less_motion
 	_apply_display()
 	_apply_gameplay()
@@ -403,6 +429,12 @@ func _apply_audio() -> void:
 
 
 func _reset_defaults() -> void:
+	if _tab == 4:
+		Keys.reset()
+		_binding.show_group(_binding.group)
+		_binding.note.text = "已恢复全部默认按键"
+		return
+	marker_opacity = .78
 	fullscreen = false
 	vsync = true
 	fps_cap = 0
@@ -432,6 +464,8 @@ func save_cfg() -> void:
 	c.set_value("input", "mouse_sens", mouse_sens)
 	c.set_value("input", "invert_y", invert_y)
 	c.set_value("interface", "less_motion", less_motion)
+	c.set_value("interface","marker_opacity",marker_opacity)
+	Keys.save_to(c)
 	var err := c.save(CFG_PATH)
 	if err != OK:
 		push_error("无法保存设置 " + error_string(err))
@@ -439,8 +473,11 @@ func save_cfg() -> void:
 
 func load_cfg() -> void:
 	var c := ConfigFile.new()
-	if c.load(CFG_PATH) != OK:
+	var status := c.load(CFG_PATH)
+	Keys.load_from(c)
+	if status != OK:
 		return
+	marker_opacity = clampf(float(c.get_value("interface","marker_opacity",.78)),0.,1.)
 	fullscreen = bool(c.get_value("display", "fullscreen", fullscreen))
 	vsync = bool(c.get_value("display", "vsync", vsync))
 	fps_cap = int(c.get_value("display", "fps_cap", fps_cap))

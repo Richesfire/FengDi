@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 右侧二级名录、左侧详情。按选中记录的稳定编号刷新，不重排鼠标下的行。
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
@@ -286,20 +287,21 @@ func _town(shops: bool) -> void:
 	_views.town.count.text = "应募 %d / %d　 ·　%s" % [count,6 if place.kind=="县治" else 12,clock]
 	var guard_text := "无驻防" if guard.is_empty() else "%d / %d 人" % [guard.men,guard.cap]
 	if _record.is_empty():
-		_detail(region,"暂无" + caption,clock,[["应募",count],["驻军",guard_text]],"离开后仍按当地时间补员。","短按 Tab 进入城镇事务")
+		_detail(region,"暂无" + caption,clock,[["应募",count],["驻军",guard_text]],"离开后仍按当地时间补员。","短按 %s 进入城镇事务"%Keys.caption("wheel"))
 		return
 	var data: Dictionary = _record.data
 	var charge := "商户" if shops else "%d 钱" % _game.rules.cost(data.tier)
-	var details: String = data.detail if shops else "费用当面交付。应募后士兵自行跑出城门，前往城外集合。"
+	var details: String = data.detail if shops else "与其中一人交谈即可招募同伴。谈妥后，他们会去城外集合。"
 	if shops:
-		details += "。可到店前与商户交谈，也可在城镇内短按 Tab 直接办理。"
+		details += "。可到店前交谈，也可在城镇内短按 %s 直接办理。"%Keys.caption("wheel")
 	else:
 		var left := int(data.get("remaining",0))
 		details += "\n本轮还留 %d 时 %02d 分，招走后隔一日补员。" % [left/60,left%60]
+	var prompt := "停马或步行靠近，按 %s 交谈" if data.get("role","")=="stable" else "下马走近按 %s 交谈"
 	var action: String = "取消指引" if street.tracking == data.key else "指引至" + data.ward
 	_detail(region,data.title,"%s　·　%s" % [data.ward,data.bearing],
 			[["所在街坊",data.ward],["所在城镇驻军",guard_text],["所需盘缠" if not shops else "类别",charge]],
-			details,"下马走近按 F 交谈",action,("身上 %d 钱　 ·　%s" % [_game.money.gold,clock]) if shops else data.detail + "　　　现有 %d 钱" % _game.money.gold)
+			details,prompt%Keys.caption("interact"),action,("身上 %d 钱　 ·　%s" % [_game.money.gold,clock]) if shops else data.detail + "　　　现有 %d 钱" % _game.money.gold)
 
 
 func _state() -> void:
@@ -320,7 +322,7 @@ func _state() -> void:
 	var current: bool = id in _game._clock.active_countries()
 	_detail("天下势力　 /　"+war.attitude(id),id,"治所　" + (home.name if not state.seats.is_empty() else "暂无据点"),
 			[["可调兵力",str(state.army)+" 人"],["驻防合计",str(guard)+" 人"],["军心",str(state.morale)]],
-			lines,"城内短按 Tab → 会见当地长官，可投效、调兵或交涉","",
+			lines,"城内短按 %s → 会见当地长官，可投效、调兵或交涉"%Keys.caption("wheel"),"",
 			"军籍　%s　 ·　声望 %d　 ·　%s" % [war.allegiance if war.allegiance != "" else "自由身",war.renown,"本地战区" if current else "远方旧报"])
 
 
@@ -344,7 +346,7 @@ func _forces() -> void:
 	elif group.kind == "vanguard" and group.get("post","") != "":
 		label = "来自%s的机动部队，正在%s一带游弋。" % [group.country,_game.region.place(group.post).get("name","附近")]
 	var track := "取消追踪" if _game.parties.tracking == group.id else "追踪这支队伍"
-	var hint := "敌军会主动攻击　 ·　0 选全军，F1 下令" if item.status == "敌对" else "靠近按 F 交谈"
+	var hint := "敌军会主动攻击　 ·　0 选全军，F1 下令" if item.status == "敌对" else "靠近按 %s 交谈"%Keys.caption("interact")
 	var task: String = _game.war.council.objective(_game.war,group)
 	if task!="":
 		hint = "围城 · " + ("击败巡军可削弱城防 25 点" if task=="破防" else "截断敌军粮道可迫退至多 8 名围军")

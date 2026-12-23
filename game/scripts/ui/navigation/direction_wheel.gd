@@ -1,4 +1,5 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 四个方向沿用原来的上、右、下、左编号。所有图形在当前分辨率绘制，打开时才取样场景。
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const TITLES := ["天　赋", "信　息", "地　图", "物　品"]
@@ -191,5 +192,5 @@ func _draw() -> void:
 		if f > 0:
 			_text(DETAILS[i], p + Vector2(0,31), 14, Color(SILK, f))
 	_text(context, Vector2(0,-287), 15, Color(SILK, opening*.85))
-	var hint: String = "滑动鼠标或按方向键" if selected < 0 else "松开 Tab 进入" + TITLES[selected].replace("　","")
+	var hint: String = "滑动鼠标或按方向键" if selected < 0 else "松开 %s 进入"%Keys.caption("wheel") + TITLES[selected].replace("　","")
 	_text(hint + "　　　Esc 取消", Vector2(0,306), 15, Color(SILK, opening))

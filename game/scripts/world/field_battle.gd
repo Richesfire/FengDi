@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 一场遭遇共用同一张出场清单。场景只上报谁倒下，退场、读档和战报都由这里核算。
 const Salvage := preload("res://scripts/world/battle_salvage.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
@@ -283,7 +284,7 @@ func _post_battle(game, outcome: String, at: Vector2, before: int, foes: int, pr
 			for piece: Dictionary in loot:
 				labels.append(piece.name)
 				value += int(piece.sell)
-			dispatch.append("遗落　%s，合计约 %d 钱。靠近按 F 拾取，到市集出售。" % ["、".join(labels),value])
+			dispatch.append("遗落　%s，合计约 %d 钱。靠近按 %s 拾取，到市集出售。" % ["、".join(labels),value,Keys.caption("interact")])
 		if taken > 0:
 			dispatch.append("俘获 %d 人，进城后在俘虏名册中招降、交换、收赎或遣返。" % taken)
 	else:
@@ -304,7 +305,7 @@ func _post_battle(game, outcome: String, at: Vector2, before: int, foes: int, pr
 		dispatch.append("战亡　" + "、".join(dead) + "。")
 	if points > 0:
 		var ready := _army.promotion_count()
-		var promote := "%d 人可在铁匠铺换装升阶。" % ready if ready > 0 else "按 T 操练可继续积累。"
+		var promote := "%d 人可在铁匠铺换装升阶。" % ready if ready > 0 else "按 %s 操练可继续积累。" % Keys.caption("wait")
 		dispatch.append("士兵历练 +%d，%s" % [points,promote])
 	if not aid.kept.is_empty():
 		dispatch.append("伤兵在队休养，等待时选「养伤」可加快归队。")

@@ -1,4 +1,6 @@
 extends SceneTree
+
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 标题、全屏设置、暂停、Tab 轮盘与演武预览。使用内存设置，不写入玩家的 user://。
 const Title := preload("res://scripts/ui/menus/title_screen.gd")
 const Settings := preload("res://scripts/ui/menus/settings_menu.gd")
@@ -189,7 +191,9 @@ func _run() -> void:
 	await create_timer(.2).timeout
 	check(menu._tab==3,"点选操作")
 	if menu._tab==3:
-		await click(menu._rows[2],Vector2(.86,.5))
+		await click(menu._rows[2],Vector2(.51,.5))
+		check(is_equal_approx(Keys.marker_opacity,menu.marker_opacity) and Keys.marker_opacity < .4,"旗标透明度同步")
+		await click(menu._rows[3],Vector2(.86,.5))
 		check(Ink.reduced_motion and menu.less_motion,"减少动效开关")
 		wheel.open("咸阳")
 		wheel.point_to(1)
@@ -197,6 +201,7 @@ func _run() -> void:
 		wheel.hide()
 	await click(menu._default)
 	check(not Ink.reduced_motion and is_equal_approx(menu.master_volume,.8) and is_equal_approx(menu.music_volume,.8),"恢复默认")
+	await _binding_checks()
 	for i in 9:
 		menu._choose_tab(i%4,true)
 		await frames(1)
@@ -385,3 +390,67 @@ func _gallery_checks() -> void:
 			await snap("Art%d"%dims.x)
 		root.size=start
 		await frames(4)
+
+
+func _binding_checks() -> void:
+	await click(menu._tabs[4])
+	await create_timer(.22).timeout
+	var panel := menu._binding
+	check(menu._tab==4 and panel.visible and panel.entries.has("interact"),"分类包含按键操作")
+	if menu._tab!=4:
+		return
+	await snap("KeySettings")
+	var total := 0
+	for i in Keys.GROUPS.size():
+		await click(panel.tabs[i])
+		check(i==panel.group,"切换快捷键分类 %d" % i)
+		total += panel.entries.size()
+		for b: Button in panel.entries.values():
+			check(panel.get_global_rect().encloses(b.get_global_rect()) and b.get_global_rect().end.y <= panel.note.get_global_rect().position.y+1,"键位未越界 "+b.name)
+	check(total==Keys.ACTIONS.size(),"每项按键显示一次")
+	panel.show_group(1)
+	var e := InputEventKey.new()
+	e.unicode = 0x3001
+	check(Keys.code(e)==KEY_BACKSLASH and Keys.caption("stow")=="、","中文顿号可收拔")
+	await click(panel.entries.stow)
+	await key(KEY_3)
+	check(panel.pending=="stow" and Keys.owner(KEY_3)=="","数字留给军令")
+	await key(KEY_F1)
+	check(panel.pending=="stow" and Keys.owner(KEY_F1)=="","指令键不可覆盖")
+	await key(KEY_X)
+	check(panel.pending=="stow" and Keys.owner(KEY_X)=="technique","冲突等待确认")
+	await key(KEY_ESCAPE)
+	check(panel.pending=="" and menu.visible,"取消改键不退出设置")
+	await click(panel.entries.stow)
+	await key(KEY_X)
+	await key(KEY_X)
+	check(Keys.owner(KEY_X)=="stow" and Keys.owner(KEY_BACKSLASH)=="technique","两次确认交换键位")
+	await click(panel.tabs[0])
+	await click(panel.entries.interact)
+	await key(KEY_H)
+	var cfg := ConfigFile.new()
+	Keys.save_to(cfg)
+	Keys.reset()
+	Keys.load_from(cfg)
+	e.unicode = 0
+	e.keycode = KEY_H
+	check(Keys.code(e)==KEY_F and e.is_action("interact") and Keys.caption("interact")=="H","重读自定义互动键")
+	e.keycode = KEY_F
+	check(Keys.code(e)==KEY_NONE and not e.is_action("interact"),"旧键释放")
+	check(Keys.bind("wheel",KEY_Y),"城务键可重设")
+	title.refresh_keys()
+	check(title._keys.text.begins_with("H  互动") and title._keys.text.count("Y")==2 and not title._keys.text.contains("Tab"),"标题页的交互、轮盘、城务均使用实际按键")
+	Keys.load_from(cfg)
+	cfg.set_value("keys","move_left",KEY_H)
+	Keys.load_from(cfg)
+	check(Keys.owner(KEY_F)=="interact" and Keys.owner(KEY_A)=="move_left","重复的配置自动恢复")
+	check(Keys.bind("look",KEY_U) and Keys.bind("walk",KEY_N),"自由观察和走跑均可重新指定")
+	e.keycode = KEY_U
+	check(Keys.code(e)==KEY_QUOTELEFT,"自由观察改键")
+	e.keycode = KEY_QUOTELEFT
+	check(Keys.code(e)==KEY_NONE,"原观察键已释放")
+	Keys.bind("technique",KEY_O)
+	await click(menu._default)
+	check(Keys.owner(KEY_X)=="technique" and Keys.owner(KEY_Z)=="crouch","仅恢复按键")
+	title.refresh_keys()
+	check(title._keys.text.begins_with("F  互动") and title._keys.text.count("Tab")==2,"默认键同步恢复")

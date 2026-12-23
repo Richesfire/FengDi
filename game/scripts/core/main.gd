@@ -15,6 +15,7 @@ var save_menu: SaveMenu
 var _returning := false
 
 const WorldMap := preload("res://scripts/ui/map/world_map.gd")
+const Keys := preload("res://scripts/input/bindings.gd")
 const WorldInput := preload("res://scripts/input/world_input.gd")
 const SceneChecks := preload("res://scripts/debug/scene_checks.gd")
 var atlas: WorldMap
@@ -78,6 +79,10 @@ var armies := WorldArmies.new(world_time)
 var recruitment := Recruitment.new(world_time, armies)
 var recruit_street: RecruitStreet
 var field_column: FieldColumn
+const HorseLot := preload("res://scripts/army/horse_lot.gd")
+var remounts: HorseLot
+const HorseWheel := preload("res://scripts/ui/army/horse_wheel.gd")
+var horse_wheel: HorseWheel
 var ground_items: GroundItems
 var recruit_dialog: RecruitDialog
 var _talking := {}
@@ -123,6 +128,7 @@ var _army_day := -1
 var _sheet_input_was_enabled := false
 var _sheet_hidden: Array[CanvasLayer] = []
 var _short_interact := false
+var _interact_target := ""
 var map_open: bool:
 	get: return atlas != null and atlas.map_open
 
@@ -310,7 +316,20 @@ func _spawn_horse_beside() -> void:
 			box.size = Vector3(4.0, 2.5, 4.0)
 			cs.shape = box
 			cs.transform = Transform3D(Basis(), Vector3.ZERO)
-	print("[马] 已放在玩家旁边（前方 4.5 m 偏右 1.5 m）")
+	if campaign and field_column:
+		remounts = HorseLot.new()
+		remounts.name = "Remounts"
+		add_child(remounts)
+		remounts.setup(self)
+		player.mount_chosen.connect(remounts.mounted)
+		var gear_layer := CanvasLayer.new()
+		gear_layer.layer = 79
+		gear_layer.name = "HorseEquipment"
+		add_child(gear_layer)
+		horse_wheel = HorseWheel.new()
+		gear_layer.add_child(horse_wheel)
+		horse_wheel.setup(self)
+	print("[马] 已放在玩家旁边")
 
 
 func _march_km_per_day() -> float:
@@ -375,7 +394,11 @@ func _build_menus() -> void:
 	settings_menu.name = "SettingsMenu"
 	ui_layer.add_child(settings_menu)
 	settings_menu.setup(null)
+	if is_instance_valid(menu_box):
+		menu_box.refresh_keys()
 	settings_menu.closed.connect(func() -> void:
+		if is_instance_valid(journey):
+			journey.town_menu.queue_redraw()
 		if state == St.MENU:
 			menu_box.visible = true
 			menu_box.restore_focus()
@@ -483,9 +506,9 @@ func _return_to_safety() -> void:
 	await _travel_ll(Vector2(site.lon,site.lat),true)
 	if journey != null and journey.town().get("id","")==site.id:
 		if campaign.money.gold < recruitment.cost(1) or not campaign.job.is_empty():
-			toast("抵达%s　·　按 J 办理驿书，可赚取盘缠" % site.name)
+			toast("抵达%s　·　按 %s 办理驿书，可赚取盘缠" % [site.name,Keys.caption("post")])
 		else:
-			toast("抵达%s　·　按 T 养伤，进坊按 F 募兵" % site.name)
+			toast("抵达%s　·　按 %s 养伤，进坊按 %s 募兵" % [site.name,Keys.caption("wait"),Keys.caption("interact")])
 
 
 func _wake_player() -> void:
@@ -749,28 +772,28 @@ func _select_origin(id: String) -> void:
 
 
 func _offer_recruit() -> void:
-	var offer := recruitment.quote(_talking)
+	var offer := recruit_street.group_offer(_talking)
 	if offer.is_empty() or recruit_street.place.get("id") != _talking.get("town"):
 		_close_recruit()
 		return
-	offer["town"] = recruit_street.place.name
-	recruit_dialog.open_offer(offer)
+	var row: Dictionary = recruit_street.people[_talking.slot]
+	recruit_dialog.open_offer(journey.book,row.actor,row.label,offer,recruit_street.place.name)
 
 
-func _hire_recruit() -> void:
+func _hire_recruit(selected: Array) -> void:
 	if not recruit_dialog.visible or _talking.is_empty():
 		return
-	if not recruit_street.confirm(_talking):
+	if not recruit_street.confirm_group(_talking,selected):
 		if recruit_street.candidate() == _talking:
 			_offer_recruit()
 		else:
 			_close_recruit()
 		return
-	var title: String = _talking.name
-	campaign.practice("统御", 0.5)
+	var title: String = selected[0].name if selected.size()==1 else "%d 名应募者"%selected.size()
+	campaign.practice("统御", 0.5*selected.size())
 	_close_recruit()
 	_save_game()
-	var next := "长按 Tab 右划，在军队里看野外军情" if armies.soldier_count() == 1 else "P 查看部队"
+	var next := "长按 %s 右划，在军队里看野外军情"%Keys.caption("wheel") if armies.soldier_count()==selected.size() else "%s 查看部队"%Keys.caption("troops")
 	toast("%s已入队，余 %d 钱　　%s" % [title,recruitment.economy.gold,next])
 
 
@@ -1114,6 +1137,8 @@ func _process(delta: float) -> void:
 			recruit_street.tick(delta, allow)
 			if field_column != null:
 				field_column.tick(delta,allow and recruit_street._nearest < 0 and recruit_street._service < 0, sheet_open and sheet_panel.cargo.visible)
+			if remounts!=null:
+				remounts.tick(delta)
 			if ground_items != null:
 				ground_items.tick(delta, allow and recruit_street._nearest < 0 and recruit_street._service < 0 and (field_column == null or field_column._shown == 0))
 			var inside := recruit_street.inside()

@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "civilian": "qin_body_t1",
   "origins": {
     "poor":     {"wear": ["qin_body_t1"]},
     "military": {"wear": ["qin_body_t2", "w_sword_t1", "w_shield_t1"]},

@@ -135,16 +135,9 @@ func _draw(pool: Dictionary, slot: int, choices: Array, skip := 0) -> Dictionary
 	var rng := RandomNumberGenerator.new()
 	# 归来只补算最后一批。坊口按空缺首次补齐时的批次抽，兵种只依赖最终批次。
 	rng.seed = hash([_seed, pool.id, slot, gen-skip])
-	# 小镇四坊各留一个近点，大城另外从远处的实际坊门抽人。
+	# 兼容未设坊门的聚落与演练样本。实体聚落在出示名单前再按街区排布。
 	var route := int(choices[rng.randi_range(0, choices.size() - 1)])
-	if pool.get("quarters", false) and slot < 4:
-		var near := []
-		for point: int in choices:
-			if (pool.small and point / 2 == slot) or (not pool.small and point < 12 and point % 4 == slot):
-				near.append(point)
-		if not near.is_empty():
-			route = int(near[rng.randi_range(0, near.size() - 1)])
-	elif slot == 0 and not pool.small and choices.has(0) and choices.has(1):
+	if slot == 0 and not pool.small and choices.has(0) and choices.has(1):
 		route = rng.randi_range(0, 1)
 	choices.erase(route)
 	if gen > 0:
@@ -174,6 +167,17 @@ func _supported(culture: String, small: bool) -> bool:
 		if not _by_culture[culture].has(tier):
 			return false
 	return true
+
+
+## 每个名额都有独立的兵种、补员时刻和批次。城内各组选不同坊口，读旧档只调整站位。
+func _group_point(town: Dictionary, slot: int) -> int:
+	var count: int = town.get("gather_size",0)
+	if count not in [3,4] or town.routes.size()<4*count or town.get("wards",[]).size()!=town.routes.size():
+		return -1
+	var roll := hash([_seed,town.id,"坊口"])
+	var first := posmod(roll,4)
+	var step := 2 if count==3 else (1 if (roll & 4)==0 else -1)
+	return posmod(first+step*(slot/count),4)*count+slot%count
 
 
 ## 刷新只在访问该城时计算。世界时间不活跃的远国不会补算兵源。
@@ -233,6 +237,9 @@ func visit(town: Dictionary) -> Array:
 			newcomer["turn"] = _turn_at(i, now)
 			pool.slots.append(newcomer)
 		var entry: Dictionary = pool.slots[i]
+		var at := _group_point(town,i)
+		if at>=0:
+			entry.route = at
 		if entry.ready >= 0.0:
 			continue
 		elif now >= entry.turn:
@@ -326,18 +333,47 @@ func quote(ticket: Dictionary) -> Dictionary:
 			"over": over(1), "reason": reason}
 
 
-## 交易只在这里落账。跑出城仅是表现，离城、重载或动画结束均不再加人。
-func hire(ticket: Dictionary) -> bool:
-	var offer := quote(ticket)
-	if offer.is_empty() or offer.reason != "" or offer.cost <= 0:
+## 先复核同一团中的真实名额和总价，再整批写入部队，最后一起开放空缺。
+func hire_group(tickets: Array) -> bool:
+	if tickets.is_empty() or tickets.size()>4 or origin.is_empty() or not tickets[0] is Dictionary:
 		return false
-	var entry := _entry(ticket)
-	if not _armies.add_troops(Armies.PLAYER, entry.unit, 1):
+	var home: String = tickets[0].get("town","")
+	if not _towns.has(home):
 		return false
-	economy.gold -= int(offer.cost)
-	entry.ready = _now(_towns[ticket.town].country) + REFILL
-	entry.erase("turn")
+	var pool: Dictionary = _towns[home]
+	var span := 3 if pool.small else 4
+	var cluster := -1
+	var total := 0
+	var slots := {}
+	var additions := {}
+	for ticket in tickets:
+		if not ticket is Dictionary or ticket.get("town")!=home or not ticket.get("slot") is int:
+			return false
+		var index: int = ticket.slot
+		if slots.has(index) or (cluster>=0 and index/span!=cluster):
+			return false
+		cluster = index/span
+		var offer := quote(ticket)
+		if offer.is_empty() or offer.reason!="" or offer.cost<=0:
+			return false
+		slots[index] = true
+		total += int(offer.cost)
+		if total>economy.gold:
+			return false
+		additions[offer.unit] = int(additions.get(offer.unit,0))+1
+	if not _armies.add_company(Armies.PLAYER,additions):
+		return false
+	economy.gold -= total
+	var due := _now(pool.country)+REFILL
+	for index: int in slots:
+		var entry: Dictionary = pool.slots[index]
+		entry.ready = due
+		entry.erase("turn")
 	return true
+
+
+func hire(ticket: Dictionary) -> bool:
+	return hire_group([ticket])
 
 
 static func empty_snapshot() -> Dictionary:

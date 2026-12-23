@@ -41,6 +41,9 @@ var speed: float = 0.0
 var _walk_mode: bool = false
 var _barding_id := ""
 var has_rider: bool = false
+var horse_id := "home"
+var led := false
+var claimed := false
 var rider: Node3D = null
 var steer_locked: bool = false   # 下马动画期间锁定 A/D 转向
 
@@ -96,7 +99,28 @@ func _ready() -> void:
 			_turn_ap.speed_scale = 0.0
 
 func can_mount(body: Node3D) -> bool:
-	return mount_area != null and mount_area.overlaps_body(body)
+	return visible and not has_rider and (not led or absf(speed)<.12) and mount_area!=null and mount_area.overlaps_body(body)
+
+
+func lead_to(point: Vector3, direction: Vector2, pace: float, dt: float) -> void:
+	if has_rider:
+		return
+	led = true
+	global_position = point
+	if direction.length_squared()>.001:
+		var yaw := atan2(-direction.x,-direction.y)
+		rotation.y = lerp_angle(rotation.y,yaw,1.0 if dt<=0.0 else minf(1.0,dt*7.0))
+	velocity = Vector3.ZERO
+	_walk_mode = pace<walk_speed+.35
+	speed = pace
+	_update_gait()
+
+
+func release_lead() -> void:
+	led = false
+	speed = 0.0
+	velocity = Vector3.ZERO
+	_update_gait()
 
 func rider_anchor(side: int = 1) -> Transform3D:
 	# 左右各一个鞍座锚点：左侧 Seat / 右侧 SeatRight
@@ -111,6 +135,8 @@ func _can_control() -> bool:
 			and (rider.is_defeated() or rider.get("world_ui_blocked") == true))
 
 func _physics_process(delta: float) -> void:
+	if led and not has_rider:
+		return
 	var fwd: float = 0.0
 	var turn: float = 0.0
 	if _can_control():

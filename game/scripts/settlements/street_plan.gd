@@ -62,7 +62,6 @@ var lanes: Array[Rect2] = []
 var streets: Array[Rect2] = []
 var shops: Array[Dictionary] = []
 var gates: Array[Dictionary] = []
-var secondary: Array[Vector2] = []
 var extent: float
 var seed_id: int
 
@@ -142,7 +141,7 @@ func pave(x: float, z: float, w: float, d: float, surface := SOIL) -> void:
 
 ## 只由靠近的聚落上传这一张图。分开存放夯土、墙脚和道路，避免路边插值出一圈亮线。
 func paving() -> Image:
-	var resolution := 512 if extent < 100. else (768 if extent < 300. else 1024)
+	var resolution := 512 if extent<100. else (1024 if extent<500. else 2048)
 	var im := Image.create_empty(resolution,resolution,false,Image.FORMAT_RGB8)
 	var pixels := resolution / (2.0 * extent)
 	for area in [[courts,Color(.62,0,0)],[squares,Color(.88,0,0)],

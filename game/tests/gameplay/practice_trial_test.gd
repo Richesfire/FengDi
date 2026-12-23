@@ -501,9 +501,9 @@ func _brace() -> void:
 	await key(KEY_T)
 	await _steps(5)
 	check(trial.mode == 2 and trial.opponent.mounted,"迎骑模式有真实骑手")
-	await key(KEY_V)
+	await key(KEY_X)
 	await _steps(31)
-	check(trial.hero.technique.kind == "brace","步战按 V 架矛")
+	check(trial.hero.technique.kind == "brace","步战按 X 架矛")
 	await snap("Trial-Brace")
 	for i in 205:
 		await physics_frame

@@ -29,6 +29,8 @@ func setup(tier: int, variation: int) -> void:
 		var library := AnimationLibrary.new()
 		library.add_animation(&"idle", BASE_MOTIONS.get_animation("idle_empty"))
 		library.add_animation(&"run", _animation.get_animation(&"run_forward_empty"))
+		if _animation.has_animation(&"walk_forward_empty"):
+			library.add_animation(&"walk",_animation.get_animation(&"walk_forward_empty"))
 		_animation.remove_animation_library(&"")
 		_animation.add_animation_library(&"", library)
 	var rank := clampi(tier, 1, 4)
@@ -50,6 +52,13 @@ func set_running(value: bool) -> void:
 	var clip := &"run" if value else &"idle"
 	if _animation != null and _animation.current_animation != clip:
 		_animation.play(clip, 0.14)
+
+func stride(speed: float) -> void:
+	var clip := &"idle" if speed<.1 else &"walk" if speed<2.55 and _animation.has_animation(&"walk") else &"run"
+	if _animation.current_animation!=clip:
+		_animation.play(clip,.19)
+	_animation.speed_scale = 1. if clip==&"idle" else clampf(speed/(1.55 if clip==&"walk" else 4.7),.52,1.6)
+
 
 static func _dress(source: Mesh, binds: Skin, rank: int, tint: int, hat := false, coat := false) -> ArrayMesh:
 	var cloth: Color = CLOTH[rank - 1][tint]

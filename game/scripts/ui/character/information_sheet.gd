@@ -1,4 +1,6 @@
 extends Control
+
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 长按 Tab 右划。角色、部队、城镇和世界军情都查询正在运行的世界。
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
@@ -15,9 +17,10 @@ const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const WorldInfo := preload("res://scripts/ui/character/information_world.gd")
 const Atlas := preload("res://scripts/ui/character/information_atlas.gd")
 const TABS := {"forces":"军队", "identity":"身份", "nations":"国家", "diplomacy":"外交", "tree":"兵种", "lore":"背景"}
-const CHILD := {"troops":"forces","field":"forces","char":"identity","people":"identity","town":"nations",
+const CHILD := {"troops":"forces","field":"forces","affairs":"forces","char":"identity","people":"identity","town":"nations",
 	"states":"nations","reports":"diplomacy","route":"lore"}
 var atlas := Atlas.new()
+var duties := preload("res://scripts/ui/character/information_duties.gd").new()
 var directory := WorldInfo.new()
 var captives := preload("res://scripts/ui/character/information_captives.gd").new()
 const SIZE := Vector2(1000, 584)
@@ -81,6 +84,8 @@ var _sub_caption: Label
 func _ready() -> void:
 	visibility_changed.connect(func():
 		if not visible:
+			if page=="cargo":
+				cargo.motion.reset()
 			atlas.close())
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -105,7 +110,7 @@ func _ready() -> void:
 	_subtitle = _text(_panel,"",0,665,431,36,17,INK,RIGHT)
 	_back = _button("Back","返回  Esc",36,32,106,41)
 	UI.open_button(_back,false,19)
-	_back.pressed.connect(dismissed.emit)
+	_back.pressed.connect(request_back)
 	for i in TABS.size():
 		var id: String = TABS.keys()[i]
 		var tab := _button("Info_" + id,"",0,106+i*88,158,82)
@@ -168,7 +173,7 @@ func _ready() -> void:
 	_wagon_count = _text(_wagon,"",6,122,212,40,21,GOLD,MID)
 	_wagon_state = _text(_wagon,"",2,173,220,31,17,INK,MID)
 	_wagon_where = _text(_wagon,"",-42,208,308,31,15,MUTED,MID)
-	_text(_wagon,"靠近车身按 F 装卸",3,264,218,40,16,MUTED,MID)
+	_text(_wagon,"靠近车身按 %s 装卸"%Keys.caption("interact"),3,264,218,40,16,MUTED,MID)
 	_pace = _button("MarchPace","",38,127,268,45)
 	_pace.reparent(_team_aside,false)
 	UI.open_button(_pace,true,19)
@@ -176,7 +181,7 @@ func _ready() -> void:
 	UI.accent(_pace)
 	_pace.pressed.connect(_pace_change)
 	_panel.add_child(cargo)
-	cargo.position = Vector2(34,107)
+	cargo.position = Vector2(46,83)
 	cargo.back.connect(dismissed.emit)
 	cargo.transfer.connect(_move_cargo)
 	_make_character()
@@ -196,6 +201,7 @@ func _ready() -> void:
 	_party.build(roster,choices)
 	captives.build(self,roster,choices)
 	directory.build(self)
+	duties.build(self)
 	_party.rest_requested.connect(_party_rest)
 	resized.connect(_fit)
 	_fit()
@@ -240,7 +246,7 @@ func _team(key:String) -> void:
 		_hint.text = "选择技能查看等级、来源与效果"
 		Palace.show_in(_party.panel,Vector2(10,0),.15)
 	else:
-		_hint.text = "方向键切换　　P 或 Tab 关闭"
+		_hint.text = "方向键切换　　%s 或 %s 关闭"%[Keys.caption("troops"),Keys.caption("wheel")]
 		_refresh_wagon()
 
 
@@ -398,7 +404,7 @@ func _refresh_wagon() -> void:
 	if _wagon.visible:
 		_wagon_count.text = "马车　%d 辆" % _game.carts
 		var waiting: bool = _world.field_column != null and _world.field_column.waiting
-		_wagon_state.text = "城外候命" if waiting else "随队行军"
+		_wagon_state.text = "伙伴牵车入城" if waiting and _world.field_column.escort.car_number>0 else "城外候命" if waiting else "随队行军"
 		_wagon_where.text = _world.field_column.bearing() if _world.field_column != null else ""
 
 
@@ -423,15 +429,25 @@ func display_cart(world: Node, number: int) -> bool:
 	_title.text = "随 军 辎 重"
 	_subtitle.text = _world._clock_text()
 	_hint.add_theme_color_override("font_color",MUTED)
-	_hint.text = "只能装卸未穿戴的物品。换车时请靠近另一辆马车，按 F 或 Esc 关闭当前货单。"
+	_hint.text = "左右拖动或点击箭头转移一件　　所有马车共用一份辎重　　%s / Esc  返回"%Keys.caption("interact")
 	show()
 	_fit()
-	Palace.show_in(_panel,Vector2(0,22))
+	cargo.motion.open()
 	return true
 
 
+func request_back() -> void:
+	if page=="cargo" and cargo.visible:
+		if get_viewport().gui_is_dragging():
+			get_viewport().gui_cancel_drag()
+			return
+		cargo.motion.dismiss(dismissed.emit)
+	else:
+		dismissed.emit()
+
+
 func _move_cargo(number: int, id: String, put: bool) -> void:
-	if not visible or not cargo.visible or page != "cargo" or number != cargo.number:
+	if not visible or not cargo.visible or cargo.motion.closing or page != "cargo" or number != cargo.number:
 		return
 	if not _world.field_column.can_use(number):
 		dismissed.emit()
@@ -451,20 +467,22 @@ func _fit() -> void:
 	for pane in _panes.values():
 		Palace.cancel(pane)
 	if page == "cargo":
-		# 货单单独居中，不能从信息页切到货单或换车。
 		_shade.material = null
-		var k := minf(1.25,minf(size.x/(SIZE.x+42),size.y/(SIZE.y+48)))
-		_panel.size = SIZE
+		var k := minf(size.x/1440.,size.y/810.)
+		_panel.size = Vector2(1440,810)
 		_panel.scale = Vector2.ONE*k
-		_panel.position = ((size - SIZE*k)*0.5).round()
-		Palace.at(_title,36,20,190,50)
+		_panel.position = ((size-_panel.size*k)*.5).round()
+		Palace.at(_title,46,16,308,60)
 		_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_title.add_theme_font_size_override("font_size",28)
-		Palace.at(_subtitle,235,20,594,50)
-		Palace.at(_back,855,26,110,39)
-		Palace.at(_hint,36,532,922,38)
+		_title.add_theme_font_size_override("font_size",32)
+		Palace.at(_subtitle,505,20,430,52)
+		_subtitle.horizontal_alignment = MID
+		Palace.at(_back,1264,26,130,42)
+		Palace.at(_hint,46,724,1348,53)
+		cargo.motion.arrange(self,cargo.wings[0],cargo.wings[1])
 	else:
 		_shade.material = _veil
+		_subtitle.horizontal_alignment = RIGHT
 		var k := minf(size.x/UI.SIZE.x,size.y/UI.SIZE.y)
 		_wide = roundf(size.x/k)
 		_panel.size = Vector2(_wide,UI.SIZE.y)
@@ -493,15 +511,10 @@ func _tint() -> void:
 func _frame() -> void:
 	if page != "cargo":
 		return
-	_panel.draw_rect(Rect2(Vector2.ZERO,SIZE),DARK)
-	_panel.draw_rect(Rect2(7,7,986,570),Color("735936"),false)
-	for x in [15,985]:
-		for y in [15,569]:
-			var p := Vector2(x,y)
-			_panel.draw_line(p,p+Vector2(25 if x<30 else -25,0),GOLD)
-			_panel.draw_line(p,p+Vector2(0,25 if y<30 else -25),GOLD)
-	Palace.rule(_panel, Vector2(34,527),Vector2(966,527))
-	Palace.rule(_panel, Vector2(34,76),Vector2(966,76))
+	_panel.draw_rect(Rect2(Vector2(-1000,-500),Vector2(3440,1810)),Color("121716f9"))
+	_panel.draw_rect(Rect2(610,136,220,503),Color("392e1d57"))
+	Palace.rule(_panel,Vector2(46,80),Vector2(1394,80))
+	Palace.rule(_panel,Vector2(46,709),Vector2(1394,709))
 
 
 func _draw_tab(b:Button,id:String) -> void:
@@ -757,6 +770,8 @@ func display(world:Node, which:String) -> void:
 
 
 func select(which:String) -> void:
+	if page=="cargo":
+		cargo.motion.reset()
 	cargo.hide()
 	_strip.show()
 	_panel.get_node("PrimaryBand").show()
@@ -768,7 +783,7 @@ func select(which:String) -> void:
 	atlas.close()
 	page = which if which in _panes else "forces"
 	var section: String = CHILD.get(page,page)
-	_sub_caption.text = TABS.get(page,{"char":"角色概览","troops":"队 伍","people":"故交名录","route":"行 程"}.get(page,WorldInfo.PAGE.get(page,"")))
+	_sub_caption.text = TABS.get(page,{"char":"角色概览","troops":"队 伍","affairs":"军 务","people":"故交名录","route":"行 程"}.get(page,WorldInfo.PAGE.get(page,"")))
 	for key: String in _panes:
 		_folds[key].visible = page==key
 		_panes[key].visible = page==key
@@ -789,7 +804,7 @@ func select(which:String) -> void:
 		_panes.char.add_child(_preview)
 		_preview.visibility_changed.connect(func(): _preview._drag = false)
 		Palace.at(_preview,101,6,482,608)
-	_hint.text = "方向键切换　　Tab 关闭"
+	_hint.text = "方向键切换　　%s 关闭"%Keys.caption("wheel")
 	if page in TABS:
 		atlas.open(self,page)
 	elif page == "troops":
@@ -817,6 +832,7 @@ func refresh() -> void:
 		return
 	match page:
 		"char": _character()
+		"affairs": duties.refresh()
 		"troops":
 			if captives.panel.visible:
 				captives.refresh()
@@ -831,7 +847,7 @@ func refresh() -> void:
 				cargo.refresh()
 		"people":
 			_people()
-			_hint.text = "选择姓名查看近况" if not _known.is_empty() else "方向键切换　　Tab 关闭"
+			_hint.text = "选择姓名查看近况" if not _known.is_empty() else "方向键切换　　%s 关闭"%Keys.caption("wheel")
 		"route": _route()
 		"town","states","field","reports":
 			directory.refresh(page)
@@ -841,9 +857,10 @@ func _character() -> void:
 	var hero: CharacterBody3D = _world.player
 	var gear := _game.gear
 	var root_name: String = _game.growth.roots().name if _game.growth.root != "" else "未定根骨"
-	var key := [gear.revision, gear.drawn, gear.primary(), gear.shield_ready(), gear.quiver]
+	var key := [hash(_game.identity.face),gear.revision, gear.drawn, gear.primary(), gear.shield_ready(), gear.quiver]
 	if _outfit_key != key:
 		_outfit_key = key
+		_preview.face = _game.identity.face
 		_preview.fit(gear.bag.equipped_by("player"),gear.primary() if gear.drawn != "empty" else "",
 				gear.shield_id() if gear.shield_ready() else "",gear.quiver,gear.throw_bags())
 		_preview.queue_redraw()

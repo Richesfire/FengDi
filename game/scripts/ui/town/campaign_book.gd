@@ -1,9 +1,11 @@
 extends CanvasLayer
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 主世界共用行囊、城内事务与修习页。只发操作意图，价格、地区与人数由主场景重新核对。
 signal dismissed
 signal command(action: String, id: String, arg: String, count: int)
 signal journey(destination: String)
 signal roster_requested
+signal visit_action(action: String)
 signal section_changed(section: String)
 
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
@@ -27,7 +29,7 @@ const RED := Color("793825")
 const LINE := Color("7f6746")
 const OK := Color("b7ce98")
 const WARN := Color("f3a17f")
-const PAGES := {"bag":"行囊", "market":"集市", "forge":"铁匠铺", "army":"军务", "official":"会见当地长官", "orders":"攻守军令", "envoy":"使节交涉", "tavern":"酒肆", "post":"驿站", "study":"修习"}
+const PAGES := {"bag":"行囊", "market":"集市", "forge":"铁匠铺", "official":"会见当地长官", "orders":"攻守军令", "envoy":"使节交涉", "tavern":"酒肆", "inn":"旅店", "post":"驿站", "study":"修习"}
 const TradePanel := preload("res://scripts/ui/town/trade_panel.gd")
 const FORGE_TABS := {"forge":"个人试装", "smith":"军队打造"}
 const LEARNING := {
@@ -39,16 +41,25 @@ const LEARNING := {
 	"向导":"把驿信送到目的地，在驿站交付。", "后勤":"补充军粮。每级降低每日消耗一种军粮的概率。",
 	"烹饪":"备好军粮后，在等待时选择烹饪。每级增加半种有效军粮。", "教练":"在城镇晋升士兵。同行教练的等级可与自身叠加。",
 }
-const TOWN := ["market", "official", "orders", "envoy", "tavern", "forge", "smith"]
-const OFFICE_TABS := {"official":"当地长官", "orders":"攻守军令", "envoy":"使节交涉", "post":"驿站书信"}
+const TOWN := ["market", "official", "orders", "envoy", "tavern", "inn", "forge", "smith"]
+const Directory := preload("res://scripts/ui/town/venue_visit.gd")
+var venues: Directory
+var location := {}
+var officer := ""
+var entry_index := -1
 var _council := preload("res://scripts/ui/town/war_orders.gd").new()
 const FILTERS := InventoryView.Categories.NAMES
-const FORGE_FILTERS := {"":"全部", "头":"头部", "身":"身甲", "肩":"肩甲", "腿":"足部", "手":"护臂", "内衬":"内衬", "武1":"主手", "武2":"副手", "杂":"杂物"}
+const Forge := preload("res://scripts/ui/town/forge_view.gd")
+var _forge := Forge.new()
 const TIER := ["","一阶","二阶","三阶","四阶","五阶","六阶"]
 var page := "bag"
 var section := "items"
 var _tab_key := "bag"
 var trade: TradePanel
+const Dialogue := preload("res://scripts/ui/town/town_dialogue.gd")
+var talk: Dialogue
+const IdentityEditor := preload("res://scripts/ui/character/identity_editor.gd")
+var editor: IdentityEditor
 var _skill := ""
 var _stars: Celestial
 var _arms: MasteryChart
@@ -64,6 +75,8 @@ var _replace := ""
 var _slots := {}
 var _game: Campaign
 var _gear: Gear
+var edit_set := Gear.WAR
+var show_mount := false
 var _hero: Node3D
 var _root: ColorRect
 var _paper: Panel
@@ -85,7 +98,6 @@ var _veil := UI.veil()
 var _board_style: StyleBoxFlat
 var _wide := 1280.0
 var _expanded := false
-var _selected_color := Color("584127")
 
 
 func _ready() -> void:
@@ -121,6 +133,8 @@ func _layout() -> void:
 	Palace.cancel(_paper)
 	if is_instance_valid(trade):
 		trade.fit()
+	if is_instance_valid(talk):
+		talk.fit()
 	if _expanded:
 		var k := maxf(.01, minf(_root.size.x / UI.SIZE.x, _root.size.y / UI.SIZE.y))
 		var width := maxf(UI.SIZE.x, _root.size.x / k)
@@ -138,7 +152,10 @@ func _layout() -> void:
 		if section == "skills":
 			Palace.at(_status, 36, 663, width-72, 40)
 			Palace.at(_header.get_node("Close"), width-153, 18, 118, 44)
-		if changed and visible and _game != null and ((section == "items" and page == "bag") or (section == "skills" and page == "study")):
+		if section=="town" and _tab_key in FORGE_TABS:
+			Palace.at(_status,36,665,width-72,40)
+			Palace.at(_header.get_node("Close"),width-153,25,118,44)
+		if changed and visible and _game != null and ((section == "items" and page == "bag") or (section == "skills" and page == "study") or (page=="forge" and section=="town" and _tab_key in FORGE_TABS)):
 			_rebuild(true)
 		return
 	var k := minf(1.12, minf(_root.size.x / (SIZE.x + 36.0), _root.size.y / (SIZE.y + 36.0)))
@@ -251,35 +268,105 @@ func _erase(parent: Control) -> void:
 		child.queue_free()
 
 
-func show_book(game: Campaign, hero: Node3D, place: Dictionary, which: String) -> void:
+func show_book(game: Campaign, hero: Node3D, place: Dictionary, which: String, vendor := "", negotiated := false) -> void:
 	cancel_trade()
 	Palace.cancel(_body)
 	_game = game
 	_gear = game.gear
+	edit_set = _gear.active_set
+	show_mount = false
 	_hero = hero
 	city = place
 	_disabled = false
 	visible = true
 	_filter = ""
 	selected = ""
+	_root.color = Color("0d1111fe") if is_instance_valid(talk) else Color("0a0f11bc")
+	_root.material = null
+	if is_instance_valid(_sky):
+		_sky.hide()
+	if is_instance_valid(venues):
+		venues.visible = which=="talk"
+	elif which in Directory.TYPES:
+		section = "town"
+		page = which
+		_paper.hide()
+		venues = Directory.new()
+		_root.add_child(venues)
+		venues.start(self,location,officer,entry_index)
+		return
+	if which=="talk":
+		section = "conversation"
+		page = which
+		_paper.hide()
+		_root.color = Color.TRANSPARENT
+		return
+	if which in ["face","flag"]:
+		_paper.hide()
+		section = "identity"
+		page = which
+		editor = IdentityEditor.new()
+		_root.add_child(editor)
+		editor.setup(self,which)
+		return
 	_paper.visible = which not in TradePanel.Trade.STORES
 	if not _paper.visible:
 		section = "town"
 		_presentation(false)
+		_root.color = Color("0f1516ee")
 		page = which
 		_buttons.clear()
 		_erase(_nav)
 		trade = TradePanel.new()
 		_root.add_child(trade)
-		trade.setup(self, game, place, which)
+		trade.setup(self, game, place, which,vendor,negotiated)
 		return
 	_enter(which)
-	var origin := Vector2(-36, 0) if which == "bag" else Vector2(0, -32) if which == "study" else Vector2(-22, 0)
-	Palace.show_in(_paper, origin, .21)
+	if page=="forge":
+		_forge.arrive()
+		Palace.show_in(_paper,Vector2.ZERO,.185)
+	else:
+		var origin := Vector2(-66, 0) if which == "bag" else Vector2(0, -32) if which == "study" else Vector2(-22, 0)
+		Palace.show_in(_paper, origin, .21)
+
+
+func speak(speaker: Node3D, contact: Dictionary, plate: Label3D, receiver: Callable) -> void:
+	talk = Dialogue.new()
+	talk.chosen.connect(receiver)
+	talk.open(self,speaker,contact,plate)
+
+
+func resume_talk(line := "") -> void:
+	show_book(_game,_hero,city,"talk")
+	talk.present(line)
+
+
+func end_visit() -> void:
+	if is_instance_valid(venues):
+		Palace.cancel(_root)
+		_root.remove_child(venues)
+		venues.queue_free()
+		venues = null
+	location = {}
+	officer = ""
+	entry_index = -1
+
+
+func end_talk() -> void:
+	if is_instance_valid(talk):
+		talk.finish()
+		_root.remove_child(talk)
+		talk.queue_free()
+		talk = null
 
 
 func cancel_trade() -> void:
+	if is_instance_valid(editor):
+		_root.remove_child(editor)
+		editor.queue_free()
+		editor = null
 	if is_instance_valid(trade):
+		trade.motion.reset()
 		_root.remove_child(trade)
 		trade.queue_free()
 		trade = null
@@ -289,6 +376,7 @@ func _presentation(full: bool) -> void:
 	Palace.cancel(_body)
 	_expanded = full
 	var celestial := section == "skills"
+	var forging := section=="town" and _tab_key in FORGE_TABS and full
 	if celestial and _sky == null:
 		_sky = TextureRect.new()
 		_sky.name = "CelestialSky"
@@ -301,11 +389,11 @@ func _presentation(full: bool) -> void:
 		Palace.fill(_sky)
 	if _sky != null:
 		_sky.visible = celestial
-	_root.material = _veil if full and not celestial else null
-	_root.color = Color("060b11") if celestial else Color.WHITE if full else Color("0a0f11bc")
+	_root.material = _veil if full and not celestial and not forging else null
+	_root.color = Color("101718") if forging else Color("060b11") if celestial else Color.WHITE if full else Color("0a0f11bc")
 	_paper.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if full else _board_style)
 	_paper.queue_redraw()
-	_nav.visible = not full
+	_nav.visible = not full or forging
 	_heading.visible = section != "items"
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if full else HORIZONTAL_ALIGNMENT_LEFT
 	_stamp.visible = not full
@@ -319,7 +407,7 @@ func _presentation(full: bool) -> void:
 			Palace.at(_heading, 47, 25, 145, 60)
 		_heading.add_theme_font_override("font", Palace.font("title"))
 		_heading.add_theme_font_size_override("font_size", 36 if celestial else 43)
-		Palace.at(_nav, 199, 37, 341, 42)
+		Palace.at(_nav, 211, 32, 341, 42)
 		Palace.at(_status, 47, 665, 1000 if celestial else 755, 36)
 		UI.open_button(close_button, false, 18)
 	else:
@@ -338,6 +426,8 @@ func _presentation(full: bool) -> void:
 
 
 func _notification(what: int) -> void:
+	if what==Node.NOTIFICATION_DRAG_END and visible and page=="forge":
+		_forge.drag_end()
 	if _expanded and section == "items" and what in [Node.NOTIFICATION_DRAG_BEGIN, Node.NOTIFICATION_DRAG_END]:
 		_inventory.drag_changed(what == Node.NOTIFICATION_DRAG_BEGIN)
 
@@ -351,7 +441,9 @@ func _enter(which: String) -> void:
 	if which == "smith":
 		which = "forge"
 	_tab_key = which
-	_presentation(section in ["items", "skills"])
+	if which=="forge":
+		_forge.reset()
+	_presentation(section in ["items", "skills"] or which=="forge")
 	var tabs := _tabs()
 	_erase(_nav)
 	_buttons.clear()
@@ -369,17 +461,30 @@ func _enter(which: String) -> void:
 
 
 func _tabs() -> Dictionary:
-	if section == "town" and not city.is_empty() and _tab_key in OFFICE_TABS:
-		return OFFICE_TABS
 	return FORGE_TABS if section == "town" and _tab_key in FORGE_TABS else {}
 
 
 func _dismiss() -> void:
-	if visible:
+	if not visible: return
+	if is_instance_valid(trade):
+		trade.motion.dismiss(dismissed.emit)
+	else:
 		dismissed.emit()
 
 
 func _input(event: InputEvent) -> void:
+	if visible and is_instance_valid(trade) and trade.motion.closing:
+		get_viewport().set_input_as_handled()
+		return
+	if visible and is_instance_valid(talk) and talk.visible:
+		talk.handle(event)
+		return
+	if visible and is_instance_valid(venues) and venues.visible:
+		venues.handle(event)
+		return
+	if visible and is_instance_valid(editor):
+		editor.handle(event)
+		return
 	if visible and section == "skills" and is_instance_valid(_arms) and _arms.route_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -390,38 +495,38 @@ func _input(event: InputEvent) -> void:
 		return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit and is_ancestor_of(focus):
-		if event.pressed and event.keycode == KEY_ESCAPE:
+		if event.pressed and Keys.code(event) == KEY_ESCAPE:
 			focus.release_focus()
 			get_viewport().set_input_as_handled()
 		return
 	if get_viewport().gui_is_dragging():
-		if event.pressed and event.keycode == KEY_ESCAPE:
+		if event.pressed and Keys.code(event) == KEY_ESCAPE:
 			get_viewport().gui_cancel_drag()
 		get_viewport().set_input_as_handled()
 		return
-	if event.keycode not in [KEY_ESCAPE, KEY_F, KEY_TAB, KEY_I, KEY_C, KEY_P, KEY_J, KEY_B, KEY_LEFT, KEY_RIGHT]:
+	if Keys.code(event) not in [KEY_ESCAPE, KEY_F, KEY_TAB, KEY_I, KEY_C, KEY_P, KEY_J, KEY_LEFT, KEY_RIGHT]:
 		return
 	get_viewport().set_input_as_handled()
 	if not event.pressed:
 		return
 	if section == "town":
-		if event.keycode in [KEY_ESCAPE,KEY_TAB,KEY_F] or (page == "army" and event.keycode == KEY_B) or (page == "post" and event.keycode == KEY_J):
+		if Keys.code(event) in [KEY_ESCAPE,KEY_TAB,KEY_F] or (page == "post" and Keys.code(event) == KEY_J):
 			_dismiss()
-		elif page == "army" and event.keycode == KEY_P:
+		elif page == "official" and Keys.code(event) == KEY_P:
 			roster_requested.emit()
-		elif page == "forge" and event.keycode in [KEY_LEFT,KEY_RIGHT]:
+		elif page == "forge" and Keys.code(event) in [KEY_LEFT,KEY_RIGHT]:
 			open_page("forge" if _tab_key == "smith" else "smith")
 		return
-	if event.keycode == KEY_P:
+	if Keys.code(event) == KEY_P:
 		roster_requested.emit()
 		return
-	if event.keycode in [KEY_LEFT, KEY_RIGHT]:
+	if Keys.code(event) in [KEY_LEFT, KEY_RIGHT]:
 		if section == "items":
 			var keys := FILTERS.keys()
-			var step := 1 if event.keycode == KEY_RIGHT else -1
+			var step := 1 if Keys.code(event) == KEY_RIGHT else -1
 			_set_filter(keys[posmod(keys.find(_filter) + step, keys.size())])
 		return
-	var target: String = {KEY_I:"bag", KEY_C:"study", KEY_J:"post", KEY_B:"army"}.get(event.keycode,"")
+	var target: String = {KEY_I:"bag", KEY_C:"study", KEY_J:"post"}.get(Keys.code(event),"")
 	if target != "" and page != target:
 		_enter(target)
 	else:
@@ -429,7 +534,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _send(action: String, id := "", arg := "", count := 1) -> void:
-	if visible and not _disabled:
+	if visible and not _disabled and not (is_instance_valid(trade) and trade.motion.closing):
 		_disabled = true
 		command.emit(action, id, arg, count)
 		_disabled = false
@@ -467,7 +572,10 @@ func open_page(which: String) -> void:
 	_scroll = 0
 	_rebuild(false)
 	if switching:
-		Palace.show_in(_body, Vector2(0, 8), .14)
+		if page=="forge":
+			_forge.arrive(true)
+		else:
+			Palace.show_in(_body, Vector2(0, 8), .14)
 
 
 func _update_title() -> void:
@@ -475,10 +583,12 @@ func _update_title() -> void:
 	_heading.text = "%s　·　%s" % [where, PAGES[page]]
 	_stamp.text = "行" if city.is_empty() else "市" if page == "market" else "城"
 	_resources.text = "%d 钱　　 随身 %.1f / %d　　 日行 %.1f 公里" % [
-			_game.money.gold, _gear.weight(), int(_game.personal_capacity()), _game.speed(_hero.get("riding"))]
+			_game.money.gold, _game.gear.weight(), int(_game.personal_capacity()), _game.speed(_hero.get("riding"))]
 	if section == "items":
 		_heading.text = "物 品"
 		_stamp.text = "囊"
+	elif page=="forge":
+		_heading.text = "铁匠铺"
 	elif section == "skills":
 		_heading.text = "武 艺" if _weapons_open else "天 赋"
 		_stamp.text = "修"
@@ -494,6 +604,7 @@ func _update_title() -> void:
 
 
 func _rebuild(keep: bool) -> void:
+	_gear = _game.gear.view_outfit(edit_set) if page=="bag" else _game.gear
 	_update_title()
 	if keep and is_instance_valid(_list):
 		_scroll = _list.scroll_vertical
@@ -506,7 +617,7 @@ func _rebuild(keep: bool) -> void:
 	_slots.clear()
 	_list = null
 	_detail = null
-	if (page not in ["bag", "forge"] or _tab_key == "smith") and is_instance_valid(_preview):
+	if page not in ["bag","forge"] and is_instance_valid(_preview):
 		_preview.queue_free()
 		_preview = null
 	_message("按 Esc 返回街道")
@@ -514,18 +625,13 @@ func _rebuild(keep: bool) -> void:
 		"bag":
 			_inventory.build(self, _wide)
 		"forge":
-			if _tab_key == "smith":
-				_smith()
-			else:
-				_equipment()
-		"army", "official":
-			_army()
+			_forge.build(self,_wide,_tab_key=="smith")
+		"official":
+			_registration()
 		"orders":
 			_council.orders(self)
 		"envoy":
 			_council.envoy(self)
-		"tavern":
-			_inn()
 		"post":
 			_post()
 		"study":
@@ -534,13 +640,13 @@ func _rebuild(keep: bool) -> void:
 		_list.set_deferred("scroll_vertical", _scroll)
 
 
-func _scroll_body(x: int, y: int, w: int, h: int, height: int) -> Control:
+func _scroll_body(x: int, y: int, w: int, h: int, height: int, parent: Control = null) -> Control:
 	_list = ScrollContainer.new()
 	_list.name = "Rows"
 	_list.position = Vector2(x, y)
 	_list.size = Vector2(w, h)
 	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_body.add_child(_list)
+	(parent if parent else _body).add_child(_list)
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(w - 18, height)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -566,70 +672,6 @@ func _set_filter(key: String) -> void:
 		Palace.show_in(_detail, Vector2(-8, 0), .14)
 	elif switching:
 		Palace.show_in(_body, Vector2(0, 8), .14)
-
-
-func _equipment() -> void:
-	var source := _gear.carried()
-	var ids := []
-	for id in source:
-		if _gear.slot(id) != "杂" and (_filter == "" or _gear.slot(id) == _filter):
-			ids.append(id)
-	var equipment_filters := FORGE_FILTERS.keys()
-	equipment_filters.erase("杂")
-	for i in equipment_filters.size():
-		var key: String = equipment_filters[i]
-		var x := 32 + 44 * i
-		var b := _button(_body, "Filter" + str(i), FORGE_FILTERS[key], x, 10, 42, 33, _set_filter.bind(key), _filter == key)
-		b.add_theme_font_size_override("font_size", 14)
-	_rect(_body, 438, 9, 1, 424, Color("59452d"))
-	_rect(_body, 736, 9, 1, 424, Color("59452d"))
-	var box := _scroll_body(32, 54, 394, 380, ids.size() * 48)
-	for i in ids.size():
-		var id: String = ids[i]
-		var entry := _gear.table.get_item(id)
-		var y := 48 * i
-		var btn := _button(box, "Item_" + id, "", 0, y, 376, 45, _select_item.bind(id))
-		_items[id] = btn
-		_icon(btn, id, 5, 3, 39)
-		_label(btn, _gear.display_name(id), 55, 0, 166, 45, 17, INK)
-		var qty := _gear.bag.count(id)
-		var state := "穿戴中" if _gear.worn(id) else "× %d" % qty
-		if _gear.worn(id) and entry.kind == "weapon":
-			state = "携行 " + _gear.equipped_slot(id).right(1)
-			if (_gear.drawn != "empty" and _gear.primary() == id) or (_gear.shield_ready() and _gear.shield_id() == id):
-				state = "手持中"
-		var tag := state + ("　另有 %d" % qty if _gear.worn(id) and qty > 0 else "")
-		var color := OK if _gear.worn(id) else MUTED
-		_label(btn, tag, 233, 0, 130, 45, 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
-	if not is_instance_valid(_preview):
-		_preview = Preview.new()
-		_preview.name = "Fitting"
-	_preview.large = false
-	_preview.queue_redraw()
-	_body.add_child(_preview)
-	_preview.position = Vector2(449, 3)
-	_preview.size = Vector2(277, 337)
-	_label(_body, "拖动转身　·　随身四格", 446, 334, 282, 30, 14, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	for i in Gear.SLOTS.size():
-		var slot: String = Gear.SLOTS[i]
-		var id: String = _gear.hero.equip.get(slot, "")
-		var box_ := _button(_body, "Carry" + str(i+1), "", 457 + i * 67, 370, 60, 59, _pick_slot.bind(slot))
-		box_.tooltip_text = "%d　%s" % [i+1, "空位" if id == "" else _gear.display_name(id)]
-		_slots[slot] = box_
-		_label(box_, str(i+1), 5, 1, 14, 19, 12, GOLD)
-		if id != "":
-			_icon(box_, id, 13, 7, 46)
-		else:
-			_label(box_, "空", 8, 7, 45, 44, 15, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_detail = _layer(_body, 757, 8, 317, 430)
-	if ids.is_empty():
-		var prompt := "这个部位还没有物品" if _filter != "" else "行囊里还没有装备"
-		_label(box, prompt, 0, 103, 370, 40, 19, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-		_label(box, "进城后按 Tab 前往集市", 0, 154, 370, 32, 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-		_select_item("")
-	else:
-		_select_item(selected if selected in ids else ids[0])
-	_message("点选随身行装试穿，或按目标兵种打造军装。")
 
 
 func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
@@ -676,34 +718,25 @@ func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 
 
 func _pick_slot(key: String) -> void:
-	if key in Gear.SLOTS and selected != "" and _gear.slot(selected) in Gear.SLOTS and not _gear.worn(selected) and page == "bag":
-		_replace = key
-		_select_item(selected, true)
+	if page!="bag":
 		return
-	var id: String = _gear.hero.equip.get(key, "")
-	if id == "":
-		if page == "bag" and key not in Gear.SLOTS:
-			_set_filter("mount" if key == Gear.Equip.MOUNT_SLOT else ("lining" if key == "内衬" else "armor"))
+	if key in Gear.SLOTS and selected!="" and _gear.slot(selected) in Gear.SLOTS and not _gear.worn(selected):
+		_replace = key
+		_inventory.select(selected,true)
+		return
+	var id: String = _gear.hero.equip.get(key,"")
+	if id=="":
+		if key not in Gear.SLOTS:
+			_set_filter("mount" if key==Gear.Equip.MOUNT_SLOT else "armor")
 		else:
 			_message("选中行囊中的武器，再点此格指定位置。")
 		return
-	if page == "bag":
-		if _filter != "" and _filter != InventoryView.Categories.of(_gear,id):
-			_filter = ""
-			_scroll = 0
-			selected = id
-			_rebuild(false)
-		_inventory.select(id, false, false, key)
-		return
-	if not _items.has(id):
+	if _filter!="" and _filter!=InventoryView.Categories.of(_gear,id):
 		_filter = ""
-		selected = id
 		_scroll = 0
+		selected = id
 		_rebuild(false)
-	else:
-		_select_item(id)
-	if _items.has(id):
-		_list.ensure_control_visible(_items[id])
+	_inventory.select(id,false,false,key)
 
 
 func fit_model(model: Preview, garments: Dictionary, id: String, draft: Gear = null, preview_slot := "", preview_left := -1) -> void:
@@ -732,85 +765,6 @@ func fit_model(model: Preview, garments: Dictionary, id: String, draft: Gear = n
 	model.fit(garments, primary, off, gear.quiver, gear.throw_bags(garments,preview_slot,preview_left))
 
 
-func _show_rack(garments: Dictionary, id: String, dest: String) -> void:
-	fit_model(_preview,garments,id)
-	for key in _slots:
-		var b: Button = _slots[key]
-		b.add_theme_stylebox_override("normal", _box(Color("574025") if key == dest else Color("252621"), GOLD if key == dest else LINE))
-
-
-func _select_item(id: String, keep_slot := false) -> void:
-	if page == "bag":
-		_inventory.select(id, keep_slot)
-		return
-	if not keep_slot:
-		_replace = ""
-	selected = id
-	for item in _items:
-		var b: Button = _items[item]
-		b.add_theme_stylebox_override("normal", _box(_selected_color if id == item else Color("252621"), GOLD if id == item else Color("564a39")))
-	var on_body := _gear.bag.equipped_by("player")
-	var preview := on_body.duplicate()
-	_erase(_detail)
-	if id == "":
-		_show_rack(on_body, "", "")
-		_label(_detail, "身上行装", 0, 0, 312, 44, 23, GOLD)
-		_wearing(62, on_body)
-		return
-	var slot := _gear.slot(id)
-	var row := _gear.table.get_item(id)
-	var wearing := _gear.worn(id)
-	var owned := _gear.bag.count(id)
-	var dest := _gear.equipped_slot(id) if wearing else (_gear.destination(id) if _replace == "" else _replace)
-	var weapon: bool = row.kind == "weapon"
-	var full := dest == "" and weapon
-	var current: String = on_body.get(dest, "")
-	var item_name := _gear.display_name(current) if current != "" else "空"
-	var show_slot := dest
-	if full:
-		show_slot = _gear.equipped_slot(_gear.primary()) if _gear.primary() != "" else "武1"
-	if not wearing:
-		preview[show_slot] = id
-	_show_rack(preview, id, dest)
-	_label(_detail, _gear.display_name(id), 0, 0, 305, 42, 24, GOLD)
-	_label(_detail, "%s　·　%s　　负重 %.2f" % [Gear.LABELS[slot], TIER[row.tier], row.weight], 1, 44, 312, 32, 16, MUTED)
-	_rect(_detail, 0, 85, 313, 1, LINE)
-	var y := 99
-	if row.kind == "armor":
-		_label(_detail, InventoryView.protection(row), 0, y, 313, 32, 16)
-	else:
-		_label(_detail, _gear.effect_text(id), 0, y, 313, 32, 16)
-	var power := int(_gear.hero.strength)
-	var requirement := "力量 %d　 /　需求 %d%s" % [power, row.strength, "　不足" if power < row.strength else ""]
-	_label(_detail, "装备后由坐骑负担" if slot == Gear.Equip.MOUNT_SLOT else requirement,
-			0, y + 37, 313, 32, 16, WARN if slot != Gear.Equip.MOUNT_SLOT and power < row.strength else MUTED)
-	var detail := "现用　%s" % item_name
-	if weapon:
-		detail = "四格已满，点击下方格位替换" if full else "携行 %s　·　%s" % [dest.right(1), item_name]
-	_label(_detail, detail, 0, y + 82, 313, 32, 17, OK if wearing else INK)
-	var status := "行囊中有 %d 件" % owned
-	if Gear.Profile.capacity(id)>0:
-		status = "%d 袋共 %d 支" % [owned, _gear.loose_arrows(id)]
-		if wearing:
-			status = "身上 %d 支　备用 " % _gear.equipped_units(id) + status
-		else:
-			status += "　下一袋 %d 支" % _gear.arrow_count(id, false)
-	_label(_detail, status, 0, y + 122, 313, 30, 16, MUTED)
-	_note(_detail, "试装仅供查看。可在行囊或集市更换装备。", 0, 261, 312, 59, 15)
-	_button(_detail, "GoSmith", "军队打造", 0, 375, 313, 43, open_page.bind("smith"))
-
-
-func _wearing(y: int, worn: Dictionary) -> void:
-	for slot in Gear.LABELS:
-		if slot=="杂":
-			continue
-		var name_ := "空"
-		if worn.has(slot):
-			name_ = _gear.display_name(worn[slot])
-		_label(_detail, Gear.LABELS[slot], 0, y, 68, 33, 16, MUTED)
-		_label(_detail, name_, 77, y, 230, 33, 17, INK)
-		y += 36
-
 func _ledger(title: String, desc: String) -> void:
 	_rect(_body, 32, 12, 314, 419, Color("2e261c"))
 	_label(_body, title, 53, 27, 274, 46, 23, GOLD)
@@ -819,106 +773,28 @@ func _ledger(title: String, desc: String) -> void:
 	_rect(_body, 53, 334, 271, 1, LINE)
 
 
-func _army() -> void:
+func _registration() -> void:
 	var rows := _game.armies.roster()
-	var men: int = rows.soldiers + rows.members.size()
-	var extra := _game.rules.over()
-	var gift := _game.money.morale_gift_cost(1, men) if men > 0 else 0
-	var disabled := men == 0 or _game.morale >= 100
-	_ledger((city.name + "长官 · 军籍") if page == "official" else "随行军务", "士兵　%d / %d 人\n将领与英雄　%d 人\n统御　%d 级\n士气　%d / 100\n每日士气　%+d\n超编开销　%d 钱 / 日" % [
-			rows.soldiers, _game.rules.limit(), rows.members.size(), _game.rules.command, _game.morale, _game.daily_morale(), extra * _game.rules.COST_PER_DAY])
-	_button(_body, "Roster", "查看名册　P", 52, 359, 273, 44, func(): roster_requested.emit())
-	_label(_body, "犒赏全队", 380, 15, 245, 39, 20, GOLD)
-	_button(_body, "Gift", "士气 +1　%d 钱" % gift, 582, 14, 230, 44, _send.bind("gift"), false, disabled or _game.money.gold < gift)
-	var boost := mini(5, 100 - _game.morale)
-	_button(_body, "Banquet", "士气 +%d　%d 钱" % [boost, gift * boost], 826, 14, 242, 44,
-			_send.bind("gift", "", "", boost), false, disabled or _game.money.gold < gift * boost)
-	_rect(_body, 380, 79, 688, 1, LINE)
-	_label(_body, "军中编制", 380, 96, 347, 40, 20, GOLD)
-	var groups := _game.armies.division_counts()
-	var y := 145
-	for group in groups:
-		_label(_body,"%s　　%d 人" % [_game.armies.division_name(group), groups[group]],390+int((y-145)/180)*323,145+(y-145)%180,308,34,17,INK)
-		y += 36
-	if groups.is_empty():
-		_note(_body,"在民坊附近走近士兵按 F 招募。入伍后他们会到城外集合。",385,157,630,110,18)
 	var side := _game.war.allegiance
 	var home: String = city.get("country", "")
-	_rect(_body, 380, 329, 688, 1, LINE)
-	_label(_body, "军籍　" + ("自由身" if side == "" else side) + "　·　声望 %d" % _game.war.renown, 385, 336, 390, 38, 18, GOLD)
-	if not city.is_empty():
-		if side == "":
-			var allowed := home != "" and _game.war.states.has(home) and _game.war.attitude(home) != "敌对"
-			_button(_body,"Enlist","投效" + home if allowed else "此地不受理军籍", 823, 335, 245, 42, _send.bind("serve"), false, not allowed)
-		else:
-			_button(_body,"Resign","解下军籍", 823, 335, 245, 42, _send.bind("leave"))
-	var note := "投效后，该势力交战中的各国会视你为敌。" if side == "" else "交战中　" + ("、".join(_game.war.enemies(side)) if not _game.war.enemies(side).is_empty() else "暂无敌国")
-	_note(_body,note,385,383,679,45,16,MUTED)
-	_message("P 打开部队名册，可调整编组。")
-
-
-func _smith() -> void:
-	var rows := _game.armies.roster()
-	_ledger("军队打造","上阵或按 T 等待时选择操练，士兵就能积累历练。\n\n按目标兵种打造军装。历练足够且伤愈后，每人配发一套即可升阶。\n\n打造时付清，配发不再收费。")
-	_label(_body,"军装订单",380,22,300,42,22,GOLD)
-	_label(_body,"可升 %d 人　·　养伤 %d 人" % [_game.armies.promotion_count(),_game.armies.wounded()],698,22,365,42,17,MUTED,HORIZONTAL_ALIGNMENT_RIGHT)
-	_rect(_body,380,77,688,1,LINE)
-	var branches := []
-	for row in rows.units:
-		for dest in _game.armies.branches(row.id):
-			branches.append([row, dest])
-	if branches.is_empty():
-		_note(_body, "在民坊附近找到愿意从军的人，走近按 F 交谈。\n招募后，士兵会先到城外候命。" if rows.soldiers == 0 else "暂无可晋升的兵种。", 387, 193, 634, 130, 19)
+	var authority: String = city.name+"　·　军籍"
+	if is_instance_valid(talk):
+		authority = talk.subject.title+"　"+talk.subject.name
+	_ledger(authority,"所属　%s\n声望　%d\n\n随行士兵　%d / %d 人\n将领与伙伴　%d 人\n统御　%d 级"%[
+			side if side!="" else "自由身", _game.war.renown,rows.soldiers,_game.rules.limit(),rows.members.size(),_game.rules.command])
+	_button(_body,"Roster","查看名册　"+Keys.caption("troops"),52,359,273,44,func(): roster_requested.emit())
+	_label(_body,"投效"+home if side=="" else "解下军籍",394,49,642,53,29,GOLD)
+	_rect(_body,394,115,637,1,LINE)
+	var note := "投效后，你将成为"+home+"的部属。与之交战的各国也将视你为敌。" if side=="" else "你已在"+side+"军中。解下军籍后将不再受领该国的攻守军令。"
+	_note(_body,note,394,140,623,92,20,INK)
+	var enemies := _game.war.enemies(home if side=="" else side)
+	_note(_body,"交战中　"+("、".join(enemies) if not enemies.is_empty() else "暂无敌国"),394,242,637,65,17,MUTED)
+	if side=="":
+		var allowed := home!="" and _game.war.states.has(home) and _game.war.attitude(home)!="敌对"
+		_button(_body,"Enlist","投效"+home if allowed else "此地不受理军籍",394,336,248,49,_send.bind("serve"),true,not allowed)
 	else:
-		var box := _scroll_body(379,92,693,341,branches.size()*98)
-		for i in branches.size():
-			var from: Dictionary = branches[i][0]
-			var to: String = branches[i][1]
-			var target := _game.armies.template(to)
-			var price := _game.upgrade_price(to)
-			var available := _game.armies.available(from.id)
-			var qualified := _game.armies.qualified(from.id)
-			var ready := int(_game.uniforms.get(to,0))
-			var possible := mini(maxi(0,available-ready),floori(float(_game.money.gold)/maxi(1,price)))
-			var y := i*98
-			var pair: String = from.id+"_"+to
-			_rect(box,0,y,670,92,Color("30281f"))
-			_label(box,"%s → %s" % [from.name,target.name],12,y,395,33,17)
-			_label(box,"%s　每套 %d 钱　已备 %d 套" % [TIER[target.tier],price,ready],12,y+31,401,26,15,MUTED)
-			_label(box,"历练 %d / 每人 %d　·　可升 %d　·　养伤 %d" % [from.xp,from.need,qualified,from.wounded],12,y+58,401,26,15,GOLD if qualified>0 else MUTED)
-			_button(box,"Craft_"+pair,"打造 1 套",421,y+6,113,37,_send.bind("craft",from.id,to),true,possible<1)
-			_button(box,"CraftBatch_"+pair,"打造 %d 套" % possible if possible >= 2 else "批量打造",541,y+6,120,37,_send.bind("craft",from.id,to,possible),false,possible<2)
-			_button(box,"Promote_"+pair,"换装 1 人",421,y+49,113,37,_send.bind("upgrade",from.id,to),true,mini(ready,qualified)<1)
-			_button(box,"Batch_"+pair,"换装 %d 人" % mini(ready,qualified) if mini(ready,qualified) >= 2 else "批量换装",541,y+49,120,37,_send.bind("upgrade",from.id,to,mini(ready,qualified)),false,mini(ready,qualified)<2)
-	_message("历练按兵种共用，每人只能选择一个晋升方向。未配发的军装会保留。")
-
-
-func _inn() -> void:
-	var members: Array = _game.armies.roster().members
-	var names := PackedStringArray()
-	for p in members:
-		if p.role == "hero":
-			names.append("%s　%s" % [p.name, "患病" if p.ill else "%d 岁" % p.age])
-	_ledger("同行英雄　%d / %d" % [names.size(), Campaign.HERO_MAX], "尚未结伴" if names.is_empty() else "\n".join(names))
-	_button(_body, "Roster", "查看名册　P", 52, 359, 273, 44, func(): roster_requested.emit())
-	var guest := _game.visitor(city.id)
-	if guest.is_empty() or not guest.alive:
-		_label(_body, "酒肆清静，今日无人来访。", 393, 120, 650, 65, 22, MUTED)
-		return
-	_label(_body, guest.name, 393, 41, 300, 55, 30, GOLD)
-	_label(_body, "%d 岁　　 %s %d 级" % [guest.age, guest.skill, guest.level], 394, 101, 630, 36, 18, OK)
-	_rect(_body, 394, 159, 643, 1, LINE)
-	_note(_body, "“%s”" % guest.line, 394, 190, 637, 102, 21, INK)
-	if guest.joined:
-		_label(_body, "正在与你同行", 393, 330, 631, 54, 19, OK)
-	elif not guest.known:
-		_button(_body, "Meet", "上前交谈", 393, 330, 235, 49, _send.bind("meet"), true)
-	else:
-		var short := int(guest.cost - _game.money.gold)
-		_button(_body, "Invite", "邀请同行　%d 钱" % guest.cost, 393, 330, 274, 49, _send.bind("hero"), true, short > 0 or names.size() >= Campaign.HERO_MAX)
-		var hint := "还差 %d 钱" % short if short > 0 else ("英雄已满" if names.size() >= Campaign.HERO_MAX else "已相识")
-		_label(_body, hint, 692, 330, 331, 49, 17, MUTED)
-	_message("结识后，即便相隔万里，对方也会继续变老。同行英雄患病时，暂时无法贡献队伍技能。")
+		_button(_body,"Resign","解下军籍",394,336,248,49,_send.bind("leave"))
+	_message("军务与犒赏可在「信息 · 队伍」中办理。")
 
 
 func _post() -> void:
@@ -951,9 +827,9 @@ func _post() -> void:
 			_note(_body, "已到%s。交出书信，领取约定的酬金。" % dest.name, 391, 183, 640, 84, 20, INK)
 			_button(_body, "Deliver", "交信　领 %d 钱" % job.pay, 391, 307, 291, 52, _send.bind("deliver"), true)
 		else:
-			_note(_body, "可自行前往，也可按当前行军速度快速前往。到达后按 J 交信。", 391, 181, 625, 105, 19, INK)
+			_note(_body, "可自行前往，也可按当前行军速度快速前往。到达后按 %s 交信。"%Keys.caption("post"), 391, 181, 625, 105, 19, INK)
 			_button(_body, "Journey", "快速前往%s" % dest.name, 391, 307, 302, 52, func(): journey.emit(dest.id), true, _game.speed(_hero.get("riding")) <= 0)
-	_message("J 随时查看书信。行程消耗时间，士气、军粮与超编开销照常结算。")
+	_message("%s 随时查看书信。行程消耗时间，士气、军粮与超编开销照常结算。"%Keys.caption("post"))
 
 func _mastery_page(opened: bool) -> void:
 	if section != "skills" or _weapons_open == opened:

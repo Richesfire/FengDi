@@ -85,7 +85,6 @@ var _cool := 0.0
 var _stun := 0.0
 var _hit := false
 var _victim: CharacterBody3D
-var _mark: Label3D
 var _body: CollisionShape3D
 var _order := ""
 var _last_y := -INF
@@ -148,14 +147,6 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 		_aim = Aim.new()
 		_aim.setup(skeleton, skeleton.find_bone("Spine"), skeleton.find_bone("Chest"))
 	_equip(archer)
-	_mark = Label3D.new()
-	add_child(_mark)
-	_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_mark.fixed_size = true
-	_mark.pixel_size = 0.00088
-	_mark.font_size = 29
-	_mark.outline_size = 7
-	_mark.hide()
 	set_hostility(enemy)
 	set_mounted(horseman)
 	_play("idle_weapon")
@@ -184,7 +175,6 @@ func set_hostility(enemy: bool) -> void:
 		add_to_group("enemy")
 	elif not enemy and is_in_group("enemy"):
 		remove_from_group("enemy")
-	_mark.modulate = Color("ff916e") if enemy else Color("9cdcc3")
 
 
 func _choose_weapon(on_horse: bool) -> void:
@@ -250,7 +240,6 @@ func set_mounted(value: bool) -> void:
 		mounted = value
 		_choose_weapon(mounted)
 		_equip(archer)
-	_mark.position.y = 2.55 if mounted else 2.0
 	_body.shape.height = 2.24 if mounted else 1.74
 	_body.position.y = _body.shape.height * 0.5
 	speed = 6.8 if value else 3.65
@@ -461,7 +450,6 @@ func take_damage(amount: float, direction := "", source: Node = null, mount_mult
 	if is_dead():
 		knocked_out = source is CharacterBody3D and source.get("blunt") == true
 		dropped_kit = [slot,arrows,mounted]
-		_mark.hide()
 		if is_in_group("enemy"):
 			remove_from_group("enemy")
 		collision_layer = 0
@@ -860,10 +848,3 @@ func step(dt: float, aim: Vector2, other: CharacterBody3D, can_fire: bool, engag
 	if melee.phase != "swing" or melee.progress() < Melee.COMMIT:
 		face(direction, dt)
 	_walk(move, dt, ground, false)
-
-
-func badge(text: String, show_it: bool, color: Color) -> void:
-	_mark.visible = show_it and not is_dead()
-	if _mark.visible:
-		_mark.text = text
-		_mark.modulate = color

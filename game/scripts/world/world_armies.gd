@@ -211,6 +211,22 @@ func add_troops(army: String, unit: String, count: Variant) -> bool:
 	return true
 
 
+## 一次接收多个兵种。任一兵种、数量或总数无效时不动原编制。
+func add_company(army: String, additions: Dictionary) -> bool:
+	if additions.is_empty() or not _groups.has(army) or _groups[army].has("battle"):
+		return false
+	var left := MAX_EXACT - soldier_count(army)
+	for unit in additions:
+		if not _catalog.has(unit) or not _whole(additions[unit]) or int(additions[unit])>left:
+			return false
+		left -= int(additions[unit])
+	var stacks: Dictionary = _groups[army].units
+	for id: String in additions:
+		stacks[id] = int(stacks.get(id,0))+int(additions[id])
+	revision += 1
+	return true
+
+
 func template(id: String) -> Dictionary:
 	return _catalog.get(id, {}).duplicate()
 

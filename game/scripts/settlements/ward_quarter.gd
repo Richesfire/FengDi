@@ -6,7 +6,7 @@ const SERVICES := [
 	["market", "市摊", "cn_stall", -1, 1],
 	["market", "马厩", "cn_stable", 1, 1],
 	["forge", "铁匠铺", "cn_workshop", 1, -1],
-	["tavern", "酒肆", "cn_inn", -1, -1],
+	["tavern", "酒肆", "cn_wine_house", -1, -1],
 	["post", "驿站", "cn_post", 1, -1],
 ]
 
@@ -16,6 +16,17 @@ static func stall(page: String, title: String, ward: String, at: Vector3, side: 
 
 const Plan := preload("res://scripts/settlements/street_plan.gd")
 const TURN := PI * 0.5
+
+
+## 门洞和车道留空。小镇三人围谈，城中四人错开半步，沿任一位置向中街都可直行。
+static func gathering(gate: Dictionary, town: bool) -> Array[Vector2]:
+	var points: Array[Vector2] = []
+	var offsets := [Vector2(5.75,2.65),Vector2(3.85,3.73),Vector2(5.9,4.75)] if town else [
+			Vector2(6.45,2.78),Vector2(4.12,3.54),Vector2(4.45,5.46),Vector2(6.4,5.05)]
+	for offset: Vector2 in offsets:
+		points.append(Vector2(float(gate.x)-float(gate.side)*offset.x,
+				float(gate.z)+signf(gate.z)*offset.y))
+	return points
 
 
 ## 四处坊门仍按西北、东北、西南、东南登记，保证旧存档的已招募位置指向同一里坊。
@@ -50,7 +61,7 @@ static func draw(plan: Plan, town: bool, capital: bool) -> void:
 				for n in 2:
 					var row: Array = SERVICES[n if side < 0 else n + 2]
 					plan.shops.append(stall(row[0],row[1],"西市" if side < 0 else "东市",
-							Vector3(sx-side*(12.+n*16.),0,134.),side))
+							Vector3(sx-side*(16.+n*16.),0,137.5),side))
 
 
 ## 穿坊门先到有水井的公共小院，过巷才是各家的前院。北侧留正房，东西厢房相对。
@@ -115,7 +126,7 @@ static func _trade(p: Plan, front: float, back: float, town: bool) -> void:
 			p.prop("street_sign",-street-.1,z+4.45,yaw)
 			p.prop("street_jars",-street-.69,z+3.05,yaw)
 			p.prop("street_jars",-street-.82,z-3.34,yaw-.1)
-			p.prop("cn_wine_house",-street-7.0,-z1-0.15,TURN)
+			p.prop("cn_inn",-street-7.0,-z1-0.15,TURN)
 		elif i == 1:
 			p.prop("street_baskets",-street-.7,z-1.6,yaw-.13)
 			p.prop("street_baskets",-street-1.,z+1.3,yaw+.14)
@@ -135,6 +146,8 @@ static func _trade(p: Plan, front: float, back: float, town: bool) -> void:
 		elif i == 5:
 			p.prop("street_tether",street+.3,z-4.1,yaw)
 			p.prop("street_bales",street+.65,z+3.10,yaw)
+	p.shops.append(stall("inn","客舍","北街",Vector3(-street,0.,-z1-.15),-1.))
+	p.prop("cn_lantern",-street-.5,-z1-4.5,TURN)
 	for s: float in [-1.,1.]:
 		for d: float in [-1.,1.]:
 			var edge := 24.0 if town else 29.8
@@ -157,6 +170,16 @@ static func _trade(p: Plan, front: float, back: float, town: bool) -> void:
 				p.prop("street_bales",s*(back-5.9),d*(back-9.6),PI)
 				p.prop("street_baskets",s*(back-8.1),d*(back-9.6),PI-.1)
 				p.prop("cn_tree_city_huai",s*(back-5.),d*(edge+6.8))
+			elif d<0 and town:
+				# 县署在北街后院。沿巷口转入前庭，不穿过临街铁匠铺。
+				var mid := (inner+back)*.5
+				p.prop("cn_yamen_s",mid,-back+8.0)
+				p.prop("cn_stele",mid+7.5,-edge-4.6)
+				p.prop("cn_tree_city_huai",mid-8.,-edge-5.)
+				p.pave(mid,-edge-6.,5.2,15.,Plan.PATH)
+				p.shops.append({"page":"official","name":"县署","ward":"北街",
+						"at":Vector3(mid,0.,-back+15.25),"facing":Vector3.BACK,
+						"approach":[Vector2(0.,-edge),Vector2(mid,-edge)]})
 			elif d<0:
 				p.prop("cn_workshop",s*(back-5.3),d*(edge+7.6),-TURN)
 				p.prop("street_wood",s*(back-10.5),d*(edge+7.8),-TURN)

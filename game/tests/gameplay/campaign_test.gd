@@ -36,6 +36,7 @@ func _run() -> void:
 	clock.set_country("秦")
 	check(armies.load_catalog() and rules.setup() and game.setup(), "载入正式表")
 	check(rules.choose("merchant") and game.growth.select("ziwei") and not game.growth.select("tianshi"), "一次选定根骨")
+	_two_outfits()
 	_ground_stock()
 	_drop_grip()
 	_arrow_stock()
@@ -524,7 +525,9 @@ func _horse_outfit() -> void:
 	var cost := g.price("ma_bard_t4")
 	var defense := g.incoming()
 	var slots := g.rack()
-	var order := Trade.new(game, HOME, "market")
+	var pedestrian := Trade.new(game, HOME, "market")
+	check(not pedestrian.can_move("ma_bard_t4","store","马甲") and pedestrian.change("ma_bard_t4",1),"步行只能买入行囊")
+	var order := Trade.new(game, HOME, "market",true)
 	var heavy := "ma_bard_t4"
 	var light := "ma_bard_t2"
 	check(order.goods().has(heavy) and not order.can_move(heavy,"store","武1")
@@ -532,7 +535,7 @@ func _horse_outfit() -> void:
 	check(order.move(heavy,"store","马甲") and order.quote().net == -cost,"马甲列入穿戴货单")
 	var before_kg: float = order.quote().weight
 	check(order.complete(HOME).ok and is_equal_approx(g.weight(),before_kg),"马甲直接购入穿戴，预估与结算重量一致")
-	var draft := Trade.new(game, HOME, "market")
+	var draft := Trade.new(game, HOME, "market",true)
 	check(draft.move(heavy,"马甲","bag") and is_equal_approx(draft.quote().weight,g.weight()+g.piece_weight(heavy)),
 			"试卸马甲进入随身行囊计重")
 	check(draft.move(heavy,"bag","马甲") and is_equal_approx(draft.quote().weight,g.weight()),"试穿原件重量还原")
@@ -555,3 +558,46 @@ func _horse_outfit() -> void:
 			and g.bag.count(light)==1 and g.barding().is_empty(),"马甲落地后可捡回行囊一次")
 	game.money.gold = money
 	check(game.restore(initial) and g.barding().is_empty(),"恢复不含马甲的旧记录")
+
+func _two_outfits() -> void:
+	var before := game.snapshot()
+	var cash := game.money.gold
+	var g := game.gear
+	check(g.issue_civilian("qin_body_t1") and not g.issue_civilian("qin_body_t1"),"备用布衣仅初始化一次")
+	var axe := "w_sword_t1"
+	var j := "w_javelin_t1"
+	var start := g.weight()
+	check(g.add(axe) and g.put_on(axe) and g.add(j,2) and g.put_on(j) and g.add(j) and g.put_on(j),"战装剑及两袋标枪")
+	var war := g.snapshot()
+	var mass := g.weight()
+	check(game.cross_gate(HOME,false) and g.active_set=="civil" and not game.cross_gate(HOME,true),"和平进城换装、城内起冲突不重换")
+	check(g.change_outfit("civil") and g.worn("qin_body_t1") and not g.worn(axe) and not g.put_on(axe)
+			and is_equal_approx(g.weight(),start+g.piece_weight("qin_body_t1")),"平民装单计且不能冒用战时实物")
+	check(game.cross_gate("",false) and not game.cross_gate(HOME,true) and not game.cross_gate(HOME,false) and g.active_set=="war","出城战装、追兵入城不卸甲、不因追兵散去补换")
+	check(g.change_outfit("war") and g.snapshot()==war and is_equal_approx(mass,g.weight()) and g.ready_count()==7,"两套轮换不补弹、不错位")
+	var t := Trade.new(game,HOME,"market")
+	check(t.show_set("civil") and not t.dirty() and t.quote().net==0 and is_equal_approx(t.quote().weight,mass),"只切页不计成交，不切实装")
+	check(t.move(j,"store","武2") and t.move(axe,"store","武1") and t.show_set("war")
+			and t.move(j,"store","武4") and t.pending_loose(j)==0 and t.outfit.ready_count()==12,"两套同格及同款待购独立")
+	check(t.show_set("civil") and t.move(j,"武2","store") and t.bought(j)==1 and t.pending_loose(j)==0,"只撤销平民待购标枪")
+	check(t.show_set("war") and t.move(j,"武4","store") and t.show_set("civil") and t.bought(j)==0,"战装另一袋独立撤回")
+	var planned := t.quote()
+	check(planned.net==-g.price(axe) and g.snapshot()==war and t.complete(HOME).ok and g.active_set=="war"
+			and g.ready_count()==7 and is_equal_approx(planned.weight,g.weight()),"成交后保持战装，备用装备未计重")
+	var saved := game.snapshot()
+	check(game.restore(JSON.parse_string(JSON.stringify(saved,"",true,true))) and g.change_outfit("civil") and g.worn(axe) and
+			g.remove(axe) and g.bag.count(axe)==1 and g.change_outfit("war") and g.worn(axe),"跨读档两把剑可独立卸下")
+	var good := g.snapshot()
+	for field in ["equipped","worn_ammo","stock","side"]:
+		var bad := good.duplicate(true)
+		bad.other[field] = {"身":"missing"} if field!="side" else "war"
+		check(not g.restore(bad) and g.snapshot()==good,"备用装坏档原子拒绝 "+field)
+	var old := saved.duplicate(true)
+	old.gear.v = 5
+	old.gear.erase("other")
+	old.gear.erase("side")
+	check(game.restore(old) and g.change_outfit("civil") and g.worn("qin_body_t1") and g.remove("qin_body_t1"),"旧档另发一件便服")
+	var changed := game.snapshot()
+	check(game.restore(changed) and g.bag.count("qin_body_t1")==1 and not g.worn("qin_body_t1"),"新档不补已卸下的便服")
+	game.money.gold = cash
+	check(game.restore(before) and game.snapshot()==before,"还原两套衣装前的世界")

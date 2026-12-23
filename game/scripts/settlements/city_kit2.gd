@@ -1,41 +1,29 @@
 extends Node3D
-## 街坊交给 city_blocks 排布。这里保留咸阳宫城、大市、外坊与城外田畴，
-## 并统一承接构件批绘制与物理碰撞。
+## 街区排布、宫城地标和城外田畴共用一套坐标与分区碰撞。
+const Ramparts := preload("res://scripts/settlements/ramparts.gd")
+const Districts := preload("res://scripts/settlements/street_districts.gd")
+var districts := Districts.new()
+var _grade_extent := 0.0
+var _grade := 0.0
+var _landmarks := false
 const Finish := preload("res://scripts/settlements/town_finish.gd")
 const Blocks := preload("res://scripts/settlements/city_blocks.gd")
 const CITY_DIR := "res://assets/city/"
 const TGS := preload("res://scripts/terrain/terrain_gen.gd")
 
-const WALL_LEN := 6.0
-const GATE_W := 4.0
-const YARD_W := 28.0
-const YARD_D := 18.0
-
 var _mesh_cache: Dictionary = {}
 var _inst: Dictionary = {}
-var _body: StaticBody3D
-var _far := false
 var _h := 0.0
 var _x := 0.0
 var _z := 0.0
 var _market_rects: Array = []
-var _wards: Array = []
-var _mesh_tris := {}
-var _mesh_cnt := {}
-var _ward_pts := {}      # 坊中心 -> 该坊已放院落中心（巷道按它的缝生成，保证不穿院子）
-var audit_yards: Array = []
-var audit_wards: Array = []
-var audit_roads: Array = []
-var _lane_z: Array = []
 var quarter := {}
-var _drum_at := Vector2(0, 0)
-var audit_fixed: Array = []
 var _clon := 0.0
 var _clat := 0.0
 var _mdeg := 111320.0
 
 
-func build(city: Dictionary, x: float, z: float, half: float, h: float, near_detail := false) -> void:
+func build(city: Dictionary, x: float, z: float, half: float, h: float, _near_detail := false, bastions: Array = []) -> void:
 	var t0 := Time.get_ticks_msec()
 	_x = x
 	_z = z
@@ -44,15 +32,18 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, near_det
 	_clat = float(city.get("lat", 0.0))
 	_mdeg = 111320.0 * cos(deg_to_rad(_clat))
 	_inst.clear()
-	_body = StaticBody3D.new()
-	add_child(_body)
+	districts.setup(self,Vector2(x,z))
+	Ramparts.outworks(districts,bastions)
+	var grade := TGS.settlement_blend(_clon,_clat)
+	if grade.x==1.:
+		_grade = grade.y
+		_grade_extent = half
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(city.get("id", str(city.get("name", ""))))) + 9173
 	var is_du := String(city.get("kind", "城")) == "都"
 	var road_w := 20.0 if is_du else 14.0
-	_far = not near_detail and Vector2(x, z).length() > 1500.0
-
 	quarter = Blocks.build(self, city, Vector3(x,h,z), half)
+	_landmarks = true
 
 	# ---------------- 都城：宫城 / 御道 / 东西市 / 闾里 ----------------
 	if half >= 1200.0:
@@ -68,502 +59,21 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, near_det
 	print("[城池] 组装用时 %d ms" % (Time.get_ticks_msec() - t0))
 
 
-## 道路最后生成：主路（300 网格）+ 坊内巷（院落缝隙）
-func _capital_roads(cx: float, cz: float, half: float, span: float,
-		pal_z: float, pal_w: float, pal_d: float,
-		mkt_x: float, mkt_z: float, m2x: float, m2z: float, road_w: float, extra: Array = []) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.44, 0.39, 0.30)
-	mat.roughness = 1.0
-	mat.vertex_color_use_as_albedo = true
-	var rects: Array = [
-		[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0],
-		[mkt_x, mkt_z, 150.0, 150.0, 0.0],
-		[m2x, m2z, 150.0, 150.0, 0.0],
-	]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var pal_only: Array = [[cx, pal_z, pal_w * 0.5, pal_d * 0.5, 0.0]]
-	for er in extra:
-		rects.append(er)
-	# 地块小径：按地块边界（_lane_z），1.6 m 宽
-	for lz in _lane_z:
-		if _in_any_ward(cx + road_w * 0.5 + 40.0, float(lz)):
-			continue
-		if absf(float(lz) - _drum_at.y) < 45.0:
-			continue
-		_road_strip(st, [], cx + road_w * 0.5 + 2.0, float(lz), cx + road_w * 0.5 + 280.0, float(lz), 1.6, false)
-		_road_strip(st, [], cx - road_w * 0.5 - 150.0, float(lz), cx - road_w * 0.5 - 2.0, float(lz), 1.6, false)
-	# 正门（宫门）前的两条小径
-	var gz2: float = pal_z + pal_d * 0.5 + 20.0
-	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2, cx + road_w * 0.5 + 280.0, gz2, 3.0, false)
-	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2, cx - road_w * 0.5 - 2.0, gz2, 3.0, false)
-	_road_strip(st, [], cx + road_w * 0.5 + 2.0, gz2 + 8.0, cx + road_w * 0.5 + 280.0, gz2 + 8.0, 3.0, false)
-	_road_strip(st, [], cx - road_w * 0.5 - 150.0, gz2 + 8.0, cx - road_w * 0.5 - 2.0, gz2 + 8.0, 3.0, false)
-
-	# 城墙内侧巡逻道（6 m，一圈）：走路面纹理，不铺几何
-	var prow: float = 3.0
-	var prad: float = half - 18.0
-	_road_strip(st, [], cx - prad, cz - prad, cx + prad, cz - prad, prow, false)
-	_road_strip(st, [], cx - prad, cz + prad, cx + prad, cz + prad, prow, false)
-	_road_strip(st, [], cx - prad, cz - prad, cx - prad, cz + prad, prow, true)
-	_road_strip(st, [], cx + prad, cz - prad, cx + prad, cz + prad, prow, true)
-
-	# 宫城外围一圈环路（12 m），让被宫墙截断的街接上
-	var prx: float = pal_w * 0.5 + 22.0
-	var prz: float = pal_d * 0.5 + 22.0
-	_road_strip(st, [], cx - prx, pal_z - prz, cx + prx, pal_z - prz, 12.0, false)
-	_road_strip(st, [], cx - prx, pal_z + prz, cx + prx, pal_z + prz, 12.0, false)
-	_road_strip(st, [], cx - prx, pal_z - prz, cx - prx, pal_z + prz, 12.0, true)
-	_road_strip(st, [], cx + prx, pal_z - prz, cx + prx, pal_z + prz, 12.0, true)
-
-	# 宫城前庭：宫墙以南到南墙之间不铺网格路，只留御道
-	var fore_n: float = pal_z + pal_d * 0.5
-	var fore_s: float = cz + span
-	if fore_s > fore_n:
-		rects.append([cx, (fore_n + fore_s) * 0.5, pal_w * 0.5, (fore_s - fore_n) * 0.5, 0.0])
-	# 主路：南北/东西各 300 m 一条
-	var kx: int = -int(span / 300.0) - 1
-	while kx <= int(span / 300.0) + 1:
-		var px: float = cx + 300.0 * float(kx)
-		if absf(px - cx) < 1.0:
-			_road_strip(st, pal_only, px, cz - span, px, cz + span, road_w * 0.5, true)
-		else:
-			_road_strip(st, pal_only, px, cz - span, px, cz + span, 10.0, true)
-		kx += 1
-	var kz: int = -int(span / 300.0) - 1
-	while kz <= int(span / 300.0) + 1:
-		var pz: float = cz + 300.0 * float(kz)
-		_road_strip(st, pal_only, cx - span, pz, cx + span, pz, 10.0, false)
-		kz += 1
-	# 城门洞与城外引道：主路到 ±span 就断了 → 门洞里是草地。从墙内 30 m 一直铺到墙外 110 m，
-	# 遮罩范围也同步放大（见下面的 _bake_road_mask），否则外面那段会被裁掉
-	for gd: Array in [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI],
-			[Vector3(1, 0, 0), PI * 0.5], [Vector3(-1, 0, 0), -PI * 0.5]]:
-		var dvec: Vector3 = gd[0]
-		_road_strip(st, [], cx + dvec.x * (half - 60.0), cz + dvec.z * (half - 60.0),
-				cx + dvec.x * (half + 300.0), cz + dvec.z * (half + 300.0),
-				12.0, absf(dvec.z) > 0.5)
-	# 秦式：无瓮城，城外主路直对门道（以前为侧开瓮城加的东折段已删）
-	# 坊内巷：只走在两个院子之间的缝里（按已放院落的中点算，不穿院子整体）
-	for wd in _wards:
-		var wcx: float = float(wd[0])
-		var wcz: float = float(wd[1])
-		var wsz: float = float(wd[2])
-		var inn: float = wsz * 0.5 - 8.0
-		var pts: Array = _ward_pts.get(Vector2i(int(wcx), int(wcz)), [])
-		if pts.is_empty():
-			continue
-		var xs := {}
-		var zs := {}
-		for pt in pts:
-			xs[snappedf(float(pt.x), 0.1)] = true
-			zs[snappedf(float(pt.y), 0.1)] = true
-		var xa: Array = xs.keys()
-		xa.sort()
-		for i in range(1, xa.size()):
-			var a: float = float(xa[i - 1])
-			var b: float = float(xa[i])
-			if b - a >= 24.0:                  # 两列院子之间有缝才画
-				var midx: float = (a + b) * 0.5
-				_road_strip(st, [], midx, wcz - inn, midx, wcz + inn, 2.2, true)
-		var za: Array = zs.keys()
-		za.sort()
-		for i in range(1, za.size()):
-			var a2: float = float(za[i - 1])
-			var b2: float = float(za[i])
-			if b2 - a2 >= 16.0:                # 两排院子之间有缝才画
-				var midz: float = (a2 + b2) * 0.5
-				_road_strip(st, [], wcx - inn, midz, wcx + inn, midz, 2.2, false)
-	# 不再生成路面几何：路面完全走着色器纹理
-	# 遮罩范围比城墙大 320 m：城门引道要铺到墙外 300 m（以前只到 110 m，主路断在墙外）
-	_bake_road_mask(cx, cz, half + 320.0)
-	print("[城池] 路网：几何面 + 遮罩（主路 + 御道 + 坊内巷）")
-
-
-## 一段路：每 12 m 采样地形高度；rects 内的段跳过（宫城/市集）
-## 把 audit_roads（每 12 m 一段）画进 1024² mask：世界 → 像素
-func _bake_road_mask(cx: float, cz: float, half: float) -> void:
-	var n := 1024
-	var img := Image.create(n, n, false, Image.FORMAT_R8)
-	img.fill(Color(0, 0, 0))
-	var px_per_m: float = float(n) / (half * 2.0)
-	for seg in audit_roads:
-		var mx: float = float(seg[0])
-		var mz: float = float(seg[1])
-		var hx: float = float(seg[2])
-		var hz: float = float(seg[3])
-		var x0: int = int((mx - hx - (cx - half)) * px_per_m)
-		var x1: int = int((mx + hx - (cx - half)) * px_per_m)
-		var z0: int = int((mz - hz - (cz - half)) * px_per_m)
-		var z1: int = int((mz + hz - (cz - half)) * px_per_m)
-		x0 = clampi(x0, 0, n - 1)
-		x1 = clampi(x1, 0, n - 1)
-		z0 = clampi(z0, 0, n - 1)
-		z1 = clampi(z1, 0, n - 1)
-		for py in range(z0, z1 + 1):
-			for px in range(x0, x1 + 1):
-				img.set_pixel(px, py, Color(1, 0, 0))
-	var lit := 0
-	for yy in n:
-		for xx in n:
-			if img.get_pixel(xx, yy).r > 0.5:
-				lit += 1
-	print("[城池] 路网遮罩 白像素 %d / %d" % [lit, n * n])
-	# —— 临时对照图（只看都级）：院墙红 / 巷道绿，画在同一坐标空间，用来判断是整体平移还是步长错 ——
-	if half > 1000.0 and OS.get_cmdline_user_args().has("--maskdebug"):
-		var dbg := Image.create(n, n, false, Image.FORMAT_RGB8)
-		dbg.fill(Color(0.10, 0.10, 0.12))
-		for yd in audit_yards:
-			var yx: float = float(yd[0])
-			var yz: float = float(yd[1])
-			var yw: float = float(yd[2])
-			var yh: float = float(yd[3])
-			var ax0: int = clampi(int((yx - yw - (cx - half)) * px_per_m), 0, n - 1)
-			var ax1: int = clampi(int((yx + yw - (cx - half)) * px_per_m), 0, n - 1)
-			var az0: int = clampi(int((yz - yh - (cz - half)) * px_per_m), 0, n - 1)
-			var az1: int = clampi(int((yz + yh - (cz - half)) * px_per_m), 0, n - 1)
-			for py in range(az0, az1 + 1):
-				for px in range(ax0, ax1 + 1):
-					dbg.set_pixel(px, py, Color(0.78, 0.22, 0.18))
-		for seg in audit_roads:
-			var mx2: float = float(seg[0])
-			var mz2: float = float(seg[1])
-			var hx2: float = float(seg[2])
-			var hz2: float = float(seg[3])
-			var bx0: int = clampi(int((mx2 - hx2 - (cx - half)) * px_per_m), 0, n - 1)
-			var bx1: int = clampi(int((mx2 + hx2 - (cx - half)) * px_per_m), 0, n - 1)
-			var bz0: int = clampi(int((mz2 - hz2 - (cz - half)) * px_per_m), 0, n - 1)
-			var bz1: int = clampi(int((mz2 + hz2 - (cz - half)) * px_per_m), 0, n - 1)
-			for py in range(bz0, bz1 + 1):
-				for px in range(bx0, bx1 + 1):
-					dbg.set_pixel(px, py, Color(0.25, 0.90, 0.35))
-		var out_path: String = ProjectSettings.globalize_path("user://diagnostics/mask_debug.png")
-		DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
-		dbg.save_png(out_path)
-		var w0: Array = _wards[0] if _wards.size() > 0 else [0, 0, 0]
-		print("[对照] 城原点 (%.1f, %.1f)｜院 %d 个｜巷段 %d 条｜第一个坊原点 (%.1f, %.1f)｜mask rect 原点 (%.1f, %.1f)｜ext %.0f｜图 %s"
-				% [cx, cz, audit_yards.size(), audit_roads.size(),
-				float(w0[0]), float(w0[1]), cx - half, cz - half, half, out_path])
-	var terr := get_parent()
-	while terr != null and not terr.has_method("set_road_mask"):
-		terr = terr.get_parent()
-	if terr != null:
-		# 带上 build 序号：地形可能在城市之后重建，晚到的延迟调用会被丢掉（旧城遮罩不能再写回新地形）
-		var seq: int = int(terr.get("build_seq")) if terr.get("build_seq") != null else -1
-		terr.set_road_mask(img, Vector4(cx, cz, half, half), seq)
-		terr.call_deferred("set_road_mask", img, Vector4(cx, cz, half, half), seq)
-
-
-func _road_strip(st: SurfaceTool, rects: Array, ax: float, az: float, bx: float, bz: float,
-		half_w: float, vertical: bool) -> void:
-	var length: float = Vector2(bx - ax, bz - az).length()
-	var n: int = maxi(1, int(length / 12.0))
-	for i in n:
-		var t0: float = float(i) / float(n)
-		var t1: float = float(i + 1) / float(n)
-		var x0: float = lerpf(ax, bx, t0)
-		var z0: float = lerpf(az, bz, t0)
-		var x1: float = lerpf(ax, bx, t1)
-		var z1: float = lerpf(az, bz, t1)
-		var mx: float = (x0 + x1) * 0.5
-		var mz: float = (z0 + z1) * 0.5
-		var skip := false
-		for r in rects:
-			if absf(mx - float(r[0])) < float(r[2]) and absf(mz - float(r[1])) < float(r[3]):
-				skip = true
-				break
-		if skip:
-			continue
-		var y0: float = _ground_y(x0, z0) + 0.05
-		var y1: float = _ground_y(x1, z1) + 0.05
-		audit_roads.append([mx, mz, half_w if vertical else absf(x1 - x0) * 0.5,
-				absf(z1 - z0) * 0.5 if vertical else half_w])
-
-
-
-
-func _quad_col(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color) -> void:
-	var col := tint
-	for v in [a, b, c, a, c, d]:
-		st.set_color(col)
-		st.add_vertex(v)
-
-
-## 几何审计：院落互相重叠 / 院子跨坊墙 / 院子压路 / 院子跑出城墙
-func audit_layout(half: float) -> Dictionary:
-	var out := {"yards": audit_yards.size(), "overlap": 0, "ward_cross": 0,
-			"road_hit": 0, "outside": 0, "ward_fixed": 0, "samples": []}
-	for w2 in audit_wards:
-		for f2 in audit_fixed:
-			if absf(w2[0] - float(f2[1])) < float(w2[2]) + float(f2[3]) \
-					and absf(w2[1] - float(f2[2])) < float(w2[2]) + float(f2[4]):
-				out["ward_fixed"] += 1
-	var cell := 24.0
-	var grid := {}
-	for i in audit_yards.size():
-		var y: Array = audit_yards[i]
-		var cx: float = y[0]
-		var cz: float = y[1]
-		var hw: float = y[2]
-		var hd: float = y[3]
-		var yaw: float = y[4]
-		# 旋转 90/270 时宽深互换
-		var q: int = int(round(fposmod(yaw, PI * 2.0) / (PI * 0.5)))
-		var ehw: float = hd if (q % 2 == 1) else hw
-		var ehd: float = hw if (q % 2 == 1) else hd
-		if maxf(absf(cx), absf(cz)) > half - 2.0:
-			out["outside"] += 1
-		var gx: int = int(floor(cx / cell))
-		var gz: int = int(floor(cz / cell))
-		for ox in range(-2, 3):
-			for oz in range(-2, 3):
-				var key := Vector2i(gx + ox, gz + oz)
-				if not grid.has(key):
-					continue
-				for j in (grid[key] as Array):
-					var o: Array = audit_yards[j]
-					var oq: int = int(round(fposmod(float(o[4]), PI * 2.0) / (PI * 0.5)))
-					var ohw: float = float(o[3]) if (oq % 2 == 1) else float(o[2])
-					var ohd: float = float(o[2]) if (oq % 2 == 1) else float(o[3])
-					if absf(cx - float(o[0])) < ehw + ohw - 0.15 and absf(cz - float(o[1])) < ehd + ohd - 0.15:
-						out["overlap"] += 1
-						if out["samples"].size() < 5:
-							out["samples"].append("院子重叠 (%.0f,%.0f) vs (%.0f,%.0f)" % [cx, cz, o[0], o[1]])
-		# 跨坊墙：找包含它的坊
-		for w in audit_wards:
-			var wx: float = w[0]
-			var wz: float = w[1]
-			var ws: float = w[2]
-			if absf(cx - wx) < ws and absf(cz - wz) < ws:
-				if absf(cx - wx) + ehw > ws or absf(cz - wz) + ehd > ws:
-					out["ward_cross"] += 1
-					if out["samples"].size() < 8:
-						out["samples"].append("院子跨坊墙 (%.0f,%.0f) 坊心(%.0f,%.0f)" % [cx, cz, wx, wz])
-				break
-		# 压路
-		for road in audit_roads:
-			if absf(cx - float(road[0])) < ehw + float(road[2]) - 0.1 and absf(cz - float(road[1])) < ehd + float(road[3]) - 0.1:
-				out["road_hit"] += 1
-				if out["samples"].size() < 6:
-					out["samples"].append("压路 院子(%.0f,%.0f 半宽%.0f/%.0f) 路(%.0f,%.0f 半宽%.1f/%.1f)" % [cx, cz, ehw, ehd, road[0], road[1], road[2], road[3]])
-				break
-		if not grid.has(Vector2i(gx, gz)):
-			grid[Vector2i(gx, gz)] = []
-		(grid[Vector2i(gx, gz)] as Array).append(i)
-	# 坊的分布与越墙检查
-	var wmin := Vector2(1e9, 1e9)
-	var wmax := Vector2(-1e9, -1e9)
-	var quad := [0, 0, 0, 0]
-	var over := 0
-	for w in audit_wards:
-		var wx: float = w[0]
-		var wz: float = w[1]
-		var wh: float = w[2]
-		wmin.x = minf(wmin.x, wx - wh)
-		wmin.y = minf(wmin.y, wz - wh)
-		wmax.x = maxf(wmax.x, wx + wh)
-		wmax.y = maxf(wmax.y, wz + wh)
-		if wx >= 0.0 and wz < 0.0:
-			quad[0] += 1
-		elif wx < 0.0 and wz < 0.0:
-			quad[1] += 1
-		elif wx < 0.0 and wz >= 0.0:
-			quad[2] += 1
-		else:
-			quad[3] += 1
-		if maxf(absf(wx), absf(wz)) + wh > half - 1.0:
-			over += 1
-	out["ward_box"] = [wmin, wmax]
-	out["quad"] = quad
-	out["ward_over_wall"] = over
-	return out
-
-
-## 建筑压路：只查"摆在地上、玩家会撞到"的类型
-func audit_buildings(half: float) -> Array:
-	# 名字 → [半宽, 半深]（按构件实际尺寸）
-	var FP := {
-		"cn_shop": [4.0, 3.0], "cn_yamen": [11.0, 8.0], "cn_office_hall": [12.0, 7.0],
-		"cn_yamen_s": [8.0, 6.0], "cn_stall": [2.0, 1.6], "cn_corridor": [3.0, 2.0],
-		"cn_well": [1.5, 1.5], "cn_lantern": [0.6, 0.6], "cn_steps": [4.0, 1.5],
-		"cn_paifang": [4.0, 1.5], "cn_disc": [0.0, 0.0],
-		"cn_wine_house": [5.0, 4.0], "cn_inn": [6.0, 5.0], "cn_stage": [6.0, 6.0],
-		"cn_stable": [3.0, 2.0], "cn_wine_flag": [0.4, 0.4],
-		"cn_courtyard_house": [9.6, 7.6], "cn_relay_station": [8.0, 6.0],
-		"cn_warehouse_gate": [5.0, 3.0], "cn_school": [10.0, 7.0],
-		"cn_drum_tower": [6.0, 6.0],
-		"cn_watch_tower": [4.0, 4.0], "cn_tree_small": [1.4, 1.4],
-		"cn_hall": [7.0, 5.0], "cn_house_a": [5.0, 4.0], "cn_house_b": [5.0, 4.0],
-		"cn_house_c": [5.0, 4.0], "cn_house_d": [5.0, 4.0], "cn_house_e": [5.0, 4.0],
-	}
-	var bad: Array = []
-	var inst: Dictionary = _inst
-	for nm in inst.keys():
-		var key := String(nm).trim_suffix("@scale")
-		if not FP.has(key):
-			continue
-		var arr: Array = inst[nm]
-		var fp: Array = FP[key]
-		for it in arr:
-			var pos: Vector3 = _inst_pos(it)
-			for road in audit_roads:
-				if absf(pos.x - float(road[0])) < fp[0] + float(road[2]) - 0.05 \
-						and absf(pos.z - float(road[1])) < fp[1] + float(road[3]) - 0.05:
-					if bad.size() < 12:
-						bad.append("%s (%.0f,%.0f) 压路(%.0f,%.0f)" % [key, pos.x, pos.z, road[0], road[1]])
-					break
-	return bad
-
-
-## 城内空地：50 m 网格，统计没有院落的格子（排除宫城/集市/道路带）
-func audit_coverage(half: float) -> Dictionary:
-	var cell := 50.0
-	var n: int = int(half * 2.0 / cell)
-	var hit := {}
-	for y in audit_yards:
-		var gx := int((float(y[0]) + half) / cell)
-		var gz := int((float(y[1]) + half) / cell)
-		hit[Vector2i(gx, gz)] = true
-	var empty: Array = []
-	for gz in n:
-		for gx in n:
-			if hit.has(Vector2i(gx, gz)):
-				continue
-			var wx: float = -half + cell * (float(gx) + 0.5)
-			var wz: float = -half + cell * (float(gz) + 0.5)
-			# 排除宫城 / 集市 / 主路 / 城墙内边
-			var in_pal := absf(wx) < 310.0 and absf(wz + 450.0) < 270.0
-			var in_mkt := false
-			for mr in _market_rects:
-				if absf(wx - float(mr[0])) < float(mr[2]) + 8.0 and absf(wz - float(mr[1])) < float(mr[3]) + 8.0:
-					in_mkt = true
-			var on_road := absf(fposmod(wx, 300.0)) < 25.0 or absf(fposmod(wz, 300.0)) < 25.0
-			if in_pal or in_mkt or on_road:
-				continue
-			empty.append(Vector2(wx, wz))
-	return {"empty_cells": empty.size(), "area_m2": float(empty.size()) * cell * cell,
-			"samples": empty.slice(0, 12)}
-
-
-## 哪些「御道地块」的构件落进了坊的范围
-func audit_ward_intrude() -> Array:
-	var names := ["cn_shop", "cn_wine_house", "cn_inn", "cn_stable", "cn_wine_flag",
-			"cn_stage", "cn_market_tower", "cn_office_hall"]
-	var bad: Array = []
-	for nm in names:
-		if not _inst.has(nm):
-			continue
-		for it in (_inst[nm] as Array):
-			var pos: Vector3 = _inst_pos(it)
-			for w in audit_wards:
-				if absf(pos.x - float(w[0])) < float(w[2]) and absf(pos.z - float(w[1])) < float(w[2]):
-					if bad.size() < 20:
-						bad.append("%s (%.0f,%.0f) 在坊(%.0f,%.0f)" % [nm, pos.x, pos.z, w[0], w[1]])
-					break
-	return bad
-
-
-## 分类检查：酒楼/民居/市集 是否落进宫城、集市、坊、城墙带
-func _inst_pos(it: Variant) -> Vector3:
-	if it is Transform3D:
-		return (it as Transform3D).origin
-	if it is Array and (it as Array).size() > 0:
-		var p0: Variant = (it as Array)[0]
-		if p0 is Vector3:
-			return p0 as Vector3
-		if p0 is Transform3D:
-			return (p0 as Transform3D).origin
-	return Vector3.ZERO
-
-
-## 巡逻道带上有没有建筑（环半径 half-18，宽 6）
-func audit_ring(half: float) -> Array:
-	var bad: Array = []
-	var r: float = half - 18.0
-	for nm in _inst.keys():
-		var key := String(nm).trim_suffix("@scale")
-		if key in ["cn_mashan", "cn_wall_a", "cn_gate", "cn_tower", "cn_watch_tower"]:
-			continue
-		for it in (_inst[nm] as Array):
-			var p: Vector3 = _inst_pos(it)
-			var cheb: float = maxf(absf(p.x), absf(p.z))
-			if absf(cheb - r) < 5.5:
-				if bad.size() < 15:
-					bad.append("%s (%.0f,%.0f)" % [key, p.x, p.z])
-	return bad
-
-
-## 地块/设施两两重叠（按类型估半宽，含 90° 朝向）
-func audit_pair_overlap() -> Array:
-	var FP := {
-		"cn_shop": [4.0, 3.7], "cn_wine_house": [5.3, 4.8], "cn_inn": [6.2, 5.8],
-		"cn_stable": [3.0, 2.0], "cn_house_a": [4.9, 4.0], "cn_house_b": [7.4, 4.0],
-		"cn_courtyard_house": [9.6, 7.6], "cn_stage": [6.0, 6.0],
-		"cn_relay_station": [8.0, 6.0], "cn_school": [10.0, 7.0],
-		"cn_drum_tower": [6.0, 6.0], "cn_market_tower": [5.0, 3.0],
-	}
-	var items: Array = []
-	for nm in FP:
-		if not _inst.has(nm):
-			continue
-		for it in (_inst[nm] as Array):
-			items.append([nm, _inst_pos(it), FP[nm][0], FP[nm][1]])
-	var bad: Array = []
-	for i in items.size():
-		for j in range(i + 1, items.size()):
-			var a: Array = items[i]
-			var b: Array = items[j]
-			if absf(a[1].x - b[1].x) < float(a[2]) + float(b[2]) - 0.2 \
-					and absf(a[1].z - b[1].z) < float(a[3]) + float(b[3]) - 0.2:
-				if bad.size() < 15:
-					bad.append("%s(%.0f,%.0f) × %s(%.0f,%.0f)" % [a[0], a[1].x, a[1].z, b[0], b[1].x, b[1].z])
-	return bad
-
-
-func audit_zone_mix(half: float) -> Dictionary:
-	var out := {}
-	var groups := {
-		"酒肆": ["cn_wine_house", "cn_wine_flag"],
-		"客栈": ["cn_inn", "cn_stable"],
-		"民居": ["cn_house_a", "cn_house_b", "cn_courtyard_house"],
-		"市集": ["cn_stall", "cn_market", "cn_market_tower", "cn_stage"],
-		"商铺": ["cn_shop"],
-	}
-	for gname in groups:
-		var res := {"palace": 0, "market": 0, "ward": 0, "wall": 0, "outside": 0, "samples": []}
-		for nm in groups[gname]:
-			if not _inst.has(nm):
-				continue
-			for it in (_inst[nm] as Array):
-				var p: Vector3 = _inst_pos(it)
-				var in_pal: bool = absf(p.x) < 300.0 and absf(p.z + 450.0) < 260.0
-				var in_wall: bool = maxf(absf(p.x), absf(p.z)) > half - 30.0
-				var in_mkt: bool = false
-				for mr in _market_rects:
-					if absf(p.x - float(mr[0])) < float(mr[2]) and absf(p.z - float(mr[1])) < float(mr[3]):
-						in_mkt = true
-				var in_ward: bool = false
-				var wcen := Vector2.ZERO
-				for w in audit_wards:
-					if absf(p.x - float(w[0])) < float(w[2]) and absf(p.z - float(w[1])) < float(w[2]):
-						in_ward = true
-						wcen = Vector2(float(w[0]), float(w[1]))
-						break
-				if in_pal:
-					res["palace"] += 1
-				if in_mkt:
-					res["market"] += 1
-				if in_ward:
-					res["ward"] += 1
-				if in_wall:
-					res["wall"] += 1
-				if maxf(absf(p.x), absf(p.z)) > half:
-					res["outside"] += 1
-				if (in_pal or in_wall or in_ward or (in_mkt and gname not in ["市集"])) and res["samples"].size() < 6:
-					res["samples"].append("%s (%.0f,%.0f) ward=%s cen=(%.0f,%.0f)" % [nm, p.x, p.z, in_ward, wcen.x, wcen.y])
-		out[gname] = res
-	return out
+## 城内铺地跟随街区规划一次栅格化。城墙以外只延长门道，避免临近另一座城时保留上一座的巷道。
+func _approaches(terr: Node, cx: float, cz: float, half: float) -> void:
+	if not terr.has_method("set_road_mask"):
+		return
+	var mask := Image.create_empty(1024,1024,false,Image.FORMAT_R8)
+	var extent := half+320.
+	var px := 512./extent
+	for side in [-1,1]:
+		var a := roundi(512.+side*(half+123.)*px)
+		var len_m := roundi(190.*px)
+		mask.fill_rect(Rect2i(a-len_m,509,2*len_m,6),Color.WHITE)
+		mask.fill_rect(Rect2i(509,a-len_m,6,2*len_m),Color.WHITE)
+	var seq := int(terr.get("build_seq"))
+	terr.set_road_mask(mask,Vector4(cx,cz,extent,extent),seq)
+	terr.call_deferred("set_road_mask",mask,Vector4(cx,cz,extent,extent),seq)
 
 
 func _outside_props(cx: float, cz: float, half: float, road_w: float, rng: RandomNumberGenerator) -> void:
@@ -601,78 +111,20 @@ func _ground_min(wx: float, wz: float, hx: float, hz: float) -> float:
 
 
 func _ground_y(wx: float, wz: float) -> float:
+	if _grade_extent>0. and absf(wx-_x)<=_grade_extent and absf(wz-_z)<=_grade_extent:
+		return _grade
 	var lon: float = _clon + (wx - _x) / _mdeg
 	var lat: float = _clat - (wz - _z) / 110540.0
 	return TGS.height_ll(lon, lat, 0.0)
 
 
-func _courtyard_sized(cx: float, cz: float, h: float, w: float, d: float,
-		yaw: float, rng: RandomNumberGenerator, is_du: bool) -> void:
-	var gy: float = _ground_y(cx, cz)
-	audit_yards.append([cx, cz, w * 0.5, d * 0.5, yaw])
-	var keep_h: float = _h
-	_h = gy
-	var hw := w * 0.5
-	var hd := d * 0.5
-	var n_front: int = int(round((w - GATE_W) / (2.0 * WALL_LEN)))
-	var n_side: int = int(round(d / WALL_LEN))
-	var n_back: int = int(floor(w / WALL_LEN))
-
-	_lp(cx, cz, yaw, "cn_yard_gate", 0.0, hd, 0.0)
-	for sx: float in [-1.0, 1.0]:
-		for k in n_front:
-			_lp(cx, cz, yaw, "cn_yard_wall", sx * (GATE_W * 0.5 + WALL_LEN * (float(k) + 0.5)), hd, 0.0)
-	for k in n_back:
-		_lp(cx, cz, yaw, "cn_yard_wall",
-				(float(k) - (float(n_back) - 1.0) * 0.5) * WALL_LEN, -hd, 0.0)
-	var back_gap: float = w - WALL_LEN * float(n_back)
-	if back_gap >= 3.0:
-		_lp(cx, cz, yaw, "cn_fence", float(n_back) * WALL_LEN * 0.5 + back_gap * 0.5, -hd, 0.0)
-	for sx: float in [-1.0, 1.0]:
-		for k in n_side:
-			_lp(cx, cz, yaw, "cn_yard_wall", sx * hw,
-					(float(k) - (float(n_side) - 1.0) * 0.5) * WALL_LEN, PI * 0.5)
-	for sx2: float in [-1.0, 1.0]:
-		for sz2: float in [-1.0, 1.0]:
-			var cyaw: float = 0.0
-			if sx2 > 0.0 and sz2 > 0.0:
-				cyaw = PI
-			elif sx2 > 0.0 and sz2 < 0.0:
-				cyaw = -PI * 0.5
-			elif sx2 < 0.0 and sz2 > 0.0:
-				cyaw = PI * 0.5
-			_lp(cx, cz, yaw, "cn_yard_corner", sx2 * hw, sz2 * hd, cyaw)
-
-	var hall_z: float = -hd + 8.0
-	var r: float = rng.randf()
-	var p_hall := 0.60 if is_du else 0.50
-	var p_d := p_hall + 0.20
-	var p_e := p_d + (0.10 if is_du else 0.15)
-	if r < p_hall:
-		_lp(cx, cz, yaw, "cn_hall", 0.0, hall_z, 0.0)
-		_lc(cx, cz, yaw, Vector3(0.0, h + 2.2, hall_z), Vector3(12.0, 4.4, 8.0))
-	elif r < p_d:
-		_lp(cx, cz, yaw, "cn_house_d", 0.0, hall_z, 0.0)
-		_lc(cx, cz, yaw, Vector3(0.0, h + 1.8, hall_z), Vector3(8.0, 3.6, 6.0))
-	elif r < p_e:
-		_lp(cx, cz, yaw, "cn_house_e", 0.0, hall_z, 0.0)
-		_lc(cx, cz, yaw, Vector3(0.0, h + 1.7, hall_z), Vector3(6.0, 3.4, 5.0))
-	else:
-		var names := ["cn_house_a", "cn_house_b", "cn_house_c"]
-		_lp(cx, cz, yaw, names[rng.randi_range(0, 2)], 0.0, hall_z, 0.0)
-		_lc(cx, cz, yaw, Vector3(0.0, gy + 2.0, hall_z), Vector3(8.0, 4.0, 7.0))
-	_h = keep_h
-
-
-# ---------------------------------------------------------------- 组合建筑
-## 都城：宫城（600×520）+ 御道（40 m）+ 东西市（300×300）+ 闾里（300 m 网格）
+## 礼制建筑和两座大市保留独立的轮廓与门洞，街坊由同一份全城规划避让。
 func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: RandomNumberGenerator) -> void:
 	var road_w := 40.0
 	var pal_z: float = z - half * 0.30
 	var pal_w := 608.0
 	var pal_d := 512.0
 
-	audit_fixed.append(["palace", x, pal_z, pal_w * 0.5, pal_d * 0.5])
 	# —— 宫城 ——
 	_wall_rect(x, pal_z, pal_w, pal_d, "cn_palace_wall", 16.0,
 			[[0, 0.0, 4.8], [1, 0.0, 4.8], [2, 0.0, 4.8], [3, 0.0, 4.8]], "cn_palace_corner")
@@ -771,33 +223,8 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			var gx8: float = x + sx8 * (pal_w * 0.5 - 70.0)
 			var gz8: float = pal_z + sz8 * (pal_d * 0.5 - 60.0)
 			_place("cn_granary_l", Vector3(gx8, _ground_y(gx8, gz8), gz8), 0.0)
-	# 登城马道：城门内侧（南门）
-	for sx: float in [-1.0, 1.0]:
-		var rx: float = x + sx * (road_w * 0.5 + 18.0)
-		var rz: float = z + half - 26.0
-		# 坡向 +X 是高端：转到 ±90° 后让高端贴城墙，低端朝城内
-		_place("cn_ramp", Vector3(rx, _ground_y(rx, rz), rz), -PI * 0.5)
-
-	# —— 城防/市政：马面、望楼、鼓楼 ——
+	# 马面、门阙和登城马道随墙体装配，内城只负责独立望楼与官署。
 	var h0: float = _ground_y(x, z)
-	# 马面：四面墙外侧，每 100 m 一个（避开城门 ±40）
-	for sd: float in [0.0, 1.0, 2.0, 3.0]:
-		var tang: float = -half + 50.0
-		while tang < half - 50.0:
-			if absf(tang) > 40.0:
-				var mx2: float
-				var mz2: float
-				var myaw: float
-				if sd < 0.5:
-					mx2 = x + tang; mz2 = z - (half + 2.0); myaw = PI
-				elif sd < 1.5:
-					mx2 = x + tang; mz2 = z + (half + 2.0); myaw = 0.0
-				elif sd < 2.5:
-					mx2 = x - (half + 2.0); mz2 = z + tang; myaw = -PI * 0.5
-				else:
-					mx2 = x + (half + 2.0); mz2 = z + tang; myaw = PI * 0.5
-				_place("cn_mashan", Vector3(mx2, _ground_min(mx2, mz2, 6.0, 3.0) - 0.05, mz2), myaw)
-			tang += 100.0
 	# 望楼：四角
 	for sxw: float in [-1.0, 1.0]:
 		for szw: float in [-1.0, 1.0]:
@@ -822,7 +249,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	# —— 御道两侧：规整地块（三排铺面）——
 	var gate_z: float = pal_z + pal_d * 0.5
 	var south_z: float = z + half * 0.88
-	_drum_at = Vector2(x + 200.0, z + 200.0)
 
 	# 武库/仓
 	for sx: float in [-1.0, 1.0]:
@@ -840,7 +266,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	for sx: float in [-1.0, 1.0]:
 		var cx: float = x + sx * mx
 		var g0: float = _ground_y(cx, mz)
-		audit_fixed.append(["market", cx, mz, MH, MH])
 		# 4 座市署（13×7.3），围出十字广场
 		for i in 2:
 			for j in 2:
@@ -932,7 +357,7 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var trans_z: float = gate_z + 18.0
 	var tree_k := 0
 	while trans_z < south_z - 18.0:
-		if absf(fposmod(trans_z - z, 300.0)) < 26.0 or absf(fposmod(trans_z - z, 300.0)) > 274.0:
+		if absf(trans_z-z)<80. or absf(fposmod(trans_z - z, 300.0)) < 26.0 or absf(fposmod(trans_z - z, 300.0)) > 274.0:
 			trans_z += 12.0
 			continue
 		for sxt: float in [-1.0, 1.0]:
@@ -982,8 +407,6 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 	var tpl_x2: float = x - half * 0.50
 	var tpl_z2: float = z - half * 0.28
 	_temple_compound(tpl_x2, tpl_z2, _ground_y(tpl_x2, tpl_z2), 0.)
-	audit_fixed.append(["barracks", bar_x, bar_z, 80.0, 60.0])
-	audit_fixed.append(["temple", tpl_x2, tpl_z2, 55.0, 45.0])
 
 	# 百戏台：集市空地 + 宫前广场
 	for sxst: float in [-1.0, 1.0]:
@@ -1022,54 +445,12 @@ func _build_capital(city: Dictionary, x: float, z: float, half: float, rng: Rand
 			_place("cn_lantern", Vector3(lxp, _ground_y(lxp, lz2), lz2), 0.0)
 		lz2 += 40.0
 
-	# —— 闾里：300 m 网格，坊墙 + 坊门 + 内部院落 ——
-	var pitch: float = 300.0
-	var span: float = half - 30.0
-	var kmax: int = int((span - 150.0) / pitch)
-	var built := 0
-	for iz in range(-kmax, kmax):
-		for ix in range(-kmax, kmax):
-			# 坊心 = 150 + 300k：坊边 10..290，路在 0/300 的缝里（不论格数是奇是偶）
-			var wx: float = x + 150.0 + pitch * float(ix)
-			var wz: float = z + 150.0 + pitch * float(iz)
-			if absf(wx - x) < pal_w * 0.5 + 148.0 and absf(wz - pal_z) < pal_d * 0.5 + 148.0:
-				continue
-			if absf(wx - x) < 160.0:
-				continue   # 御道两侧留给地块（三/四排铺面）
-			if absf(absf(wx - x) - mx) < 295.0 and absf(wz - mz) < 295.0:
-				continue
-			if absf(maxf(absf(wx - x), absf(wz - z)) - half * 0.78) < 12.0:
-				continue
-			if absf(wx - bar_x) < 220.0 and absf(wz - bar_z) < 200.0:
-				continue
-			# 仓城（武库院）避让
-			if absf(absf(wx - x) - half * 0.30) < 220.0 and absf(wz - (z - half * 0.55)) < 190.0:
-				continue
-			if absf(wx - tpl_x2) < 195.0 and absf(wz - tpl_z2) < 185.0:
-				continue
-			_ward(wx, wz, 240.0, rng)
-			built += 1
-	# 墙根补一圈 220 m 小坊：原来坊边只到 ±1190，墙在 ±1500，空 310 m
-	var edge_c := 1350.0
-	for k2 in range(-4, 4):
-		var ecz: float = 150.0 + 300.0 * float(k2)
-		if absf(ecz) > half - 200.0:
-			continue
-		for sgn: float in [-1.0, 1.0]:
-			_ward(x + sgn * edge_c, z + ecz, 220.0, rng)
-			built += 1
-			_ward(x + ecz, z + sgn * edge_c, 220.0, rng)
-			built += 1
-	print("[城池] 闾里 %d 个" % built)
 	var terr := get_parent()
 	while terr != null and not terr.has_method("set_road_blocks"):
 		terr = terr.get_parent()
 	if terr != null:
 		terr.set_road_blocks([[x, pal_z, pal_w * 0.5, pal_d * 0.5]], _market_rects)
-	_forecourt_plots(x, z, gate_z, south_z, road_w)
-	_capital_roads(x, z, half, span, pal_z, pal_w, pal_d, x + mx, mz, x - mx, mz, road_w,
-			[[bar_x, bar_z, 80.0, 60.0, 0.0], [tpl_x2, tpl_z2, 55.0, 45.0, 0.0],
-			[x, gate_z + 80.0, 120.0, 220.0, 0.0]])
+		_approaches(terr,x,z,half)
 	if terr != null and terr.has_method("set_palace_rect"):
 		terr.set_palace_rect(Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))
 		terr.call_deferred("set_palace_rect", Vector4(x, pal_z, pal_w * 0.5, pal_d * 0.5))
@@ -1096,137 +477,6 @@ func _market_tint(cx: float, cz: float, half_size: float) -> void:
 	_market_rects.append([cx, cz, half_size, half_size])
 
 
-## 御道两侧：地块 30 m 宽 × 三排（铺面 34 / 酒肆客栈 62 / 民居 92）
-## 这栋建筑（z 半宽半宽 hz）会不会压到 300 m 岔路
-func _hit_cross(pz: float, hz: float, z0: float, rz: float = 10.0) -> bool:
-	var m: float = fposmod(pz - z0, 300.0)
-	return m < rz + hz + 1.0 or m > 300.0 - (rz + hz + 1.0)
-
-
-## 建筑落地：中心 + 四角取样取最低，再下埋 2 cm，保证不露底
-func _place_ground(nm: String, wx: float, wz: float, yaw: float, hx: float, hz: float) -> void:
-	# 若落点落在坊内，跳过（地块不能进坊）
-	if _in_any_ward(wx, wz, hx, hz):
-		return
-	# 鼓楼四周留空
-	if absf(wx - _drum_at.x) < 22.0 + hx and absf(wz - _drum_at.y) < 22.0 + hz:
-		return
-	_place(nm, Vector3(wx, _ground_y(wx, wz), wz), yaw)
-
-
-func _in_any_ward(wx: float, wz: float, hw: float = 0.0, hd: float = 0.0) -> bool:
-	for w in audit_wards:
-		if absf(wx - float(w[0])) < float(w[2]) + hw and absf(wz - float(w[1])) < float(w[2]) + hd:
-			return true
-	return false
-
-
-func _forecourt_plots(x: float, z: float, gate_z: float, south_z: float, road_w: float) -> void:
-	var rh: float = road_w * 0.5
-	var zi: float = gate_z + 48.0
-	var idx := 0
-	_lane_z.clear()
-	while zi < south_z - 40.0:
-		var near := absf(fposmod(zi - z, 300.0)) < 30.0 or absf(fposmod(zi - z, 300.0)) > 270.0
-		if absf(zi - 16.0 - z) > 129.:
-			_lane_z.append(zi - 16.0)
-		for side: float in [-1.0, 1.0]:
-			if near or absf(zi-z) < 142.:
-				continue
-			# 第一排：2 间铺面（8 m 宽，16 m 间距 → 8 m 缝）
-			for k in 2:
-				var pz1: float = zi - 8.0 + 16.0 * float(k)
-				if absf(pz1 - z) < 65.0 or _hit_cross(pz1, 4.0, z):
-					continue
-				var px1: float = x + side * (rh + 12.0)
-				_place_ground("cn_shop", px1, pz1, -side * PI * 0.5, 3.5, 4.0)
-			# 第二排：2 间（酒肆 10.6 / 客栈 12.4 / 铺面 8），16 m 间距
-			var px2: float = x + side * (rh + 40.0)
-			for k2 in 2:
-				var pz2: float = zi - 8.0 + 16.0 * float(k2)
-				if _hit_cross(pz2, 7.5, z):
-					continue
-				var slot: int = idx * 2 + k2
-				if slot % 5 == 1:
-					_place_ground("cn_wine_house", px2, pz2, -side * PI * 0.5, 4.0, 5.3)
-					var fx: float = x + side * (rh + 28.0)
-					_place("cn_wine_flag", Vector3(fx, _ground_y(fx, pz2), pz2), 0.0)
-				elif slot % 5 == 3:
-					_place_ground("cn_inn", px2, pz2, -side * PI * 0.5, 4.0, 6.2)
-					var stx: float = x + side * (rh + 55.0)
-					_place_ground("cn_stable", stx, pz2, -side * PI * 0.5, 3.0, 2.0)
-				else:
-					_place_ground("cn_shop", px2, pz2, -side * PI * 0.5, 3.5, 4.0)
-			# 第三排：民居 b（14.8 宽，16 m 间距）
-			for k3 in 2:
-				var pz3: float = zi - 8.0 + 16.0 * float(k3)
-				if _hit_cross(pz3, 8.0, z):
-					continue
-				var px3: float = x + side * (rh + 70.0)
-				_place_ground("cn_house_b", px3, pz3, -side * PI * 0.5, 4.0, 7.4)
-			# 第四/远排：民居 a（9.8 宽）
-			# 后排混排：民居 / 作坊 / 仓廪，别整片都是民居
-			var kinds: Array = ["cn_house_a", "cn_house_b", "cn_house_a", "cn_house_a",
-					"cn_house_b", "cn_house_a"]
-			for row_i in 6:
-				var rx: float = rh + 100.0 + 30.0 * float(row_i)
-				var nm4: String = String(kinds[row_i % kinds.size()])
-				for k4 in 2:
-					var pz4: float = zi - 8.0 + 16.0 * float(k4)
-					if _hit_cross(pz4, 6.0, z):
-						continue
-					# 每排留一个空位，读得出院子/巷道
-					if k4 == row_i % 2:
-						continue
-					var px4: float = x + side * rx
-					_place_ground(nm4, px4, pz4, -side * PI * 0.5, 5.0, 4.5)
-		zi += 32.0
-		idx += 1
-	_lane_z.append(zi - 16.0)
-
-
-func _ward(cx: float, cz: float, size: float, rng: RandomNumberGenerator) -> void:
-	_wards.append([cx, cz, size])
-	audit_wards.append([cx, cz, size * 0.5])
-	# 坊墙（土墙）+ 四面门
-	_wall_rect(cx, cz, size, size, "cn_ward_wall", 6.0,
-			[[0, 0.0, 3.0], [1, 0.0, 3.0], [2, 0.0, 3.0], [3, 0.0, 3.0]], "cn_ward_corner")
-	var gy: float = _ground_y(cx, cz)
-	_place("cn_ward_gate", Vector3(cx, _ground_y(cx, cz + size * 0.5), cz + size * 0.5), 0.0)
-	_place("cn_ward_gate", Vector3(cx, _ground_y(cx, cz - size * 0.5), cz - size * 0.5), PI)
-	_place("cn_ward_gate", Vector3(cx - size * 0.5, _ground_y(cx - size * 0.5, cz), cz), -PI * 0.5)
-	_place("cn_ward_gate", Vector3(cx + size * 0.5, _ground_y(cx + size * 0.5, cz), cz), PI * 0.5)
-	# 里社：坊内西北角
-	var shx: float = cx - size * 0.5 + 14.0
-	var shz: float = cz - size * 0.5 + 14.0
-	_place("cn_shrine", Vector3(shx, _ground_y(shx, shz), shz), 0.0)
-	# 内部院落
-	for sxt2: float in [-1.0, 1.0]:
-		var ttx: float = cx + sxt2 * (size * 0.5 - 10.0)
-		var ttz: float = cz + sxt2 * (size * 0.5 - 10.0)
-		_place("cn_tree_small", Vector3(ttx, _ground_y(ttx, ttz), ttz), 0.0)
-	var hw: float = size * 0.5 - 8.0
-	var step_x := 32.0
-	var step_z := 28.0
-	# 院心与御道地块统一：x = 16 + 32k、z = 14 + 28k
-	# 这样坊内巷（32 的整数倍 / 28 的整数倍）正好落在两排院子中间的 4 m 缝里（院落 28 宽 → 缝 4 m，巷 2.2 m 居中）
-	var nx: int = int((hw * 2.0 - 20.0) / step_x)
-	var nz: int = int((hw * 2.0 - 20.0) / step_z)
-	var pts: Array = []
-	for ix in nx:
-		for iz in nz:
-			# 坊内空地：以前是 0（满铺），现在 26%
-			if rng.randf() < 0.26:
-				continue
-			var bx: float = cx + 16.0 + (float(ix) - float(nx - 1) * 0.5) * step_x
-			var bz: float = cz + 14.0 + (float(iz) - float(nz - 1) * 0.5) * step_z
-			var yaw: float = 0.0 if (iz % 2 == 0) else PI
-			_courtyard_sized(bx, bz, _ground_y(bx, bz), YARD_W, YARD_D, yaw, rng, false)
-			pts.append(Vector2(bx, bz))
-	_ward_pts[Vector2i(int(cx), int(cz))] = pts
-
-
-## 墙圈；openings = [[侧(0=南1=北2=西3=东), 沿墙中心偏移, 半宽], ...] 用于开门洞
 func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float,
 		openings: Array = [], corner_nm: String = "cn_yard_corner") -> void:
 	var hw := w * 0.5
@@ -1301,11 +551,6 @@ func _wall_rect(cx: float, cz: float, w: float, d: float, nm: String, seg: float
 			_place(corner_nm, Vector3(cxp, _ground_y(cxp, czp) - drop, czp), cyaw2)
 
 
-func _in_opening(openings: Array, side: int, along: float, margin: float = 0.0) -> bool:
-	for op in openings:
-		if int(op[0]) == side and absf(along - float(op[1])) < float(op[2]) + margin:
-			return true
-	return false
 func _lp_scaled(cx: float, cz: float, yaw: float, nm: String, scl: float, lx: float, lz: float) -> void:
 	var s := sin(yaw)
 	var c := cos(yaw)
@@ -1367,6 +612,20 @@ func _lc(cx: float, cz: float, yaw: float, lpos: Vector3, size: Vector3) -> void
 
 
 func _place(name: String, pos: Vector3, yaw: float, scale_x := 1.0) -> void:
+	if _landmarks:
+		var footprint: Vector3 = Blocks.Plan.SOLIDS.get(name,Vector3.ZERO)
+		if name in ["cn_palace_wall","cn_market_wall"]:
+			footprint = Vector3((16. if name=="cn_palace_wall" else 12.)*scale_x,5.,1.15)
+		elif name=="cn_que":
+			footprint = Vector3(9.18,14.,9.18)
+		elif name=="cn_palace_hall":
+			footprint = Vector3(36.,12.,18.)
+		elif name=="cn_stage":
+			footprint = Vector3(10.,4.,9.)
+		elif name in ["cn_yard_wall","cn_fence"]:
+			footprint = Vector3((6. if name=="cn_yard_wall" else 4.)*scale_x,1.85,.35)
+		if footprint!=Vector3.ZERO:
+			_collider(pos+Vector3.UP*(footprint.y*.5-.08),footprint,yaw)
 	if not _inst.has(name):
 		_inst[name] = []
 	var basis := Basis(Vector3.UP, yaw).scaled_local(Vector3(scale_x, 1., 1.))
@@ -1426,90 +685,65 @@ func _dbg_rect(im: ImmediateMesh, cx: float, cz: float, y: float,
 		im.surface_add_vertex(pts[(i + 1) % 4])
 
 
+## 按街区合批。建筑从同一份布置生成，高低精度跟随人物换区，不固定在城心。
 func _flush_instances() -> void:
 	var total := 0
-	for nm in _inst.keys():
+	var batches := 0
+	var stats := OS.get_cmdline_user_args().has("--meshstats")
+	for nm: String in _inst:
 		var list: Array = _inst[nm]
-		if list.is_empty():
+		var scaled := nm.ends_with("@scale")
+		var key: String = nm.trim_suffix("@scale")
+		var full := _mesh(key)
+		if full==null or list.is_empty():
 			continue
-		var base_nm: String = String(nm)
-		var scaled: bool = base_nm.ends_with("@scale")
-		if scaled:
-			base_nm = base_nm.trim_suffix("@scale")
-		var mesh: Mesh = _mesh(base_nm + "_lod1") if _far else null
-		if mesh == null:
-			mesh = _mesh(base_nm)
-		if mesh == null:
-			continue
-		# 按「离城心 150 m」分成近/远两组：近组全模、远组换 LOD1 且不投阴影。
-		# 静态分组、建城时算一次（不每帧算、不随玩家移动重建）。
-		# 玩家在城内时城心≈玩家脚下，所以这条距离就是「离玩家多远」；T27 第 2 件实测：
-		# 阈值 700 → 150 后 draw 与 prim 明显下降（见提交里的 --perf 原始输出）。
-		var lod1: Mesh = _mesh(base_nm + "_lod1")
-		var near_list: Array = []
-		var far_list: Array = []
-		if lod1 != null and not scaled and not _far:
-			for it in list:
-				var tr0: Transform3D = it as Transform3D
-				var ddx: float = tr0.origin.x - _x
-				var ddz: float = tr0.origin.z - _z
-				if ddx * ddx + ddz * ddz > 150.0 * 150.0:
-					far_list.append(it)
-				else:
-					near_list.append(it)
-		else:
-			near_list = list
-		if _far:
-			total += _add_multimesh(base_nm, mesh, list, scaled)
-		else:
-			total += _add_multimesh(base_nm, mesh, near_list, scaled)
-			if not far_list.is_empty():
-				total += _add_multimesh(base_nm, lod1, far_list, scaled, false)
-		var tri := _mesh_tris_of(mesh)
-		if OS.get_cmdline_user_args().has("--meshstats"):
-			_mesh_tris[base_nm] = int(_mesh_tris.get(base_nm, 0)) + tri * list.size()
-			_mesh_cnt[base_nm] = int(_mesh_cnt.get(base_nm, 0)) + list.size()
-	print("[城池] 合批 %d 件 / %d 种，城内碰撞形状 %d 个" % [total, _inst.size(), _col_count])
-	if OS.get_cmdline_user_args().has("--meshstats"):
-		var rows: Array = []
-		for k in _mesh_tris.keys():
-			rows.append([k, int(_mesh_tris[k]), int(_mesh_cnt.get(k, 0))])
-		rows.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
-		print("[面数] 按构件排序（三角形总数 / 实例数）：")
-		var acc := 0
-		for r in rows:
-			acc += int(r[1])
-			print("[面数]   %-24s %10d 面  ×%5d 件" % [String(r[0]), int(r[1]), int(r[2])])
-		print("[面数] 合计 %d 面" % acc)
+		var cheap := _mesh(key+"_lod1")
+		if cheap==null:
+			cheap = full
+		var by_district := {}
+		var split := list.size()>=20
+		for item in list:
+			var pose: Transform3D = item[0] if scaled else item
+			if scaled:
+				pose.basis = pose.basis.scaled(Vector3.ONE*float(item[1]))
+			var cell := Vector2i.ZERO
+			if split:
+				cell = Vector2i(((Vector2(pose.origin.x-_x,pose.origin.z-_z))/240.).floor())
+			by_district.get_or_add(cell,[]).append(pose)
+		for cell: Vector2i in by_district:
+			var instances: Array = by_district[cell]
+			var center := Vector3(_x+cell.x*240.+120.,_h,_z+cell.y*240.+120.) if split else (instances[0] as Transform3D).origin
+			_batch(key,instances,center,full,cheap)
+			batches += 1
+		total += list.size()
+		if stats:
+			print("[面数] %s ×%d　近 %d　远 %d"%[key,list.size(),_mesh_tris_of(full),_mesh_tris_of(cheap)])
+	districts.update(Vector2.ZERO)
+	print("[城池] 合批 %d 件 / %d 种 / %d 组，碰撞 %d，当前 %d"%[total,_inst.size(),batches,districts.total,districts.active])
+	_inst.clear()
 
 
-## 建一个 MultiMeshInstance3D；返回实例数
-func _add_multimesh(model_key: String, mesh: Mesh, list: Array, scaled: bool, shadow: bool = true) -> int:
-	if mesh == null or list.is_empty():
-		return 0
+func _batch(key: String, parts: Array, center: Vector3, full: Mesh, cheap: Mesh) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = list.size()
-	for i in list.size():
-		if scaled:
-			var pair: Array = list[i]
-			var tr: Transform3D = pair[0]
-			var sc: float = float(pair[1])
-			tr.basis = tr.basis.scaled(Vector3(sc, sc, sc))
-			mm.set_instance_transform(i, tr)
-		else:
-			mm.set_instance_transform(i, list[i] as Transform3D)
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	Finish.dress(mmi, model_key, mesh)
-	if model_key.begins_with("street_"):
-		mmi.visibility_range_end = 175.0
-		mmi.visibility_range_end_margin = 15.0
-	mmi.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-	add_child(mmi)
-	return list.size()
+	mm.mesh = cheap
+	mm.instance_count = parts.size()
+	for i in parts.size():
+		mm.set_instance_transform(i,parts[i])
+	var n := MultiMeshInstance3D.new()
+	n.multimesh = mm
+	Finish.dress(n,key,full)
+	if key.begins_with("street_"):
+		n.visibility_range_end = 275.
+	elif key in ["cn_lantern","cn_stele","cn_drain","cn_well","cn_wine_flag","cn_tree_small"]:
+		n.visibility_range_end = 475.
+	elif key in ["cn_yard_wall","cn_ward_wall","cn_fence","cn_yard_gate"]:
+		n.visibility_range_end = 1100.
+	if n.visibility_range_end>0.:
+		n.visibility_range_end_margin = 15.
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(n)
+	districts.add_batch(n,full,cheap,center)
 
 
 ## 一个网格的三角形数
@@ -1543,6 +777,8 @@ func _mesh(name: String) -> Mesh:
 	var inst := ps.instantiate()
 	var mi := _find_mesh(inst)
 	var m: Mesh = mi.mesh if mi != null else null
+	if name.trim_suffix("_lod1") in Ramparts.PIECES:
+		Ramparts.dress(m)
 	inst.free()
 	_mesh_cache[name] = m
 	return m
@@ -1558,17 +794,8 @@ func _find_mesh(n: Node) -> MeshInstance3D:
 	return null
 
 
-var _col_count := 0
-
 func _collider(pos: Vector3, size: Vector3, yaw: float = 0.0) -> void:
-	_col_count += 1
-	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = size
-	cs.shape = box
-	cs.position = pos
-	cs.rotation.y = yaw
-	_body.add_child(cs)
+	districts.add_box(pos,size,yaw)
 
 
 # ---------------------------------------------------------------- 田畴

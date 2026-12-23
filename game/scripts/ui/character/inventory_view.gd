@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 行囊的两侧分别处理筛选与实物。试穿只更新预览，提交前再次核对来源与格位。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
@@ -34,7 +35,12 @@ func build(owner, width: float) -> void:
 		counts[""] += count
 		if book._filter == "" or book._filter == piece:
 			rows.append(id)
-	rows.sort()
+	for ref: String in book._game.stables.pending():
+		counts.mount = int(counts.get("mount",0))+1
+		counts[""] += 1
+		if book._filter in ["","mount"]:
+			rows.append("horse_ticket_"+ref)
+	rows = Categories.sorted_ids(gear,rows)
 	# 随队物资只在对应分类列出摘要，不作为可穿戴、丢弃或远程装卸的行囊散件。
 	var stores := {}
 	counts.mount = int(counts.get("mount",0)) + book._game.carts + int(book._game.pack)
@@ -78,9 +84,9 @@ func build(owner, width: float) -> void:
 		first = "" if rows.is_empty() else rows[0]
 	select(first, false, first in rows and gear.worn(first) and (_loose or first != book.selected))
 	if not stores.is_empty():
-		book._message("随队物资仅供查阅　　装卸辎重请靠近马车按 F")
+		book._message("随队物资仅供查阅　　装卸辎重请靠近马车按 %s"%Keys.caption("interact"))
 		return
-	book._message("拖到模型或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
+	book._message("朱印为身上实装　　拖到模型或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
 
 
 func _empty_hint() -> String:
@@ -140,6 +146,15 @@ func _entry(list: Control, i: int, id: String) -> void:
 			if active:
 				Ink.diamond(b, Vector2(7,26), 3.25, Ink.GOLD)
 		b.draw_line(Vector2(16,53), Vector2(304,53), Color("a39c8731"), 1.0))
+	if id.begins_with("horse_ticket_"):
+		var ref := id.trim_prefix("horse_ticket_")
+		var ticket: Dictionary = book._game.stables.records[ref]
+		book._rect(b,18,10,34,34,Ink.SEAL)
+		book._label(b,"券",18,9,34,36,21,Ink.PAPER,MID)
+		book._label(b,book._game.market.animals[ticket.item].name+"券",64,0,143,53,17,Ink.PAPER)
+		book._label(b,book._game.region.place(ticket.city).name,185,0,115,53,15,Ink.GOLD,RIGHT)
+		b.tooltip_text = "到原马厩凭券提领"
+		return
 	book._icon(b, id, 14, 4, 43)
 	var state := "× %d" % gear.bag.count(id)
 	if Profile.capacity(id)>0:
@@ -157,12 +172,14 @@ func _setup_figure() -> void:
 		book._preview.name = "Fitting"
 	var model: Preview = book._preview
 	model.large = true
+	model.face = book._game.identity.face
 	panel.add_child(model)
-	Ink.at(model, x-208, 20, 416, 602)
+	Ink.at(model, x-208, 56, 416, 565)
+	outfit_tabs(book,panel,x,9,gear,_choose_set,_flip_mount,book.show_mount)
 	model.queue_redraw()
 	_bind(model, "model")
 	_hint = book._label(panel, "按住人物左右拖动转身", x-206, 621, 412, 29, 15, Ink.MUTED, MID)
-	for cell: Dictionary in slot_layout():
+	for cell: Dictionary in slot_layout(book._hero.riding):
 		var pos := Vector2(x-259, 64+cell.index*92) if cell.body else Vector2(x+179, 78+cell.index*108)
 		_slot(cell.key, cell.node, cell.caption, pos, cell.glyph)
 	_target = book._layer(panel, x+265, 88, _w-x-269, 548)
@@ -174,14 +191,62 @@ func _setup_figure() -> void:
 
 
 ## 人物六格在左，四个携行位和独立的马甲位在右。商店沿用同样顺序。
-static func slot_layout() -> Array:
+
+## 共用试装页签。金色下划线为当前查看页，朱印标识门外实际穿戴的一套。
+static func outfit_tabs(book_, parent: Control, cx: float, top: float, gear_: Gear, show_set: Callable, flip: Callable, horse: bool) -> void:
+	var mounted: bool = book_._hero.riding
+	var middle := cx - (43 if mounted else 0)
+	for i in Gear.OUTFITS.size():
+		var which: String = Gear.OUTFITS.keys()[i]
+		var chosen := which == gear_.active_set
+		var current: bool = which == book_._game.gear.active_set
+		var b: Button = book_._button(parent,"Outfit_"+which,"",middle+(i-1)*102,top,100,43,show_set.bind(which))
+		UI.open_button(b,chosen,21)
+		b.accessibility_name = Gear.OUTFITS[which]
+		b.tooltip_text = ("正在穿戴" if current else "备用装束，不计随身重量")+"　·　各用独立实物"
+		b.draw.connect(func():
+			var ink := Ink.GOLD if chosen else Ink.PAPER if b.is_hovered() else Ink.MUTED
+			Ink.text(b,Gear.OUTFITS[which],Vector2(0,19),23,ink,"script",MID,100)
+			if current:
+				Ink.diamond(b,Vector2(13,20),4,Ink.SEAL)
+			b.draw_line(Vector2(8,42),Vector2(92,42),ink if chosen else Ink.RULE,2. if chosen else 1.))
+	if mounted:
+		var swap: Button = book_._button(parent,"TurnMount","⇄  人物" if horse else "⇄  坐骑",middle+112,top+3,100,38,flip)
+		UI.open_button(swap,horse,17)
+		swap.tooltip_text = "切换人物与当前坐骑预览"
+
+
+func _choose_set(which: String) -> void:
+	if gear.active_set==which or book.get_viewport().gui_is_dragging():
+		return
+	book.edit_set = which
+	book.selected = ""
+	book._replace = ""
+	book._rebuild(true)
+
+
+func _flip_mount() -> void:
+	book.show_mount = book._hero.riding and not book.show_mount
+	book._rebuild(true)
+
+
+func _show_outfit(preview: Dictionary) -> void:
+	if book.show_mount and book._hero.riding:
+		book._preview.fit_mount(preview,preview.get(Gear.Equip.MOUNT_SLOT,""))
+	else:
+		book.fit_model(book._preview,preview,"")
+	_hint.text = _turn_hint()
+
+
+static func slot_layout(riding := false) -> Array:
 	var slots := []
 	for i in ARMOR.size():
 		var key: String = ARMOR.keys()[i]
 		slots.append({"key":key,"node":ARMOR[key],"caption":SLOT_NAMES[key],"glyph":i,"body":true,"index":i})
 	for i in Gear.SLOTS.size():
 		slots.append({"key":Gear.SLOTS[i],"node":"Carry"+str(i+1),"caption":"携行 "+str(i+1),"glyph":6,"body":false,"index":i})
-	slots.append({"key":Gear.Equip.MOUNT_SLOT,"node":"SlotBarding","caption":"马甲","glyph":7,"body":false,"index":Gear.SLOTS.size()})
+	if riding:
+		slots.append({"key":Gear.Equip.MOUNT_SLOT,"node":"SlotBarding","caption":"马甲","glyph":7,"body":false,"index":Gear.SLOTS.size()})
 	return slots
 
 
@@ -246,7 +311,7 @@ func _drop_art() -> void:
 	Ink.wash(_target, Rect2(Vector2.ZERO, _target.size), Color("a3532b44" if over else "614c311e"), .5)
 	Ink.diamond(_target, at + Vector2(0,-36), 8, ink, true)
 	Ink.text(_target, "放在脚边", Vector2(0,at.y), 25, ink, "script", MID, _target.size.x)
-	Ink.text(_target, "靠近后按 F 捡回", Vector2(0,at.y+37), 15, ink, "body", MID, _target.size.x)
+	Ink.text(_target, "靠近后按 %s 捡回"%Keys.caption("interact"), Vector2(0,at.y+37), 15, ink, "body", MID, _target.size.x)
 
 
 func _bind(control: Control, zone: String, id := "", worn := false) -> void:
@@ -275,7 +340,7 @@ func _drag(_pos: Vector2, source: Control, id: String, worn: bool, zone: String)
 		title += " · 余 %d 支" % (gear.slot_count(zone) if worn else gear.arrow_count(id, false))
 	book._label(ghost, title, -120, 32, 240, 32, 16, Ink.PAPER, MID).add_theme_constant_override("outline_size", 4)
 	source.set_drag_preview(ghost)
-	return {"source": book, "revision": gear.revision, "id": id, "worn": worn, "slot":zone if worn else ""}
+	return {"source": book, "outfit": gear.active_set, "revision": gear.revision, "id": id, "worn": worn, "slot":zone if worn else ""}
 
 
 func _turn_hint() -> String:
@@ -310,7 +375,7 @@ func drag_changed(active: bool) -> void:
 
 
 func _accepts(_point: Vector2, data: Variant, zone: String) -> bool:
-	if not data is Dictionary or data.get("source") != book or data.get("revision") != gear.revision \
+	if not data is Dictionary or data.get("source") != book or data.get("revision") != gear.revision or data.get("outfit",gear.active_set)!=gear.active_set \
 			or not book.visible or book.section != "items" or not data.get("worn") is bool:
 		return false
 	var id: String = data.get("id","")
@@ -348,6 +413,7 @@ func _commit(data: Dictionary, zone: String) -> void:
 		book._send("take_off", id, data.slot)
 	else:
 		book.selected = id
+		book.show_mount = zone==Gear.Equip.MOUNT_SLOT
 		_loose = false
 		book._send("wear", id, zone)
 
@@ -357,7 +423,7 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 		book._replace = ""
 	_loose = extra
 	book.selected = id
-	_hint.text = "按住坐骑左右拖动转身" if gear.slot(id) == Gear.Equip.MOUNT_SLOT else "按住人物左右拖动转身"
+	_hint.text = _turn_hint()
 	for k in book._items:
 		UI.mark(book._items[k], id == k and (not gear.worn(k) or extra))
 	var preview := gear.bag.equipped_by("player")
@@ -370,15 +436,26 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	for key in book._slots:
 		UI.mark(book._slots[key], key == dest and not extra)
 	if id.is_empty():
-		book.fit_model(book._preview, preview, "")
+		_show_outfit(preview)
 		book._label(detail, "随身行装", 0, 4, 292, 38, 23, Ink.GOLD)
 		book._note(detail, "点选人物身边的格位，查看装备或筛选对应部件。", 0, 57, 294, 67, 16, Ink.MUTED)
 		_current_stats(detail)
 		return
+	if id.begins_with("horse_ticket_"):
+		_show_outfit(preview)
+		var ref := id.trim_prefix("horse_ticket_")
+		var ticket: Dictionary = book._game.stables.records[ref]
+		var title: String = book._game.market.animals[ticket.item].name+"券"
+		var location: String = book._game.region.place(ticket.city).name
+		book._label(detail,title,0,4,205,38,23,Ink.GOLD)
+		book._label(detail,"马籍  "+ref.substr(1),184,5,112,36,15,Ink.MUTED,RIGHT)
+		book._label(detail,location+"  ·  马厩",0,51,292,29,17,Ink.PAPER)
+		book._note(detail,"到原马厩出示此券，可直接在城里骑走。若未提领，成军后马匹会自行随队，马券随即核销。",0,92,294,110,16,Ink.TEXT)
+		return
 	var item := gear.table.get_item(id)
 	var slot := gear.slot(id)
 	if item.kind=="misc":
-		book.fit_model(book._preview, preview, "")
+		_show_outfit(preview)
 		book._label(detail, gear.display_name(id), 0, 0, 205, 38, 24, Ink.GOLD)
 		book._label(detail, "随身杂物", 196, 2, 101, 37, 15, Ink.MUTED, RIGHT)
 		book._label(detail, "数量  %d　　 负重  %.2f" % [gear.bag.count(id),item.weight], 0, 43, 295, 27, 16, Ink.TEXT)
@@ -389,11 +466,8 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	var weapon: bool = item.kind == "weapon"
 	var worn_name: String = preview.get(dest, "")
 	var full := dest.is_empty() and weapon
-	var show := dest if not full else (gear.equipped_slot(gear.primary()) if gear.primary() != "" else "武1")
-	if not wearing:
-		preview[show] = id
 	var left := gear.slot_count(dest) if wearing else gear.arrow_count(id,false)
-	book.fit_model(book._preview, preview, id, null, show, left)
+	_show_outfit(preview)
 	var req: int = item.strength
 	var act := "卸下" if wearing else ("替换" if worn_name != "" else "穿戴")
 	if not wearing and weapon:
@@ -418,11 +492,11 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	lines.mouse_filter = Control.MOUSE_FILTER_PASS
 	lines.tooltip_text = stats
 	lines.add_theme_constant_override("line_spacing", 2)
-	var sub := "穿戴中" if wearing else "试穿中"
+	var sub := "装备中" if wearing else "行囊备用"
 	if slot == Gear.Equip.MOUNT_SLOT:
-		sub = "坐骑已装备" if wearing else "坐骑试穿"
+		sub = "坐骑已装备" if wearing else "骑乘后可装备" if not book._hero.riding else "行囊备用"
 	if weapon:
-		sub = "携行 " + dest.right(1) if wearing else ("四格已满" if full else "携行预览")
+		sub = "携行 " + dest.right(1) if wearing else ("四格已满" if full else "可携带")
 	if wearing and Profile.kind(id)=="throw":
 		sub += "　此袋 %d 支" % left
 	if not wearing and worn_name != "":
@@ -436,7 +510,7 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 		book._label(detail, "力量 %d / 需求 %d" % [power,req], 155, 122, 142, 29, 15, book.WARN if power < req else Ink.TEXT, RIGHT)
 	var use: Button = book._button(detail, "Wear", act, 0, 159, 296, 42,
 			book._send.bind("take_off" if wearing else "wear", id, dest), true, full or (extra and not gear.can_wear(id,dest)))
-	use.visible = not extra or swap or Profile.kind(id)=="throw"
+	use.visible = (slot != Gear.Equip.MOUNT_SLOT or book._hero.riding) and (not extra or swap or Profile.kind(id)=="throw")
 	UI.open_button(use, true, 20)
 	use.draw.connect(func():
 		var line := Ink.BRASS if use.disabled else Ink.GOLD

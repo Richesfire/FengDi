@@ -42,7 +42,9 @@ func _initialize() -> void:
 		check(not game.choose_origin(id, "unknown") and not game.choose_origin("fake", "taiwei")
 				and game.snapshot() == before and game.money.gold == 0 and game.rules.origin == "", "无效选项原子拒绝")
 		check(game.choose_origin(id, "tianshi") and game.money.gold == EXPECT[id][0] and game.growth.root == "tianshi", "出身与根骨 " + id)
-		check(gear.carried().size() == EXPECT[id][1].size() and gear.bag.stock.is_empty(), "没有附赠或重复物品 " + id)
+		check(gear.carried().size() == EXPECT[id][1].size() and gear.bag.stock.is_empty(), "战装和行囊按出身发放 " + id)
+		var alternate := gear.snapshot_for(Gear.CIVIL)
+		check(alternate.equipped=={"身":"qin_body_t1"} and alternate.stock.is_empty(),"另发独立便服 "+id)
 		for item in EXPECT[id][1]:
 			check(gear.worn(item) and gear.bag.total(item) == 1, "穿戴 " + item)
 		check(gear.drawn == ("empty" if id == "poor" else "side") and gear.shield_ready() == (id == "military"), "主手副手 " + id)

@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 右侧第一层为六个固定入口，第二层仅展示当前卷中的条目。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
@@ -8,7 +9,7 @@ const Fighter := preload("res://scripts/army/field_fighter.gd")
 const Mastery := preload("res://action/scripts/weapon_mastery.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
-const SHORTCUTS := {"forces":{"troops":"队伍管理","field":"野外军情"}, "identity":{"char":"角色详情","people":"故交名录"},
+const SHORTCUTS := {"forces":{"troops":"队伍","affairs":"军务","field":"野外军情"}, "identity":{"char":"角色详情","people":"故交名录"},
 	"nations":{"town":"当地城镇","states":"势力军籍"}, "diplomacy":{"reports":"来往战报"}, "lore":{"route":"行程方位"}}
 const SUB := {"identity":["名誉","影响力","封地"],"lore":["历史","现在","将来"]}
 const DIP := {"交战国":"war","同盟国":"ally","协约国":"pact"}
@@ -80,15 +81,15 @@ func open(sheet, page: String) -> void:
 	_stack.add_theme_constant_override("separation",2)
 	_rail.add_child(_stack)
 	var links: Dictionary = SHORTCUTS.get(page,{})
-	var span := 306 if links.size() == 1 else 150
+	var span := floori(312.0/maxi(1,links.size()))-6
 	if links.is_empty():
 		_rail.size.y = 541
 	else:
 		UI.edge(_fold,Vector2(22,604),Vector2(322,604))
 		for i in links.size():
 			var key: String = links.keys()[i]
-			_button(_fold,"Info_"+key,links[key],20+i*156,618,span,42,sheet.select.bind(key))
-	_sheet._hint.text = "点选条目查看详情　　方向键切换　　Tab 关闭"
+			_button(_fold,"Info_"+key,links[key],20+i*(span+6),618,span,42,sheet.select.bind(key))
+	_sheet._hint.text = "点选条目查看详情　　方向键切换　　%s 关闭"%Keys.caption("wheel")
 	_reindex()
 
 

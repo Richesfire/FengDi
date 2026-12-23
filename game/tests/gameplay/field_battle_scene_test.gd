@@ -33,40 +33,51 @@ func _run() -> void:
 	var town := street.place
 	var sheet := _world.sheet_panel
 	var wild := _world.wilds
-	check(town.get("id") == "v3_ch_003" and street.people.size() == 6 and street.vendors.size() == 6, "戏镇六名应募者和六处商户")
+	check(town.get("id") == "v3_ch_003" and street.people.size() == 6 and street.vendors.size() == 8, "戏镇六名应募者和八处城内场所")
 	var seen := {}
 	for row: Dictionary in street._tickets:
 		seen[row.ward] = true
 		check(row.tier in [1,2], "县镇只刷一二阶")
-	check(seen.size() == 4, "四坊都有应募者")
+	check(seen.size() == 2, "两坊各有一群应募者")
 	_world._open_sheet("town")
 	await _frames()
 	check(sheet.directory._buttons.town.size() == 6, "轮盘应募名册")
 	await _click("Filter_town_1",sheet)
-	check(sheet.directory._buttons.town.size() == 6, "轮盘商户名册")
+	check(sheet.directory._buttons.town.size() == 8, "轮盘场所名册")
 	await _click("Track_town",sheet)
 	check(not _world.sheet_open and street.tracking.begins_with("s") and street.guide != "", "指引商户并返回街道")
 	for shop: Dictionary in town.shops:
-		await _stand(shop.at + shop.facing * 1.8)
+		await _stand(shop.at+shop.facing*2.1,shop.at)
 		await _tap(KEY_F)
-		check(_book.visible and _book.page == shop.page and _book.city.id == town.id, "到店 F 交谈 " + shop.name)
+		if shop.door:
+			check(_book.visible and is_instance_valid(_book.venues) and _book.venues.room!=null and _book.venues.room.shop.ref==shop.ref,"从街门入内 "+shop.name)
+		elif check(is_instance_valid(_book.talk) and _book.talk.subject.ref==shop.ref,"到店 F 先和店主交谈 "+shop.name):
+			await _click("Talk_"+("trade" if shop.page=="market" else shop.page))
+			check(_book.page==shop.page and _book.city.id==town.id,"打开对应页面 "+shop.name)
+			await _tap(KEY_ESCAPE)
 		if _book.visible:
 			await _tap(KEY_ESCAPE)
+		check(not paused and not _book.visible,"恢复街道 "+shop.name)
 	var npc: Dictionary = street.people.values()[0]
 	var ticket: Dictionary = npc.ticket
 	var price := _game.rules.cost(ticket.tier)
 	var gold := _game.money.gold
-	await _stand(npc.actor.global_position.move_toward(town.center,1.2))
+	await _stand(npc.actor.global_position.move_toward(town.center,1.2),npc.actor.global_position)
 	await _tap(KEY_F)
-	check(_world.recruit_dialog.visible, "当面询问募价")
+	if check(_world.recruit_dialog.visible, "当面询问募价"):
+		await _click("HireSpeaker",_world.recruit_dialog)
 	await _tap(KEY_ENTER)
 	check(_game.money.gold == gold-price and _game.armies.soldier_count() == 1 and street.runners.size() == 1, "付费后跑出坊门")
 	street.move_runners(60.0)
 	check(street.runners.is_empty() and street._tickets.size() == 5, "离城且空缺不会马上补满")
 	await _town_option("official")
+	await create_timer(.165).timeout
+	await _click("Official0",_ctl.town_menu)
+	await _click("Talk_official")
 	await _click("Enlist")
+	for i in 3: await _tap(KEY_ESCAPE)
 	check(_game.war.allegiance == "秦" and _game.war.attitude("楚") == "敌对", "本地军籍改变敌我")
-	await _tap(KEY_ESCAPE)
+	await _tap(KEY_TAB)
 	_world._open_sheet("states")
 	await _frames()
 	check(sheet.directory._buttons.states.size() == _game.war.states.size(), "轮盘势力与实际名单相同")
@@ -104,7 +115,7 @@ func _run() -> void:
 		await physics_frame
 	check(wild.bodies.has(id) and wild._selected != id and not _game.active_battle,"脱战保护有效，敌军不占 F 交互")
 	if wild.bodies.has(id):
-		check(not wild.bodies[id][0]._mark.text.contains("F"),"敌军头顶无按键提示")
+		check(wild.bodies[id][0].find_children("*","Label3D",true,false).is_empty() and not wild.crests._points.any(func(p): return p.id==wild.bodies[id][0].get_instance_id()),"敌人没有姓名、血条和旗标")
 	# 临时碰撞墙只用于测视线。移除前后，玩家和队伍都无需按键。
 	var wall := StaticBody3D.new()
 	var collision := CollisionShape3D.new()
@@ -227,8 +238,10 @@ func _run() -> void:
 	if check(not street.people.is_empty(),"战后仍有可用兵源"):
 		var recruit: Dictionary = street.people.values()[0]
 		var fee := _game.rules.cost(recruit.ticket.tier)
-		await _stand(recruit.actor.global_position.move_toward(town.center,1.2))
+		await _stand(recruit.actor.global_position.move_toward(town.center,1.2),recruit.actor.global_position)
 		await _tap(KEY_F)
+		if check(_world.recruit_dialog.visible,"再次交谈，选择单人"):
+			await _click("HireSpeaker",_world.recruit_dialog)
 		await _tap(KEY_ENTER)
 		check(_game.armies.soldier_count()==before_men+1 and _game.money.gold==end_gold+sale-fee,"卖货后再回坊招人，钱款和名册一致")
 		street.move_runners(60.0)
@@ -316,8 +329,17 @@ func _pursuit(wild, foe: Dictionary) -> void:
 	wild._directions.erase(foe.id)
 
 
-func _stand(p: Vector3) -> void:
+func _stand(p: Vector3, see := Vector3.INF) -> void:
 	_hero.global_position = Vector3(p.x,_world._column_ground(p.x,p.z)+0.09,p.z)
 	_hero.velocity = Vector3.ZERO
+	if see!=Vector3.INF:
+		var toward := see-p
+		var yaw := atan2(-toward.x,-toward.z)
+		_hero.cam_yaw = yaw
+		_hero.cam_pitch = -.14
+		_hero.camera_pivot.rotation = Vector3(-.14,yaw,0)
+		_hero.rotation.y = yaw
+		_hero.idle_face_yaw = yaw
+		_hero.head_world_yaw = yaw
 	_world._refresh_region(true)
-	for i in 9: await physics_frame
+	for i in 12: await physics_frame

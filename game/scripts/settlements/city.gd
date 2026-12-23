@@ -1,12 +1,13 @@
 class_name City
 extends Node3D
 
+const Ramparts := preload("res://scripts/settlements/ramparts.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
 ## 定居点 3D：按「文化配件包 + 等级尺度 + 随机种子」组合出城墙/城门/街巷/院落/宫署。
 ##
 ## 设计（用户 2026-11-29 定）：
 ##   - **不逐城设计**：每个文化一套配件（`settlement_kit.gd`），靠 tier 换尺寸、seed 换组合
-##   - 先程序化到"能看"，甘以后做汉式/希腊式构件再替换
+##   - 城墙、门楼、里坊、商铺用可编辑构件装配，斜坡和城防使用同一个标高。
 ##   - 城门可进、街巷可走、墙体房屋都是实心障碍
 
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
@@ -19,7 +20,7 @@ const SETTLE_KINDS := ["都", "城"]     # 县治暂时不建（数量太多，�
 static var _setts: Array = []
 static var _setts_loaded := false
 
-## 城池构件（甘的第 1 批）：名字 → [lod0, lod1] 网格
+## 城池构件按名字登记近景和远景网格。
 static var _mods: Dictionary = {}
 static var _mods_loaded := false
 ## 已建城池：城台尺寸、定居点身份、当前场景的城心和募兵出城路径，换区后全部重算。
@@ -81,6 +82,8 @@ static func _load_modules() -> void:
 					mi = c
 					break
 		if mi != null and mi.mesh != null:
+			if base in Ramparts.PIECES:
+				Ramparts.dress(mi.mesh)
 			if not _mods.has(base):
 				_mods[base] = [null, null]
 			(_mods[base] as Array)[lod] = mi.mesh
@@ -99,6 +102,8 @@ var _body: StaticBody3D
 var _mats := {}
 var _extra := {}  # 走出初始建城圈后按距离加载的城市。与初始城市使用同一个投影原点。
 var _near_detail := false
+var _wall_panels := {}
+var _districts := []
 
 
 func _mat(key: String, c: Color, rough: float) -> Material:
@@ -151,6 +156,7 @@ func rebuild(clon: float, clat: float) -> void:
 		c.queue_free()
 	_mats.clear()
 	_extra.clear()
+	_districts.clear()
 	_body = StaticBody3D.new()
 	add_child(_body)
 	_load_modules()
@@ -168,6 +174,14 @@ func rebuild(clon: float, clat: float) -> void:
 
 
 
+
+
+## 玩家跨街区时更新一圈近景和碰撞，远处仍保留城廓和屋顶。
+func update_districts(pos: Vector2) -> void:
+	for district in _districts:
+		district.update(pos)
+	for block in _extra.values():
+		block.update_districts(pos)
 
 
 ## 城市远近切换不动地形原点、马匹、时间和兵源。只在主线程安装场景。
@@ -226,10 +240,10 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	h = maxf(h, h_max + 0.2)
 	# 挡土墙：压平后只剩很小的高差，封顶 3 m
 	var skirt := clampf(h - h_min + 0.8, 0.0, 3.0)
-	var wall_h := float(kit["wall_h"]) * float(tier["wall_scale"])
+	var wall_h := maxf(5.95,float(kit["wall_h"]) * float(tier["wall_scale"]))  # 最低的城门也给骑手留出净高
 	var platform := {"lon": lon, "lat": lat, "half": half, "h": h,
 			"id": s["id"], "name": s["name"], "kind": s["kind"], "faction": s["faction"],
-			"center": Vector3(x, h, z)}
+			"center": Vector3(x, h, z), "wall_top":h+wall_h, "wall_scale":wall_h/11.}
 	platforms.append(platform)
 	var wall_t := float(kit["wall_t"])
 	var road_w_pre := 18.0 if str(s["kind"]) == "都" else 13.0
@@ -272,7 +286,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		var dir: Vector3 = sd["dir"]
 		var has_gate := (si == 1) or (gates >= 2 and si == 0) or capital_city
 		if wall_mesh != null:
-			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, s, wall_mat, palace_mat, h)
+			_place_side(yaw_of(dir), x, z, half, wall_h, has_gate, wall_mesh, gate_mesh, platform, wall_mat, h)
 			si += 1
 			continue
 		var cx := x + dir.x * half
@@ -302,23 +316,8 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 					wall_mat, true)
 		si += 1
 
-	# —— 城墙顶步道（cn_wall_walk，12 m 段）——
-	var walk_mesh: Mesh = _mod("cn_wall_walk")
-	if walk_mesh != null and capital_city:
-		var wy: float = h + wall_h
-		for sd2 in sides:
-			var d2: Vector3 = sd2["dir"]
-			var wyaw: float = yaw_of(d2)
-			var t2: float = -half + 6.0
-			while t2 < half - 6.0:
-				var p2 := Vector3(x + d2.x * (half - wall_t * 0.5), wy,
-						z + d2.z * (half - wall_t * 0.5))
-				if sd2["axis"] == "x":
-					p2.x = x + t2
-				else:
-					p2.z = z + t2
-				_place_module(walk_mesh, p2, wyaw, 1.0)
-				t2 += 12.0
+	var bastions: Array = _wall_panels.get(_mod("cn_wall_b"),[])
+	_flush_walls()
 
 	# —— 角楼 ——
 	var tower_r := 16.0
@@ -352,39 +351,23 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 						Vector3(tower_r * 2.4, 5.0, tower_r * 2.4), roof_mat, str(kit["roof_style"]))
 
 	# —— 垛口（MultiMesh，沿墙顶）——
-	if bool(kit["merlon"]):
+	if wall_mesh==null and bool(kit["merlon"]):
 		_add_merlons(x, z, half, h + wall_h, wall_t, gate_w, gates,
 				_mat("merlon", kit["merlon_color"], 1.0))
 
 	# —— 瓮城：秦式都城（咸阳）没有翁城，四门一律不做，南门改「门阙」——
-	# 普通城仍按老规矩做 U 形瓮城；甘的 cn_wengcheng_side 不删，留给别的文化/别的城用。
+	# 普通城沿用瓮城，侧开门的出口也用于新兵出城。
 	var weng_side: Mesh = _mod("cn_wengcheng_side")
 	var weng_mesh: Mesh = _mod("cn_wengcheng")
 	var south_exit := PackedVector3Array([Vector3(x, h, z + half)])
 	if capital_city or weng_mesh == null:
 		south_exit.append(Vector3(x, h, z + half + 72.0))
 	if capital_city:
-		# 南门门道两侧各一座阙楼，间距 24 m 夹住门道，高度略高于城墙
-		var que_mesh: Mesh = _mod("cn_que")
-		if que_mesh != null:
-			var n0 := get_child_count()
-			for sgn: float in [-1.0, 1.0]:
-				var qx: float = x + sgn * 12.0
-				var qz: float = z + half + 16.0
-				# 手动装配：cn_que 的 glb 表面没有材质，走 _place_module 会「有节点但不出现」，
-				# 这里直接给它挂宫殿材质
-				var qm := MeshInstance3D.new()
-				qm.mesh = que_mesh
-				qm.position = Vector3(qx, h, qz)
-				qm.rotation.y = PI
-				qm.scale = Vector3.ONE
-				add_child(qm)
-			# （调试标记已在定位后移除）
-			print("[城池] 南门阙楼 2 座（间距 24 m，高 18.3 m > 城墙 %.1f m），秦式无瓮城" % wall_h)
+		Ramparts.towers(self,Vector3(x,h,z+half+16.))
 	if weng_mesh != null and not capital_city:
-		var gate_poses: Array = [[Vector3(0, 0, 1), 0.0], [Vector3(0, 0, -1), PI]]
+		var gate_poses: Array = [[Vector3(0, 0, 1), 0.0]]
 		if gates >= 2:
-			pass
+			gate_poses.append([Vector3(0, 0, -1), PI])
 		for gp in gate_poses:
 			var gdir: Vector3 = gp[0]
 			var gyaw: float = float(gp[1])
@@ -438,12 +421,14 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 	# 城内由 city_kit2 组装（院落 / 官署 / 市集 / 军营 / 祠堂 / 牌坊 / 水井 / 灯柱）
 	var kit2: Node3D = load("res://scripts/settlements/city_kit2.gd").new()
 	add_child(kit2)
-	kit2.build(s, x, z, half, h, _near_detail)
+	kit2.build(s, x, z, half, h, _near_detail, bastions)
+	_districts.append(kit2.districts)
 	for i in south_exit.size():
 		south_exit[i].y = kit2._ground_y(south_exit[i].x, south_exit[i].z)
 	platform["shops"] = kit2.quarter.shops
 	platform["paving"] = kit2.quarter.paving
 	platform["street_extent"] = kit2.quarter.extent
+	platform["gather_size"] = 4
 	platform["wards"] = []
 	platform["routes"] = RecruitRoutes.build(kit2, platform["center"], half, south_exit, platform.wards)
 	return
@@ -459,26 +444,22 @@ func yaw_of(dir: Vector3) -> float:
 
 ## 用构件拼一面墙：从门洞（若有）到两侧墙角，按 16 m 排墙段
 func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
-		has_gate: bool, wall_mesh: Mesh, gate_mesh: Mesh, s: Dictionary,
-		wall_mat: Material, palace_mat: Material, h: float) -> void:
+		has_gate: bool, wall_mesh: Mesh, gate_mesh: Mesh, platform: Dictionary,
+		wall_mat: Material, h: float) -> void:
 	var scale := wall_h / 11.0
 	var seg_len := 16.0 * scale
 	var gate_w := 24.0 * scale
 	var dir := Vector3(sin(yaw), 0.0, cos(yaw))
 	var tangent := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var base := Vector3(x, 0.0, z) + dir * half
+	var foot := base+Vector3.UP*h
 	if has_gate and gate_mesh != null:
-		print("[城池] 城门朝向 yaw=%.0f (%.0f,%.0f)" % [rad_to_deg(yaw), base.x, base.z])
-		_place_module(gate_mesh, base + Vector3(0, h, 0), yaw, scale)
-		# 门洞两侧的碰撞（中间留 6 m 通道，上方有楼）
-		for sgn in [-1.0, 1.0]:
-			var side_c: Vector3 = base + tangent * (sgn * (gate_w * 0.5 - 4.0 * scale))
-			_add_collider(Vector3(side_c.x, h + wall_h * 0.5, side_c.z),
-					Vector3(8.0 * scale, wall_h, 12.0 * scale), yaw)
-		_add_collider(Vector3(base.x, h + wall_h + 1.5, base.z),
-				Vector3(gate_w, 7.0, 14.0 * scale), yaw)
+		Ramparts.passage(self,foot,yaw,scale)
+		Ramparts.ramps(self,platform,foot,yaw,scale)
+	Ramparts.lanes(self,foot,yaw,half,scale,has_gate)
 	var free := half - (gate_w * 0.5 if has_gate else 0.0)
-	var n := int(free / seg_len)
+	var n := maxi(1,ceili(free/seg_len))
+	seg_len = free/float(n)
 	# 碰撞合并：以前每一段墙一个 Box（都城四面合计 2000+ 个碰撞形状，物理 12–15 ms），
 	# 现在整面墙只留一个长条 Box，形状数量按段数缩到 1/100 级别，手感不变（墙面本来就是平的）
 	var t_begin: float = (gate_w * 0.5 if has_gate else 0.0)
@@ -487,23 +468,41 @@ func _place_side(yaw: float, x: float, z: float, half: float, wall_h: float,
 		for sgn2: float in [-1.0, 1.0]:
 			var cmid: Vector3 = base + tangent * (sgn2 * (t_begin + t_len * 0.5))
 			_add_collider(Vector3(cmid.x, h + wall_h * 0.5, cmid.z),
-					Vector3(t_len, wall_h, 12.0 * scale), yaw)
+					Vector3(t_len, wall_h, Ramparts.WALL_EDGE*2.0 * scale), yaw)
 	for i in n:
 		var tpos := (gate_w * 0.5 if has_gate else 0.0) + seg_len * (float(i) + 0.5)
 		for sgn in [-1.0, 1.0]:
 			var c: Vector3 = base + tangent * (sgn * tpos)
-			if c.distance_to(base) > half - seg_len * 0.5:
-				continue
-			_place_module(wall_mesh, Vector3(c.x, h, c.z), yaw, scale)
-			# 马面：每 4 段换成 cn_wall_b（自带马面）
-			if i % 4 == 2 and _mod("cn_wall_b") != null:
-				_place_module(_mod("cn_wall_b"), Vector3(c.x, h, c.z), yaw, scale)
+			# 同一段只放一种墙。带马面的构件外挑，按普通墙芯线定位，避免整段向城内错位。
+			var wall: Mesh = _mod("cn_wall_b") if i%4==2 and _mod("cn_wall_b")!=null else wall_mesh
+			var along := seg_len/wall.get_aabb().size.x
+			var t := Transform3D(Basis(Vector3.UP,yaw).scaled_local(Vector3(along,scale,scale)),Vector3(c.x,h,c.z))
+			_wall_panels.get_or_add(wall,[]).append(t)
 			# 后备：程序化凸台
 			if i % 4 == 2 and _mod("cn_wall_b") == null:
 				var out := Vector3(sin(yaw), 0.0, cos(yaw))
 				var mp: Vector3 = c + out * (6.0 * scale + 6.0 * scale)
 				_add_box(Vector3(mp.x, h + wall_h * 0.5, mp.z),
 						Vector3(8.0 * scale, wall_h, 12.0 * scale), wall_mat, true)
+
+
+func _flush_walls() -> void:
+	for mesh: Mesh in _wall_panels:
+		var local := {}
+		for pose: Transform3D in _wall_panels[mesh]:
+			var sector := Vector2i((Vector2(pose.origin.x,pose.origin.z)/224.).floor())
+			local.get_or_add(sector,[]).append(pose)
+		for list: Array in local.values():
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = mesh
+			batch.instance_count = list.size()
+			for n in list.size():
+				batch.set_instance_transform(n,list[n])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = batch
+			add_child(node)
+	_wall_panels.clear()
 
 
 func _place_module(mesh: Mesh, pos: Vector3, yaw: float, scale: float) -> void:

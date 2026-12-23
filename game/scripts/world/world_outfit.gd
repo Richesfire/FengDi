@@ -1,5 +1,6 @@
 extends RefCounted
 ## 主世界换装只替换当前实例的显示网格。物理、动画树和挂点仍由动作系统管理。
+const Visage := preload("res://scripts/world/player_visage.gd")
 const Kit := preload("res://scripts/army/unit_kit.gd")
 const Hem := preload("res://scripts/items/armor_hem.gd")
 const BASE := preload("res://action/assets/models/character.glb")
@@ -71,9 +72,9 @@ static func apply(model: Node3D, worn: Dictionary, simulate := true) -> void:
 	var leaves := _fitted_piece(coat + "_skirt") if not coat.is_empty() else null
 	var guards := _fitted_piece(worn.get("肩", ""))
 	# 身甲压平胸背布褶，披膊另压肩袖。卸下各自恢复，不触碰左右手握姿。
+	var hard := coat in ["qin_body_t2", "qin_body_t3", "qin_body_t4", "qin_body_t5", "qin_body_t6"]
 	var vest := body.find_blend_shape_by_name("UnderVest")
 	if vest >= 0:
-		var hard := coat in ["qin_body_t2", "qin_body_t3", "qin_body_t4", "qin_body_t5", "qin_body_t6"]
 		body.set_blend_shape_value(vest, 1.0 if hard else 0.0)
 		# 人物顶点色只控制甲下衣料的染色，脸和手沿用原始肤色。全体共用一个材质。
 		if hard and not _tunic:
@@ -88,6 +89,7 @@ static func apply(model: Node3D, worn: Dictionary, simulate := true) -> void:
 	var under := body.find_blend_shape_by_name("UnderGuard")
 	if under >= 0:
 		body.set_blend_shape_value(under, 1.0 if guards else 0.0)
+	Visage.dress(model, base, _fitted_piece("RenKnot"), hard, helmet!=null)
 	var hem := sk.get_node_or_null("ArmorHem") as Hem
 	if (leaves or guards) and not hem:
 		hem = Hem.new()

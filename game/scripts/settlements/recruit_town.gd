@@ -22,10 +22,10 @@ func build(town: Dictionary, center: Vector3, ground: Callable) -> Dictionary:
 	for gate in plan.gates:
 		var side := float(gate.side)
 		var direction := signf(gate.z)
-		for offset: float in [-1.8,1.8]:
-			var z := float(gate.z)+offset
+		for point: Vector2 in Quarter.gathering(gate,true):
+			var z := point.y
 			var route := PackedVector3Array()
-			route.append(_point(center,float(gate.x)-side*4.2,z,ground))
+			route.append(_point(center,point.x,z,ground))
 			route.append(_point(center,side*1.25,z,ground))
 			for distance: float in [32., HALF, 68., EXIT]:
 				route.append(_point(center,side*1.25,direction*distance,ground))
@@ -33,7 +33,7 @@ func build(town: Dictionary, center: Vector3, ground: Callable) -> Dictionary:
 			wards.append(gate.name)
 	return {"id":town.id,"name":town.name,"kind":"县治","faction":town.country,
 			"lon":town.lon,"lat":town.lat,"center":center,"half":HALF,"routes":routes,
-			"wards":wards,"shops":Quarter.world_shops(plan,center,ground),
+			"gather_size":3,"wards":wards,"shops":Quarter.world_shops(plan,center,ground),
 			"paving":plan.paving(),"street_extent":plan.extent}
 
 

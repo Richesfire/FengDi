@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "market": {
+    "stock": {"都": 12, "城": 8, "县治": 5, "default": 5},
+    "daily": 2,
+    "bargain_percent": 4,
+    "bargain_cap": 12
+  },
+  "livestock": {
+    "horse_riding": {"name": "骑乘马", "price": 850, "stock": 3, "animal": "horse"}
+  },
+  "inn": {
+    "stay_hours": 8,
+    "fee": 24,
+    "beds": [8, 12, 16],
+    "bonus_health": 22
+  },
+  "tavern": {
+    "mercenary_fee": 70,
+    "worker_fee": 24
+  }
+}

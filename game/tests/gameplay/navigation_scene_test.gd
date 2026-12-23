@@ -1,5 +1,6 @@
 extends "res://tests/gameplay/campaign_scene_test.gd"
 ## Tab 四向、城镇边界和菜单间输入隔离。必须用临时新局。
+const Bindings := preload("res://scripts/input/bindings.gd")
 var _horse: CharacterBody3D
 
 
@@ -112,7 +113,7 @@ func _run() -> void:
 	await _click("Origin1",_world.recruit_dialog)
 	await _click("ConfirmOrigin",_world.recruit_dialog)
 	await create_timer(0.9).timeout
-	check(_game.money.gold == 1000 and _hero.loadout.shield and _hero.loadout.single() and _game.gear.worn("qin_body_t2"), "军户开局轻甲剑盾和一千钱")
+	check(_game.money.gold == 1000 and _game.gear.active_set=="civil" and _game.gear.worn("qin_body_t1") and _hero.loadout.current_id=="", "军户入城穿布衣，盘缠一千钱")
 	var saved := _game.gear.snapshot()
 	var town := _ctl.town_menu
 	check(town.is_visible_in_tree() and town.place_id == "xianyang" and town.position.y < root.size.y*0.2, "咸阳左上角箭头标签")
@@ -163,7 +164,7 @@ func _run() -> void:
 	await _camera_enter(false,source)
 	await _shot("Map")
 	await _mouse(MOUSE_BUTTON_WHEEL_UP,Vector2(600,350))
-	await _tap(KEY_X)
+	await _tap(KEY_BACKSLASH)
 	check(_game.gear.snapshot() == saved, "地图滚轮与快捷键不改装备")
 	await _tap(KEY_TAB)
 	check(not _world.map_open and not _hero.world_ui_blocked and not _hero.riding, "Tab 关闭地图不误上马")
@@ -315,19 +316,24 @@ func _talent_checks() -> void:
 
 
 func _all_slots() -> bool:
-	var keys := Book.Gear.Equip.SLOTS
+	var keys := Book.Gear.Equip.SLOTS.duplicate()
+	if not _hero.riding:
+		keys.erase("马甲")
 	return _book._slots.size()==keys.size() and _book._slots.has_all(keys)
 
 
 func _inventory_checks() -> void:
 	await create_timer(.25).timeout
-	if not check(_book.page=="bag" and _book._items.is_empty() and _game.gear.carried().size()==3 and _all_slots() and _game.gear.barding().is_empty() and is_instance_valid(_book._preview),"军户初装三件，马甲格留空"):
+	await _click("Outfit_war")
+	if not check(_book.page=="bag" and _book._items.is_empty() and _book._gear.carried().size()==3 and _all_slots() and _game.gear.barding().is_empty() and is_instance_valid(_book._preview),"军户战装三件，步行无马甲格"):
 		return
 	var original := _game.gear.snapshot()
 	var middle := _book._preview.get_global_rect().get_center().x
 	var edge := _book._list.get_global_rect().end.x
 	var slots: Array[Rect2] = []
 	for key: String in Book.Gear.Equip.SLOTS:
+		if key=="马甲" and not _hero.riding:
+			continue
 		var tile: Button = _book._slots.get(key)
 		if not check(is_instance_valid(tile) and tile.is_visible_in_tree(),"同屏格位 "+key):
 			continue
@@ -337,7 +343,7 @@ func _inventory_checks() -> void:
 		slots.append(rect)
 	await _shot("Items")
 	await _tap(KEY_RIGHT)
-	check(_book._filter=="melee" and _book._items.is_empty() and _all_slots(),"方向键转入空分类仍能看人物格位")
+	check(_book._filter=="weapon" and _book._items.is_empty() and _all_slots(),"方向键转入空分类仍能看人物格位")
 	await _click("SlotBody")
 	check(_book.selected=="qin_body_t2" and not _book._items.has("qin_body_t2") and _book._slots["身"].get_meta("chosen",false),"从空分类直接查看穿戴中的身甲")
 	for key: String in Book.FILTERS:
@@ -398,9 +404,9 @@ func _town_checks() -> void:
 		check(not person.label.visible,"菜单内不重现街头标签")
 	check(not _world.hud.city_hint.visible and town._tip.text.contains("按 F 交谈"), "城务内只给一处募兵指引")
 	check(town._choices.get_global_rect().end.y <= root.size.y and town.position.x == 0, "菜单完整落在屏内")
-	check(town.OPTIONS.size() == 5 and not town.has_node("Town_supplies") and not "supplies" in _book.TOWN, "城镇没有辎重")
+	check(town.OPTIONS.map(func(row):return row[0])==["official","market","forge","tavern","inn","post"] and not "supplies" in _book.TOWN, "城务允许按需附加驿站，辎重只归车队")
 	await _tap(KEY_6)
-	check(town.expanded and not _book.visible, "原有第六项不会误触")
+	check(town.expanded and not _book.visible, "数字键不误开驿站")
 	await _shot("TownMilitary")
 	await _tap(KEY_DOWN)
 	await _tap(KEY_DOWN)
@@ -415,21 +421,38 @@ func _town_checks() -> void:
 	await _tap(KEY_ENTER)
 	check(_book.visible and _book.page=="market" and not town.expanded, "集市一步打开")
 	await _tap(KEY_ESCAPE)
-	for key in ["official","tavern"]:
+	for key in ["official","tavern","inn"]:
 		await _town_option(key)
-		check(_book.visible and _book.page==key,"独立城务 "+key)
+		await create_timer(.18).timeout
+		check(town.expanded and town._choices.visible and is_instance_valid(town.branch) and town.branch.kind==key and not _book.visible and not paused and not _world.wait_menu.visible, "一级城务保留，向右展开 "+key)
 		await _tap(KEY_ESCAPE)
-	await _town_option("inn")
-	check(_world.wait_menu.visible and not _book.visible, "旅店沿用休整与等待")
+		check(town.expanded and town.branch==null and not _hero.is_processing_input(), "只收起二级 "+key)
+		await _tap(KEY_ESCAPE)
+		check(not town.expanded and _hero.is_processing_input(),"再按一次回街面 "+key)
+	await _tap(KEY_TAB)
+	check(town.active_count()==5 and not town.find_child("Town_post",true,false).is_visible_in_tree(),"无待交书信时只留五条城务")
 	await _tap(KEY_ESCAPE)
+	await _tap(KEY_J)
+	check(_book.visible and _book.page=="post" and not town.expanded,"无交信任务仍可用快捷键找驿站")
+	await _tap(KEY_ESCAPE)
+	check(Bindings.bind("wheel",KEY_Y) and Bindings.bind("interact",KEY_H),"城务和交谈使用改键")
+	await _tap(KEY_TAB)
+	check(not town.expanded and not _world.tab_held,"原 Tab 不会再开城务")
+	await _tap(KEY_Y)
+	await create_timer(.18).timeout
+	check(town.expanded and town._tip.text.contains("按 H 交谈"),"城务引导更新为实际交谈键")
+	await _click("Town_tavern",town)
+	await _tap(KEY_Y)
+	check(not town.expanded and town.branch==null and _hero.is_processing_input(),"新城务键一次关闭两层")
+	Bindings.reset()
 	await _tap(KEY_TAB)
 	await _tap(KEY_TAB)
 	check(not town.expanded and _hero.is_processing_input() and not _hero.world_ui_blocked, "第二次 Tab 收起")
 	var gear_before := _game.gear.snapshot()
 	await _tap(KEY_TAB)
-	await _tap(KEY_X)
+	await _tap(KEY_BACKSLASH)
 	await _mouse(MOUSE_BUTTON_WHEEL_UP,Vector2(760,315))
-	check(town.expanded and town._cursor == town.OPTIONS.size()-1 and _game.gear.snapshot() == gear_before, "城务内滚轮回绕且不切换装备")
+	check(town.expanded and town._cursor == town.active_count()-1 and _game.gear.snapshot() == gear_before, "城务内滚轮回绕且不切换装备")
 	await _mouse(MOUSE_BUTTON_RIGHT,Vector2(760,315))
 	check(not town.expanded and not _hero.is_blocking and not _hero.world_ui_blocked, "右键关闭城务")
 	await _key(KEY_F,true)
@@ -446,9 +469,11 @@ func _town_checks() -> void:
 	var outside: Vector3 = place.center + Vector3(float(place.half)+12.0,0,0)
 	outside.y = _world._street_ground(outside.x,outside.z) + 0.15
 	await _tap(KEY_TAB)
+	await _click("Town_inn",town)
+	check(is_instance_valid(town.branch) and town.branch.kind=="inn","离城前展开旅店二级")
 	_hero.global_position = outside
 	await _frames(6)
-	check(not town.visible and not town.expanded and _hero.is_processing_input() and not _hero.world_ui_blocked, "越过实际城界自动收签")
+	check(not town.visible and not town.expanded and town.branch==null and _hero.is_processing_input() and not _hero.world_ui_blocked, "越过实际城界自动收签")
 	await _tap(KEY_TAB)
 	check(not town.expanded and not _book.visible and not paused, "城外不办理城务")
 	_hero.global_position = save_pos
@@ -473,10 +498,10 @@ func _town_layout_checks() -> void:
 		for line in sample._ribbon_name.split("\n"):
 			var actual := font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,sample._ribbon_size).x
 			widest = maxf(widest,actual)
-			if actual > sample._edge - 168.0 and missed.size() < 4:
+			if actual > sample.NAME_ROOM and missed.size() < 4:
 				missed.append(label)
 		count += 1
 	check(count > 0 and missed.is_empty(), "外域长地名完整显示 " + str(missed))
-	print("[导航] 全表 ", _game.region._places.size(), " 个聚落，长地名 ",count," 个，最长行 ",widest," / 126")
+	print("[导航] 全表 ", _game.region._places.size(), " 个聚落，长地名 ",count," 个，最长行 ",widest," / ",sample.NAME_ROOM)
 	sample.queue_free()
 	await _frames()

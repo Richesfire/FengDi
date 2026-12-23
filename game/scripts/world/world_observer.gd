@@ -1,10 +1,9 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 临时接管相机。身体物理、骑乘、瓦片观察点与世界时钟继续运行。
 var _soul_cam_xform := Transform3D.IDENTITY
 const SOUL_SPEED := 150.0
 const _SOUL_MOVE_ACTIONS := ["move_forward", "move_back", "move_left", "move_right", "sprint", "jump"]
-const _SOUL_KEYS := {"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A,
-		"move_right": KEY_D, "sprint": KEY_SHIFT, "jump": KEY_SPACE}
 
 var world: Node3D
 
@@ -19,6 +18,7 @@ func enter() -> void:
 		return
 	world._short_interact = false
 	world._soul = true
+	world.hud.soul_hint.text = "灵魂模式 · %s 升 / %s 降 / 左键返回身体" % [Keys.caption("jump"),Keys.caption("crouch")]
 	if world.ground_items != null:
 		world.ground_items.clear_prompt()
 	if world.field_column != null:
@@ -61,18 +61,18 @@ func fly(delta: float) -> void:
 	if not world._soul or world._cam == null:
 		return
 	# 直接读键：灵魂期间移动动作会被释放，身体不会跟着走
-	var left := Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
-	var right := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
-	var fwd := Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
-	var back := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
+	var left := Keys.held("move_left") or Input.is_key_pressed(KEY_LEFT)
+	var right := Keys.held("move_right") or Input.is_key_pressed(KEY_RIGHT)
+	var fwd := Keys.held("move_forward") or Input.is_key_pressed(KEY_UP)
+	var back := Keys.held("move_back") or Input.is_key_pressed(KEY_DOWN)
 	var dir := Vector3(
 			(1.0 if right else 0.0) - (1.0 if left else 0.0), 0.0,
 			(1.0 if back else 0.0) - (1.0 if fwd else 0.0))
-	if Input.is_key_pressed(KEY_SPACE):
+	if Keys.held("jump"):
 		dir.y += 1.0
-	if Input.is_key_pressed(KEY_Z):
+	if Keys.held("crouch"):
 		dir.y -= 1.0
-	var fast := Input.is_key_pressed(KEY_SHIFT)
+	var fast := Keys.held("sprint")
 	var sp := SOUL_SPEED * (4.0 if fast else 1.0)
 	# Shift 只加速：把 FOV 钉回默认，避免 IAS 冲刺变焦（player 的 _physics_process 还在跑）
 	if world._cam != null:
@@ -99,5 +99,5 @@ func release_moves() -> void:
 ## 退出灵魂：仍按着的键把动作重新按下
 func _restore_moves() -> void:
 	for a in _SOUL_MOVE_ACTIONS:
-		if Input.is_key_pressed(_SOUL_KEYS[a]):
+		if Keys.held(a):
 			Input.action_press(a)

@@ -519,10 +519,12 @@ var _road_focus := Vector2.ZERO
 
 
 func update_city_window(pos: Vector2, here: Vector2) -> void:
-	if _city_root == null or pos.distance_squared_to(_city_focus) < 350.0 * 350.0:
+	if _city_root==null:
 		return
-	_city_focus = pos
-	_city_root.update_window(here, Vector2(center_lon, center_lat))
+	if pos.distance_squared_to(_city_focus)>=350.*350.:
+		_city_focus = pos
+		_city_root.update_window(here, Vector2(center_lon,center_lat))
+	_city_root.update_districts(pos)
 	if _mat_cache != null and pos.distance_squared_to(_road_focus) >= 4500.0 * 4500.0:
 		_road_focus = pos
 		_update_road_uniforms(_mat_cache)

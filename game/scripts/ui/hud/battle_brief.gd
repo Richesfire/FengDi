@@ -1,4 +1,5 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 战后短笺只读一次结算的结果，不暂停野外、不拦截任何按键。完整记录在行军日志。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Field := preload("res://scripts/ui/common/field_ink.gd")
@@ -27,15 +28,15 @@ func present(outcome: Dictionary, money: int, first_cost: int) -> void:
 	_age = 0.0
 	_pending = report.loot.size()
 	_sale = report.value
-	_hint = "长按 Tab　·　信息中可回看战报"
+	_hint = "长按 %s　·　信息中可回看战报"%Keys.caption("wheel")
 	if money < first_cost:
-		_hint = "缺盘缠可进城按 J 接驿书"
+		_hint = "缺盘缠可进城按 %s 接驿书"%Keys.caption("post")
 	elif report.wounded > 0:
-		_hint = "脱战后按 T 养伤，伤兵加快归队"
+		_hint = "脱战后按 %s 养伤，伤兵加快归队"%Keys.caption("wait")
 	elif report.ready > 0:
 		_hint = "铁匠铺打造军装后可配发升阶"
 	elif report.captured > 0 or report.missing != "":
-		_hint = "进城后按 P，前往俘虏名册"
+		_hint = "进城后按 %s，前往俘虏名册"%Keys.caption("troops")
 	elif report.lost > 0:
 		_hint = "进城后在城镇名录中找应募者"
 	queue_redraw()
@@ -98,7 +99,7 @@ func _draw() -> void:
 		var what := "遗落 %d 件" % _pending
 		if r.loot.size() == 1 and r.loot[0].name.length() <= 10:
 			what = r.loot[0].name
-		info = "F 拾取　·　%s，估价 %d 钱" % [what,_sale]
+		info = "%s 拾取　·　%s，估价 %d 钱" % [Keys.caption("interact"),what,_sale]
 	elif r.dropped:
 		info = "已拾取　·　到市集卖出可得约 %d 钱" % r.value
 	Ink.text(self,info,Vector2(21,153),16,Ink.GOLD)

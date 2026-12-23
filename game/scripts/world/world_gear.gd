@@ -6,7 +6,12 @@ const Money := preload("res://scripts/items/economy.gd")
 const Armies := preload("res://scripts/world/world_armies.gd")
 const GP := preload("res://scripts/core/game_paths.gd")
 const LABELS := {"武1": "主手", "武2": "副手", "头": "头部", "身": "身甲", "肩": "肩甲", "腿": "足部", "手": "护臂", "内衬": "内衬", "马甲": "马甲", "杂": "杂物"}
-const VERSION := 5
+const VERSION := 6
+const WAR := "war"
+const CIVIL := "civil"
+const OUTFITS := {WAR:"战时",CIVIL:"平民"}
+var active_set := WAR
+var _reserve := empty_snapshot()
 const OLD_SETS := {"qin_body_t4":"qin_shoulder_t4", "qin_body_t5":"qin_shoulder_t5", "qin_body_t6":"qin_shoulder_t6"}
 const Profile := preload("res://action/scripts/carry_profile.gd")
 const SLOTS := Equip.WEAPON_SLOTS
@@ -24,7 +29,7 @@ var _main := ""
 var _shield := ""
 var _arrows := ""
 var _stowed := true
-# X 收纳和副手换下主手是两种状态。后者保留主手游标，再收盾也不倒退。
+# 收纳和副手换下主手是两种状态。后者保留主手游标，再收盾也不倒退。
 var _off_mode := false
 var quiver := "waist"
 var drawn: String:
@@ -584,6 +589,8 @@ static func empty_snapshot() -> Dictionary:
 func snapshot() -> Dictionary:
 	var data := {"v": VERSION, "stock": bag.stock.duplicate(), "equipped": bag.equipped_by("player"),
 			"main": _main, "shield": _shield, "arrows": _arrows, "stowed": _stowed, "off_mode": _off_mode, "quiver": quiver}
+	data["side"] = active_set
+	data["other"] = _reserve.duplicate(true)
 	var caps := capacities(data.stock, data.equipped)
 	if not caps.is_empty():
 		data["ammo_sizes"] = caps
@@ -631,7 +638,122 @@ func _selection(data: Dictionary, by_slot: Dictionary) -> Dictionary:
 	return data
 
 
+## 两套人装各占实物。只有行囊和当前坐骑的马甲不随换装移动。
+func _outfit() -> Dictionary:
+	var data := empty_snapshot()
+	data.equipped = bag.equipped_by("player")
+	data.equipped.erase(Equip.MOUNT_SLOT)
+	data.main = _main
+	data.shield = _shield
+	data.arrows = _arrows
+	data.stowed = _stowed
+	data.off_mode = _off_mode
+	data.quiver = quiver
+	var sizes := capacities({},data.equipped)
+	if not sizes.is_empty():
+		data.ammo_sizes = sizes
+	if not _worn_ammo.is_empty():
+		data.worn_ammo = _worn_ammo.duplicate()
+	return data
+
+
+func _apply_outfit(data: Dictionary) -> void:
+	var mounted: String = hero.equip.get(Equip.MOUNT_SLOT,"")
+	var slots: Dictionary = data.equipped.duplicate()
+	if mounted != "":
+		slots[Equip.MOUNT_SLOT] = mounted
+	if slots.is_empty():
+		bag.equipped.erase("player")
+	else:
+		bag.equipped["player"] = slots
+	hero.equip = slots.duplicate()
+	_main = data.main
+	_shield = data.shield
+	_arrows = data.arrows
+	_stowed = data.stowed
+	_off_mode = data.get("off_mode",false)
+	quiver = data.quiver
+	_worn_ammo = data.get("worn_ammo",{}).duplicate()
+
+
+func change_outfit(to: String) -> bool:
+	if to not in OUTFITS:
+		return false
+	if to != active_set:
+		var previous := _outfit()
+		_apply_outfit(_reserve)
+		_reserve = previous
+		active_set = to
+		revision += 1
+	return true
+
+
+func issue_civilian(tunic: String) -> bool:
+	if active_set != WAR or slot(tunic)!="身" or not _reserve.equipped.is_empty():
+		return false
+	_reserve.equipped["身"] = tunic
+	revision += 1
+	return true
+
+
+## 试穿与查看备用装束均在副本进行，不会卸下正在战斗的人物实装。
+func view_outfit(which: String):
+	if which == active_set or which not in OUTFITS:
+		return self
+	var copy = get_script().new()
+	copy.table = table
+	copy.ids = ids
+	copy.hero.strength = hero.strength
+	copy._money = _money
+	copy.restore(snapshot())
+	copy.change_outfit(which)
+	return copy
+
+
+func snapshot_for(which: String) -> Dictionary:
+	var result := snapshot()
+	if active_set == which:
+		return result
+	var alternate := _reserve.duplicate(true)
+	alternate.other = _outfit()
+	alternate.side = which
+	if hero.equip.get(Equip.MOUNT_SLOT,"") != "":
+		alternate.equipped[Equip.MOUNT_SLOT] = hero.equip[Equip.MOUNT_SLOT]
+	alternate.stock = result.stock
+	if result.has("loose_ammo"):
+		alternate.loose_ammo = result.loose_ammo
+	var sizes := capacities(result.stock,alternate.equipped)
+	if not sizes.is_empty():
+		alternate.ammo_sizes = sizes
+	return alternate
+
+
 func restore(data: Variant) -> bool:
+	if not data is Dictionary:
+		return false
+	var which: Variant = data.get("side",WAR)
+	var other: Variant = data.get("other",empty_snapshot())
+	if data.get("v") != VERSION:
+		which = WAR
+		other = empty_snapshot()
+	if which not in OUTFITS or not other is Dictionary or other.get("v")!=VERSION \
+			or not other.get("equipped") is Dictionary or other.equipped.has(Equip.MOUNT_SLOT) \
+			or other.get("stock")!={} or other.get("loose_ammo",{})!={} or other.has("other") or other.has("side"):
+		return false
+	# 两边都验证完再替换。改小每袋容量后，备用装多出的支数也要归入行囊。
+	var checked = get_script().new()
+	checked.table = table
+	if not checked._restore_single(other) or not _restore_single(data):
+		return false
+	active_set = which
+	_reserve = checked._outfit()
+	for id: String in checked.bag.stock:
+		var extra := units(checked._loose_ammo,id,checked.bag.count(id))
+		pack_units(bag.stock,_loose_ammo,id,extra)
+	return true
+
+
+func _restore_single(data: Variant) -> bool:
 	if not data is Dictionary or not Armies._whole(data.get("v")) or data.v > VERSION:
 		return false
 	if not data.get("stock") is Dictionary or not data.get("equipped") is Dictionary:

@@ -1,9 +1,12 @@
 extends CanvasLayer
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 街头对话与首次出身选择。暂停、鼠标捕获和最终交易均由主世界负责。
-signal hire_requested
+signal hire_requested(selected: Array)
 signal origin_selected(id: String)
 signal cancelled
 
+const Company := preload("res://scripts/ui/town/recruit_company.gd")
+var company: Company
 const Growth := preload("res://scripts/world/world_growth.gd")
 const GOLD := Color("eac783")
 const TEXT := Color("f2e2c4")
@@ -69,6 +72,9 @@ func _draw_trim() -> void:
 
 
 func _layout() -> void:
+	if is_instance_valid(company):
+		company.fit()
+		return
 	var area := _veil.size
 	if _panel.size.y <= 0:
 		return
@@ -139,46 +145,40 @@ func _button(node_name: String, caption: String, bounds: Rect2, accent: bool) ->
 	return b
 
 
-func open_offer(data: Dictionary) -> void:
-	var tier := clampi(int(data.get("tier", 1)), 1, 6)
-	var cost := int(data.get("cost", 0))
-	var gold := int(data.get("gold", 0))
-	var over := int(data.get("over", 0))
-	var reason := str(data.get("reason", "")).strip_edges()
-	if reason.is_empty() and gold < cost:
-		reason = "还差 %d 钱" % (cost - gold)
-	_begin(false, 268)
-	_label("%s　·　%s" % [data.get("name", ""), TIERS[tier]], 88, 21, 414, 44, 23, GOLD)
-	var site := str(data.get("town", ""))
-	var faction := str(data.get("faction", ""))
-	if not faction.is_empty() and faction != site:
-		site += "　·　" + faction
-	_label(site, 500, 24, 228, 38, 15, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
-	_label("“若肯收下我，我这就去城外候命。”", 31, 84, 696, 36, 20, TEXT)
-	_label("安家钱　%d 钱" % cost, 34, 126, 213, 29, 18, GOLD)
-	_label("随身　%d 钱" % gold, 250, 126, 210, 29, 17, TEXT)
-	_label("在队士兵　%d / %d 人" % [int(data.get("soldiers", 0)), int(data.get("limit", 0))],
-			459, 126, 267, 29, 17, TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
-	var notes := PackedStringArray()
-	if bool(data.get("premium", tier >= 2)):
-		notes.append("直招为逐阶升级总价的两倍")
-	if over > 0:
-		notes.append("招入后超编 %d 人，每人每日多付 1 钱" % over)
-	_label("　·　".join(notes), 34, 159, 692, 28, 15, WARNING if over > 0 else DIM)
-	if reason.is_empty():
-		_label("招募后余 %d 钱" % (gold - cost), 34, 200, 370, 42, 16, DIM)
+func open_offer(book, speaker: Node3D, plate: Label3D, rows: Array, town: String) -> void:
+	_end_company()
+	_origin = false
+	_sent = false
+	visible = true
+	_panel.hide()
+	_veil.color = Color.TRANSPARENT
+	company = Company.new()
+	_veil.add_child(company)
+	company.start(book,speaker,plate,rows,town)
+	company.chosen.connect(_reply)
+
+
+func _reply(action: String) -> void:
+	if _sent or not visible:
+		return
+	if action=="hire":
+		_sent = true
+		hire_requested.emit(company.tickets())
 	else:
-		_label(reason, 34, 200, 370, 42, 16, WARNING)
-	_action = _button("Hire", "招募入队", Rect2(560, 200, 166, 42), true)
-	_action.disabled = not reason.is_empty()
-	_action.pressed.connect(_submit)
-	if _action.disabled:
-		_back.grab_focus()
-	else:
-		_action.grab_focus()
+		_cancel()
+
+
+func _end_company() -> void:
+	if is_instance_valid(company):
+		company.finish()
+		_veil.remove_child(company)
+		company.queue_free()
+		company = null
+	_panel.show()
 
 
 func open_origin(options: Array) -> void:
+	_end_company()
 	var count := mini(options.size(), 3)
 	_root_choices.clear()
 	var bottom := 137 + count * 68 + 107
@@ -240,10 +240,7 @@ func _submit() -> void:
 	if not visible or _sent or _action.disabled:
 		return
 	_sent = true
-	if _origin:
-		origin_selected.emit(str(_options[_chosen].id))
-	else:
-		hire_requested.emit()
+	origin_selected.emit(str(_options[_chosen].id))
 
 
 func _cancel() -> void:
@@ -254,15 +251,19 @@ func _cancel() -> void:
 
 
 func close() -> void:
+	_end_company()
 	if visible:
 		visible = false
 		_sent = true
 
 
 func _input(event: InputEvent) -> void:
+	if visible and is_instance_valid(company):
+		company.handle(event)
+		return
 	if not visible or not event is InputEventKey:
 		return
-	if event.keycode == KEY_F:
+	if Keys.code(event) == KEY_F:
 		get_viewport().set_input_as_handled()
 		return
 	if event.keycode not in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER]:
@@ -279,4 +280,3 @@ func _input(event: InputEvent) -> void:
 		_choose(_choices.find(focused))
 	elif focused == _action:
 		_submit()
-

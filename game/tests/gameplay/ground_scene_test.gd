@@ -64,6 +64,10 @@ func _run() -> void:
 	await _click("Origin1",_world.recruit_dialog)
 	await _click("ConfirmOrigin",_world.recruit_dialog)
 	await create_timer(0.9).timeout
+	check(_game.gear.active_set=="civil" and _game.gear.worn("qin_body_t1") and _hero.loadout.current_id=="","新局入城只穿独立便服")
+	# 复现从城外带追兵进城。保持该状态，验收战装在行囊和地面间转移。
+	check(_game.cross_gate("",false) and not _game.cross_gate(_ctl.town().id,true),"追兵入城保留战装")
+	_ctl._apply(false,true)
 	check(_game.money.gold == 1000 and _hero.loadout.shield and _hero.loadout.single() and _game.gear.worn("qin_body_t2"), "军户开局轻甲剑盾和一千钱")
 	var g := _game.gear
 	var ground := _world.ground_items
@@ -71,7 +75,7 @@ func _run() -> void:
 			and g.add("w_arrow_t1", 15) and g.add("qin_body_t2"), "测试同名与开封散件")
 	await _tap(KEY_I)
 	await create_timer(.36).timeout
-	check(_book._slots.size() == 11 and _book._slots.has("马甲") and not _book.find_child("Tab_worn", true, false), "六处衣甲、四个携行位和独立马甲位同屏")
+	check(_book._slots.size() == 10 and not _book._slots.has("马甲") and not _book.find_child("Tab_worn", true, false), "步行只显示六处衣甲和四携行位")
 	for slot in _book._slots:
 		var tile := _book._slots[slot] as Button
 		var rect := tile.get_global_rect()
@@ -194,6 +198,13 @@ func _test_barding() -> void:
 	var horse := _world.get_node_or_null("Horse")
 	if not check(horse != null, "玩家坐骑已就绪"):
 		return
+	check(not _book.find_child("TurnMount",true,false),"步行隐藏人马切换")
+	await _tap(KEY_ESCAPE)
+	await _hero._mount(horse)
+	await _frames(6)
+	await _tap(KEY_I)
+	await create_timer(.29).timeout
+	check(_hero.riding and _book._slots.has("马甲") and _book.find_child("TurnMount",true,false)!=null,"骑乘增加马甲及人马切换")
 	var base := g.weight()
 	var defense := g.incoming()
 	var weapon := g.primary()
@@ -201,7 +212,9 @@ func _test_barding() -> void:
 	await _click("SlotBarding")
 	check(_book._filter=="mount" and _book._items.has(light) and _book._items.has(heavy), "空马甲位筛选车马鞍具")
 	await _click("Item_"+heavy)
-	check(_book._preview.shows_mount() and not _book._preview._actor.visible and not horse.has_node(worn), "马甲只在预览马显示")
+	check(not _book._preview.shows_mount() and not horse.has_node(worn),"单击只改说明，不自动试戴马甲")
+	await _click("TurnMount")
+	check(_book._preview.shows_mount() and not _book._preview._actor.visible and not horse.has_node(worn),"主动切换显示现有坐骑")
 	await _shot("BardingBag")
 	await _drag_item("Item_"+heavy,"SlotBody")
 	check(not g.worn(heavy) and g.worn("qin_body_t2"), "马甲不能拖到身甲格")
@@ -215,5 +228,9 @@ func _test_barding() -> void:
 	await _drag_item("SlotBarding","Rows")
 	check(not g.worn(light) and g.bag.count(light)==1 and not horse.has_node(worn),"马甲拖回行囊，坐骑卸甲")
 	check(g.take_loose(light) and g.take_loose(heavy) and g.snapshot()==before,"测试后行囊完全复原")
-	await _click("Filter0")
-	await _frames(4)
+	await _tap(KEY_ESCAPE)
+	await _hero._dismount()
+	await _frames(6)
+	await _tap(KEY_I)
+	await create_timer(.26).timeout
+	check(not _hero.riding and not _book._slots.has("马甲"),"下马隐藏格位且行囊不变")

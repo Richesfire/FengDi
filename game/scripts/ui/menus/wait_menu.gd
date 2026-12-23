@@ -1,4 +1,5 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 原地等待只预览时间与活动。由主场景在收到一次确认后结算。
 signal wait_requested(hours: int)
 signal closed
@@ -24,6 +25,7 @@ var _activity: OptionButton
 var _modes: Array[Button] = []
 var _description: Label
 var _ok: Button
+var _back_hint: Label
 var _base_min := 0.0
 var _last_mode := -1
 var _target := 0.0
@@ -89,8 +91,8 @@ func _ready() -> void:
 	_ok = Field.action(_panel,"开始等待")
 	Ink.at(_ok,663,414,282,52)
 	_ok.pressed.connect(_confirm)
-	var help := Ink.label(_panel,"← →  调整时间　　　　T / Esc  返回",15,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_CENTER)
-	Ink.at(help,459,490,495,30)
+	_back_hint = Ink.label(_panel,"",15,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_CENTER)
+	Ink.at(_back_hint,459,490,495,30)
 	resized.connect(_layout)
 	visibility_changed.connect(_visibility)
 	_layout()
@@ -245,6 +247,7 @@ func set_options(has_army: bool, has_food: bool, hurt: bool) -> void:
 
 
 func open(now_min: float, info: String) -> void:
+	_back_hint.text = "← →  调整时间　　　　%s / Esc  返回"%Keys.caption("wait")
 	_base_min = now_min
 	_info.text = info
 	_days_slider.value = 0
@@ -295,7 +298,7 @@ func _cancel() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode in [KEY_T, KEY_ESCAPE]:
+	if Keys.code(event) in [KEY_T, KEY_ESCAPE]:
 		_cancel()
 		get_viewport().set_input_as_handled()
 	elif event.keycode in [KEY_ENTER, KEY_KP_ENTER] and (_hours_slider.has_focus() or _days_slider.has_focus()):

@@ -1,8 +1,12 @@
 extends Node3D
+
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 世界中的玩家部队。坐标只管随行与驻留，军队、马车及货物仍由各自的存档管理。
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Street := preload("res://scripts/settlements/recruit_street.gd")
 const Wagon := preload("res://scripts/army/march_wagon.gd")
+const Escort := preload("res://scripts/army/town_escort.gd")
+var escort := Escort.new()
 const Ranks := preload("res://scripts/army/march_ranks.gd")
 const REACH := 3.25
 const GAP := 8.2
@@ -45,11 +49,15 @@ func setup(game: Campaign, hero: CharacterBody3D, street: Street, surface: Calla
 	if _hero.mount_prompt != null:
 		_mount_top = _hero.mount_prompt.offset_top
 		_mount_bottom = _hero.mount_prompt.offset_bottom
+	add_child(escort)
+	escort.setup(game,street,hero,surface)
 	add_child(ranks)
 	ranks.setup(game,street,surface)
 
 
 func reset() -> void:
+	escort.reset()
+	ranks.set_escort([])
 	ranks.regroup()
 	clear_prompt()
 	waiting = false
@@ -102,13 +110,13 @@ func waiting_offset() -> Vector2:
 
 
 func _ready_to_use() -> bool:
-	return visible and _game.carts>0 and not _game.active_battle and not _street.inside() \
+	return visible and _game.carts>0 and not _game.active_battle and (not _street.inside() or escort.car_number>0) \
 			and not _hero.riding and _hero.kit_ready() and not _hero.lmb_held and not _hero.is_holding_cam
 
 
 ## 与骑乘共用镜头朝向判定。射线从人眼打向车厢，城墙、其他车辆及牵引马都能挡住。
 func _score(car: Wagon, facing: Vector2) -> float:
-	if not car.is_visible_in_tree() or not _game.train.has_cart(car.number):
+	if not car.is_visible_in_tree() or not _game.train.has_cart(car.number) or (_street.inside() and car.number!=escort.car_number):
 		return INF
 	var offset := car.global_position-_hero.global_position
 	var flat := Vector2(offset.x,offset.z)
@@ -151,7 +159,7 @@ func _prompt(allow: bool) -> void:
 		clear_prompt()
 		return
 	_shown = number
-	_hero.world_interact_hint = "F · 打开辎重" if _game.carts == 1 else "F · 打开 %d 号车辎重" % number
+	_hero.world_interact_hint = Keys.caption("interact")+" · 打开辎重" + ("  ·  %d 号车"%number if _game.carts>1 else "")
 	if _hero.mount_prompt != null:
 		# 上马和车厢使用同一标签，读车号时避开第三人称角色的头部。
 		_hero.mount_prompt.offset_top = -103.0
@@ -292,7 +300,7 @@ func _car_window(player: Vector2) -> void:
 	var low := 1+first*2
 	var high := mini(_car_count,low+CART_WINDOW*2-1)
 	for n: int in cars.keys():
-		if n < low or n > high:
+		if (n < low or n > high) and n!=escort.car_number:
 			var old: Wagon = cars[n]
 			old.activate(false)
 			old.queue_free()
@@ -308,7 +316,9 @@ func _car_window(player: Vector2) -> void:
 func _update_cars(dt: float, moving: bool) -> void:
 	for n: int in cars:
 		var car: Wagon = cars[n]
-		car.loaded(_game.train.load_of(n)>0.0 or (n==1 and not _game.food.is_empty()))
+		car.loaded(_game.train.weight()>0.0 or (n==1 and not _game.food.is_empty()))
+		if n==escort.car_number:
+			continue
 		if not moving and not _refresh:
 			continue
 		var row := floori((n-1)*0.5)
@@ -324,13 +334,19 @@ func tick(dt: float, allow: bool, reading: bool) -> void:
 	if not visible:
 		clear_prompt()
 		return
-	if not _game.armies.has_companions() and _game.carts==0:
+	if not _game.armies.has_companions() and _game.carts==0 and _game.stables.delivered_count()==0:
 		if _head.is_finite() or not cars.is_empty():
 			_car_window(_position())
 			reset()
 		return
 	var player := _position()
 	var inside := _street.inside()
+	var old_car := escort.car_number
+	escort.update_party(inside)
+	ranks.set_escort(escort.members.keys())
+	if old_car!=escort.car_number:
+		_refresh = true
+		_window = -1
 	var old_speed := _speed
 	var old := _head
 	var last_heading := _forward
@@ -354,6 +370,7 @@ func tick(dt: float, allow: bool, reading: bool) -> void:
 		_anchor_age = 0.0
 		_refresh = _refresh or not moving
 	_update_cars(dt,moving)
+	escort.tick(dt,player,_view(),cars,reading)
 	var nearby := _head.distance_squared_to(player)<240.0*240.0
 	ranks.visible = nearby
 	ranks.tick(dt,frame,_speed,nearby,moving or _refresh)

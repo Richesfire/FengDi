@@ -19,17 +19,25 @@ func _check(ok: bool, message: String) -> void:
 
 func _facades(city: Cities) -> Array[Rect2]:
 	var bounds: Array[Rect2] = []
+	var meshes := {}
+	for key in ["cn_house_a","cn_house_b","cn_shop","cn_wine_house","cn_inn","cn_stable"]:
+		var building := city._mod(key)
+		if building!=null:
+			meshes[building] = true
 	for layout in city.get_children():
 		if not layout is Layout:
 			continue
-		# 铺面与后排民居没有物理碰撞，检查平面投影，防止路线穿过可见建筑。
-		for key in ["cn_house_a", "cn_house_b", "cn_shop", "cn_wine_house", "cn_inn", "cn_stable"]:
-			var mesh := city._mod(key)
-			if mesh == null:
-				continue
-			for placement: Transform3D in layout._inst.get(key, []):
-				var box := placement * mesh.get_aabb()
-				bounds.append(Rect2(box.position.x, box.position.z, box.size.x, box.size.z))
+		# 合批后原始队列已释放。按街区读取实际渲染实例，并统一用近景屋檐检查。
+		for batches: Array in layout.districts._draws.values():
+			for data: Array in batches:
+				var full: Mesh = data[1]
+				if not meshes.has(full):
+					continue
+				var batch: MultiMeshInstance3D = data[0]
+				var mm := batch.multimesh
+				for i in mm.instance_count:
+					var box: AABB = (batch.global_transform*mm.get_instance_transform(i))*full.get_aabb()
+					bounds.append(Rect2(box.position.x,box.position.z,box.size.x,box.size.z))
 	return bounds
 
 
@@ -67,6 +75,11 @@ func _run() -> void:
 		_check(platform.id == row.id and platform.faction == row.faction and platform.kind == row.kind,
 				row.name + " 编号、国家、等级")
 		_check(routes.size() >= 12 and routes[0][0].distance_to(center) < 25.0, row.name + " 候选和近点")
+		var group_size := int(platform.gather_size)
+		_check(group_size==4 and routes.size()==group_size*4 and platform.wards.size()==routes.size(),row.name+" 四坊各四人")
+		for i in routes.size():
+			var head := i-i%group_size
+			_check(platform.wards[i]==platform.wards[head] and routes[i][0].distance_to(routes[head][0])<4.5,row.name+" 小团体同坊相邻")
 		var starts := {}
 		var segments := 0
 		for path: PackedVector3Array in routes:
@@ -91,7 +104,7 @@ func _run() -> void:
 						_check(false, "%s %s → %s 穿过街景 %s" % [row.name, path[i], path[i + 1], facade])
 						break
 				segments += 1
-		print("[募兵路线] ", row.name, " 候选=", routes.size(), " 扫描路段=", segments)
+		print("[募兵路线] ", row.name, " 屋面=",facades.size()," 候选=", routes.size(), " 扫描路段=", segments)
 		city.free()
 	print("[募兵路线] ", "PASS" if _errors == 0 else "FAIL 共 %d 项" % _errors)
 	quit(0 if _errors == 0 else 1)

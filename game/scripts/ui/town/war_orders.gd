@@ -1,4 +1,5 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 城务中的军令页。金额和出兵人数只作预览，执行时重新读取当前聚落和战局。
 const CAPTION := {
 	"invest":["发兵围城","调本国机动兵至多 32 人。守军停止每日征补。"],
@@ -136,7 +137,7 @@ func orders(book) -> void:
 		if side==s.a: _orders(book,["storm","sap","lift"])
 		elif side==s.b: _orders(book,["sortie","repair"])
 		else: book._message("此战与你的军籍无关。")
-		if side in [s.a,s.b]: book._message("回到街道按 T 等待可推进战局。城防耗尽且驻军不超过围军一半时，守军将降。")
+		if side in [s.a,s.b]: book._message("回到街道按 %s 等待可推进战局。城防耗尽且驻军不超过围军一半时，守军将降。"%Keys.caption("wait"))
 	elif w.council.pending.has(city):
 		book._label(book._body,"以下三策只可择一，决定会记入军报。",380,115,670,40,17,book.MUTED)
 		_orders(book,["relief","fortify","petition"])

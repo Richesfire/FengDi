@@ -1,22 +1,27 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 贴左沿的城镇签。进入实际城界才显示，展开时仍能看见街景。
 signal chosen(page: String)
 signal dismissed
+signal entered(kind: String, reference: String, speaker: String, index: int)
+const Browser := preload("res://scripts/ui/town/venue_browser.gd")
+var branch: Browser
+var _anchor := -1
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const OPTIONS := [
-	["official", "会见当地长官", "军籍 · 攻守 · 外交"],
-	["market", "集市", "买卖与换装"],
-	["forge", "铁匠铺", "试装与打造"],
-	["tavern", "酒肆", "结识与邀约"],
-	["inn", "旅店", "留宿休整"],
+	["official","当地长官"], ["market","集市"], ["forge","铁匠铺"],
+	["tavern","酒肆"], ["inn","旅店"], ["post","驿站"],
 ]
-const GOLD := Color("e3bb7c")
-const TEXT := Color("f5ead1")
-const FAINT := Color("cebc9b")
-const PANEL := Color("161c1dea")
-const RULE := Color("846844")
-const HEIGHT := 48.0
-var _end_y := 65.0 + OPTIONS.size() * HEIGHT
+const GOLD := Palace.GOLD
+const TEXT := Palace.PAPER
+const RED := Palace.SEAL
+const BRASS := Palace.BRASS
+const HEIGHT := 65.
+const WIDTH := 252.
+const ROW_H := 59.
+const HEADER := 64.
+const FIRST := 72.
+const TIP := 27.
 var expanded := false
 var place_id := ""
 var town_name := ""
@@ -24,34 +29,57 @@ var affiliation := ""
 var kind := ""
 var width_m := 0
 var _ribbon_name := ""
-var _ribbon_size := 21
+var _ribbon_size := 23
 var _arrival: Tween
+var _drawer: Tween
+var _openness := 0.
+var _reveal := 0.
 var delivery := false
 var _cursor := 0
 var _buttons: Array[Button] = []
 var _choices: Control
 var _tip: Label
-var _edge := 234.0
+const NAME_ROOM := WIDTH-149.
+var _shapes: Array[StyleBoxFlat] = []
+var _slides: Array[Tween] = []
+var _pull := PackedFloat32Array()
+
+
+func _tab_style(fill: Color, border: Color, shadow: int) -> StyleBoxFlat:
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = fill
+	plate.border_color = border
+	plate.set_border_width_all(1)
+	plate.corner_radius_top_right = 3
+	plate.corner_radius_bottom_right = 3
+	plate.shadow_color = Color("05070688")
+	plate.shadow_offset = Vector2(1,2)
+	plate.shadow_size = shadow
+	return plate
 
 
 func _ready() -> void:
 	theme = Theme.new()
 	theme.default_font = Palace.font()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	size = Vector2(338, _end_y + 125.0)
+	size = Vector2(WIDTH+TIP,FIRST+OPTIONS.size()*HEIGHT+76.)
+	_shapes = [_tab_style(Color("141b1cf0"),Color("6e604a"),2),
+			_tab_style(Color("403426f5"),GOLD,3),
+			_tab_style(Color("2c211cf7"),BRASS,3)]
 	_choices = Control.new()
 	add_child(_choices)
-	_choices.position = Vector2(0,62)
-	_choices.size = Vector2(314, _end_y + 63.0)
-	_choices.mouse_filter = Control.MOUSE_FILTER_STOP
-	_choices.draw.connect(_draw_panel)
+	_choices.position = Vector2(0,FIRST)
+	_choices.size = Vector2(WIDTH,OPTIONS.size()*HEIGHT-7.)
+	_choices.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pull.resize(OPTIONS.size())
+	_slides.resize(OPTIONS.size())
 	for i in OPTIONS.size():
 		var b := Button.new()
 		b.name = "Town_" + OPTIONS[i][0]
 		b.accessibility_name = OPTIONS[i][1]
 		_choices.add_child(b)
-		b.size = Vector2(282, HEIGHT - 2)
-		b.position = Vector2(16,65 + i * HEIGHT)
+		b.size = Vector2(WIDTH,ROW_H)
+		b.position = Vector2(0,i*HEIGHT)
 		b.focus_mode = Control.FOCUS_NONE
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		for state in ["normal","hover","pressed","focus"]:
@@ -62,14 +90,16 @@ func _ready() -> void:
 		_buttons.append(b)
 	_tip = Label.new()
 	_choices.add_child(_tip)
-	_tip.position = Vector2(25, _end_y + 4.0)
-	_tip.size = Vector2(273,49)
+	_tip.position = Vector2(18.,_choices.size.y+10.)
+	_tip.size = Vector2(WIDTH-10.,61.)
 	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip.add_theme_font_override("font",Palace.font())
-	_tip.add_theme_font_size_override("font_size",14)
-	_tip.add_theme_color_override("font_color",FAINT)
+	_tip.add_theme_font_size_override("font_size",16)
+	_tip.add_theme_color_override("font_color",Palace.TEXT)
+	_tip.add_theme_color_override("font_outline_color",Color("19120dee"))
+	_tip.add_theme_constant_override("outline_size",5)
 	_choices.hide()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -78,8 +108,12 @@ func _ready() -> void:
 
 func _layout() -> void:
 	var view := get_viewport().get_visible_rect().size
-	scale = Vector2.ONE * clampf(minf(view.y / 630.0, view.x / 1030.0), 0.52, 1.1)
-	position = Vector2(0,clampf(view.y*0.08,30,82))
+	# 宽屏留六列，窄屏让卡片折行，左侧条签不随格数改变宽度。
+	scale = Vector2.ONE*minf(view.y/900.,view.x/1176.)
+	position = Vector2(0,roundf(view.y*.128))
+	if is_instance_valid(branch):
+		branch.adjust()
+	queue_redraw()
 
 
 func mark(place: Dictionary, can_deliver: bool, span_m: int) -> void:
@@ -100,46 +134,86 @@ func mark(place: Dictionary, can_deliver: bool, span_m: int) -> void:
 			names.append(value)
 	affiliation = "　·　".join(names) if not names.is_empty() else "归属未明"
 	delivery = can_deliver
-	var font := get_theme_default_font()
-	var width := font.get_string_size(town_name,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
-	_edge = clampf(178.0 + width,224.0,294.0)
-	_ribbon_name = town_name
-	_ribbon_size = 21
-	# 少数外域地名很长。按实际字宽折成两行，给右侧按键留出固定空间。
-	if width > _edge - 168.0:
-		var cut := 1
-		var nearest := INF
-		for i in range(1,town_name.length()):
-			var diff := absf(font.get_string_size(town_name.left(i),HORIZONTAL_ALIGNMENT_LEFT,-1,21).x - width*0.5)
-			if diff < nearest:
-				cut = i
-				nearest = diff
-		var first := town_name.left(cut).strip_edges()
-		var second := town_name.substr(cut).strip_edges()
-		_ribbon_size = 16
-		while _ribbon_size > 9 and maxf(font.get_string_size(first,HORIZONTAL_ALIGNMENT_LEFT,-1,_ribbon_size).x,
-				font.get_string_size(second,HORIZONTAL_ALIGNMENT_LEFT,-1,_ribbon_size).x) > _edge - 168.0:
-			_ribbon_size -= 1
-		_ribbon_name = first + "\n" + second
+	_buttons[-1].visible = delivery
+	_choices.size.y = active_count()*HEIGHT-7.
+	_tip.position.y = _choices.size.y+10.
+	if _cursor>=active_count():
+		_point(0)
+	_wrap_name()
 	if entered:
-		_finish_arrival()
-	if entered and not Palace.reduced_motion:
-		position.x = -minf(_edge * scale.x, 132.0)
-		modulate.a = 0.15
-		_arrival = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_arrival.tween_property(self, "position:x", 0.0, 0.22)
-		_arrival.tween_property(self, "modulate:a", 1.0, 0.18)
+		_move_ribbon(false,true)
+	elif id.is_empty():
+		_stop_ribbon()
+		_set_reveal(0.)
+		if _drawer and _drawer.is_valid(): _drawer.kill()
+		_set_drawer(0.)
 	queue_redraw()
-	_choices.queue_redraw()
 	for b in _buttons:
 		b.queue_redraw()
 
 
-func _finish_arrival() -> void:
-	if _arrival != null and _arrival.is_valid():
+func active_count() -> int:
+	return OPTIONS.size() if delivery else OPTIONS.size()-1
+
+
+func _wrap_name() -> void:
+	var font := get_theme_default_font()
+	_ribbon_name = town_name
+	_ribbon_size = 23
+	var room := NAME_ROOM
+	if font.get_string_size(town_name,HORIZONTAL_ALIGNMENT_LEFT,-1,_ribbon_size).x<=room:
+		return
+	var split := maxi(1,ceili(town_name.length()*.5))
+	var first := town_name.left(split).strip_edges()
+	var last := town_name.substr(split).strip_edges()
+	_ribbon_size = 18
+	while _ribbon_size>8 and maxf(font.get_string_size(first,HORIZONTAL_ALIGNMENT_LEFT,-1,_ribbon_size).x,
+			font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,_ribbon_size).x)>room:
+		_ribbon_size -= 1
+	_ribbon_name = first+"\n"+last
+
+
+func _set_reveal(t: float) -> void:
+	_reveal = t
+	queue_redraw()
+
+
+func _stop_ribbon() -> void:
+	if _arrival!=null and _arrival.is_valid():
 		_arrival.kill()
-	position.x = 0.0
-	modulate.a = 1.0
+
+
+func _move_ribbon(full: bool, entering := false) -> void:
+	_stop_ribbon()
+	if Palace.reduced_motion:
+		_set_reveal(1. if full else 0.)
+		return
+	_arrival = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if full or entering:
+		_arrival.tween_method(_set_reveal,_reveal,1.,.19)
+	if entering:
+		_arrival.tween_interval(2.05)
+	if not full:
+		_arrival.tween_method(_set_reveal,1. if entering else _reveal,0.,.24)
+
+
+func _set_pull(fraction: float, index: int) -> void:
+	_pull[index] = fraction
+	_buttons[index].size.x = WIDTH-56.*fraction
+	_buttons[index].queue_redraw()
+
+
+func _pull_item(index: int, on: bool) -> void:
+	if index<0: return
+	var tween := _slides[index]
+	if tween and tween.is_valid(): tween.kill()
+	var dest := 1. if on else 0.
+	if Palace.reduced_motion or not expanded:
+		_set_pull(dest,index)
+		return
+	tween = _buttons[index].create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_slides[index] = tween
+	tween.tween_method(_set_pull.bind(index),_pull[index],dest,.205)
 
 
 func set_guide(hint: String) -> void:
@@ -147,22 +221,74 @@ func set_guide(hint: String) -> void:
 		_tip.text = hint
 
 
+func _set_drawer(t: float) -> void:
+	_openness = t
+	_choices.position.x = (t-1.)*(WIDTH+6.)
+	_choices.modulate.a = minf(1.,t*1.6)
+	if t<=0. and not expanded:
+		_choices.hide()
+
+
+func _move_drawer(on: bool) -> void:
+	if _drawer and _drawer.is_valid():
+		_drawer.kill()
+	_choices.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED if on else Control.MOUSE_BEHAVIOR_DISABLED
+	var target := 1. if on else 0.
+	if Palace.reduced_motion or is_equal_approx(_openness,target):
+		_set_drawer(target)
+		return
+	_drawer = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	var seconds := (.21 if on else .145)*sqrt(absf(target-_openness))
+	_drawer.tween_method(_set_drawer,_openness,target,seconds).set_trans(Tween.TRANS_CUBIC if on else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT if on else Tween.EASE_IN)
+
+
 func open(hint: String) -> void:
-	_finish_arrival()
+	_move_ribbon(true)
 	expanded = true
 	_cursor = 0
 	set_guide(hint)
 	_choices.show()
-	Palace.show_in(_choices, Vector2(-52,0), .16)
+	_move_drawer(true)
 	queue_redraw()
 	for b in _buttons:
 		b.queue_redraw()
 
 
+func unfold(book, game, sites: Array, which: String, index := 0) -> void:
+	fold()
+	if not expanded: return
+	for i in OPTIONS.size():
+		if OPTIONS[i][0]==which:
+			_point(i)
+			_anchor = i
+			break
+	if _anchor<0: return
+	branch = Browser.new()
+	add_child(branch)
+	branch.unfold(self,book,game,sites,which,index)
+	branch.chosen.connect(entered.emit)
+	_buttons[_anchor].queue_redraw()
+	_pull_item(_anchor,true)
+
+
+func fold() -> void:
+	if not is_instance_valid(branch): return
+	var previous := branch
+	branch = null
+	previous.chosen.disconnect(entered.emit)
+	previous.retire()
+	if _anchor>=0:
+		_pull_item(_anchor,false)
+		_point(_anchor)
+		_buttons[_anchor].queue_redraw()
+	_anchor = -1
+
+
 func close() -> void:
 	expanded = false
-	Palace.cancel(_choices)
-	_choices.hide()
+	fold()
+	_move_ribbon(false)
+	_move_drawer(false)
 	queue_redraw()
 
 
@@ -175,7 +301,10 @@ func _point(index: int) -> void:
 
 
 func _choose(index: int) -> void:
-	if not expanded or index < 0 or index >= OPTIONS.size():
+	if not expanded or index < 0 or index >= active_count():
+		return
+	if index==_anchor:
+		fold()
 		return
 	chosen.emit(OPTIONS[index][0])
 
@@ -187,87 +316,90 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if not event.pressed:
 			return
-		if event.keycode in [KEY_DOWN,KEY_UP]:
-			_point(posmod(_cursor + (1 if event.keycode == KEY_DOWN else -1),OPTIONS.size()))
+		var key := Keys.code(event)
+		if key==KEY_TAB:
+			if not event.echo: dismissed.emit()
+			return
+		if is_instance_valid(branch):
+			if event.echo and key not in [KEY_DOWN,KEY_UP,KEY_LEFT,KEY_RIGHT]: return
+			if not branch.navigate(key):
+				fold()
+			return
+		if key in [KEY_DOWN,KEY_UP]:
+			_point(posmod(_cursor + (1 if key==KEY_DOWN else -1),active_count()))
 		elif not event.echo:
-			if event.keycode in [KEY_ESCAPE,KEY_TAB,KEY_F,KEY_LEFT]:
+			if key in [KEY_ESCAPE,KEY_F,KEY_LEFT]:
 				dismissed.emit()
-			elif event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE,KEY_RIGHT]:
+			elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE,KEY_RIGHT]:
 				_choose(_cursor)
 	elif event is InputEventMouseButton and event.pressed:
+		var inside := is_instance_valid(branch) and branch.contains_card(event.position)
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			get_viewport().set_input_as_handled()
-			_point(posmod(_cursor + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1),OPTIONS.size()))
-		elif event.button_index == MOUSE_BUTTON_RIGHT or (event.button_index == MOUSE_BUTTON_LEFT and not _choices.get_global_rect().has_point(event.position)):
+			var step := 1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
+			if inside:
+				branch._mark(branch._selection+step)
+			else:
+				fold()
+				_point(posmod(_cursor+step,active_count()))
+		elif event.button_index==MOUSE_BUTTON_RIGHT:
+			get_viewport().set_input_as_handled()
+			if is_instance_valid(branch):
+				fold()
+			else:
+				dismissed.emit()
+		elif event.button_index==MOUSE_BUTTON_LEFT and not inside and not _buttons.any(func(b):return b.visible and b.get_global_rect().has_point(event.position)):
 			get_viewport().set_input_as_handled()
 			dismissed.emit()
 
 
 func _draw_item(i: int) -> void:
 	var b := _buttons[i]
-	var current := _cursor == i
-	var font := get_theme_default_font()
-	if i >= OPTIONS.size():
-		return
-	var entry: Array = OPTIONS[i]
-	var note: String = "可交信" if delivery and entry[0] == "official" else entry[2]
-	if current:
-		Palace.wash(b, Rect2(-14,0,299,46),Color("9a4d32a9"),.26)
-		b.draw_rect(Rect2(0,0,3,46),GOLD)
+	var selected := _anchor==i
+	var focus := _cursor==i
+	var w := b.size.x
+	var middle := ROW_H*.5
+	var ink := GOLD if focus or selected or OPTIONS[i][0]=="post" else TEXT
+	b.draw_style_box(_shapes[2 if selected else 1 if focus else 0],Rect2(-7,0,w+7,ROW_H))
+	if selected or focus:
+		Palace.wash(b,Rect2(0,2,w-2,ROW_H-4),Color(RED,.54 if selected else .21),.16)
+		b.draw_rect(Rect2(1,5,3,ROW_H-10),RED if selected else GOLD)
+	var x := 34.-12.*_pull[i]
+	Palace.text(b,OPTIONS[i][1],Vector2(x,middle),26,ink,"script",HORIZONTAL_ALIGNMENT_LEFT,w-x-32)
+	if focus or selected:
+		Palace.diamond(b,Vector2(w-26.,middle),5.,ink,not selected)
+		Palace.diamond(b,Vector2(w-26.,middle),9.,Color(GOLD,.45),true)
+	elif i==OPTIONS.size()-1:
+		Palace.diamond(b,Vector2(w-26.,middle),5.,RED)
 	else:
-		b.draw_line(Vector2(6,46),Vector2(276,46),Color("504535"))
-	Palace.diamond(b,Vector2(22,23),5.0 if current else 3.0,GOLD if current else RULE,not current)
-	b.draw_string(Palace.font("script"),Vector2(43,30),entry[1],HORIZONTAL_ALIGNMENT_LEFT,-1,22,TEXT)
-	b.draw_string(font,Vector2(178,29),note,HORIZONTAL_ALIGNMENT_RIGHT,73,14,GOLD if current or note=="可交信" else FAINT)
-	if current:
-		b.draw_polyline(PackedVector2Array([Vector2(262,17),Vector2(268,23),Vector2(262,29)]),GOLD,1.6,true)
-
-
-func _draw_panel() -> void:
-	var panel := _choices
-	var font := get_theme_default_font()
-	panel.draw_rect(Rect2(0,0,314,_end_y + 61.0),PANEL)
-	panel.draw_rect(Rect2(-1,0,315,_end_y + 61.0),RULE,false,1.0)
-	panel.draw_line(Vector2(18, _end_y + 1.0),Vector2(297, _end_y + 1.0),RULE)
-	panel.draw_string(font,Vector2(26,26),"城镇事务",HORIZONTAL_ALIGNMENT_LEFT,-1,16,GOLD)
-	var extent := "%d 公里" % (width_m / 1000) if width_m >= 1000 and width_m % 1000 == 0 else "%d 米" % width_m
-	var what := "街长" if kind == "镇" else "城宽"
-	panel.draw_string(font,Vector2(106,26),"%s　·　%s %s" % [kind,what,extent],HORIZONTAL_ALIGNMENT_RIGHT,181,14,FAINT)
-	panel.draw_string(font,Vector2(26,50),"辖属　" + affiliation,HORIZONTAL_ALIGNMENT_LEFT,265,14,FAINT)
+		b.draw_polyline(PackedVector2Array([Vector2(w-30,middle-5),Vector2(w-25,middle),Vector2(w-30,middle+5)]),Color(BRASS,.85),1.3,true)
 
 
 func _draw() -> void:
-	if place_id == "":
-		return
-	var font := get_theme_default_font()
-	var w := 294.0 if expanded else _edge
-	var ribbon := PackedVector2Array([Vector2(-1,0),Vector2(w,0),Vector2(w+20,28),Vector2(w,56),Vector2(-1,56)])
-	draw_colored_polygon(ribbon,PANEL)
-	draw_polyline(ribbon,GOLD,1.1,true)
-	draw_rect(Rect2(0,1,5,54),Color("a64f33"))
-	for a in [0,1]:
-		var dx: float = w - 4.0 + a*6.0
-		var tip := dx + 7.0
-		if expanded:
-			dx += 7.0
-			tip -= 7.0
-		draw_polyline(PackedVector2Array([Vector2(dx,19),Vector2(tip,28),Vector2(dx,37)]),GOLD,1.5,true)
-	# 城阙小印
-	draw_rect(Rect2(21,12,32,32),Color("823c2c"))
-	draw_rect(Rect2(23,14,28,28),Color("cc8c5e"),false)
-	draw_polyline(PackedVector2Array([Vector2(26,24),Vector2(31,22),Vector2(35,19),Vector2(39,19),Vector2(43,22),Vector2(48,24)]),TEXT,1.6,true)
-	draw_line(Vector2(27,26),Vector2(47,26),TEXT,1.5)
-	draw_polyline(PackedVector2Array([Vector2(29,27),Vector2(28,36),Vector2(34,36),Vector2(34,30),Vector2(40,30),Vector2(40,36),Vector2(46,36),Vector2(45,27)]),TEXT,1.5,true)
-	if _ribbon_size == 21:
-		draw_string(font,Vector2(64,35),_ribbon_name,HORIZONTAL_ALIGNMENT_LEFT,w-168,21,TEXT)
-	else:
+	if place_id.is_empty(): return
+	var x := (_reveal-1.)*WIDTH
+	draw_set_transform(Vector2(x,0))
+	var ribbon := PackedVector2Array([Vector2(-2,0),Vector2(WIDTH,0),Vector2(WIDTH+TIP,HEADER*.5),Vector2(WIDTH,HEADER),Vector2(-2,HEADER)])
+	draw_colored_polygon(ribbon,Color("101819f7"))
+	draw_polyline(ribbon,BRASS,1.25,true)
+	draw_polyline(PackedVector2Array([Vector2(WIDTH+3,22),Vector2(WIDTH+11,32),Vector2(WIDTH+3,42)]),GOLD,1.85,true)
+	if _reveal>.002:
+		var font := get_theme_default_font()
+		draw_set_transform(Vector2(x,-6.))
+		draw_rect(Rect2(19,19,37,37),RED)
+		draw_rect(Rect2(21,21,33,33),Color(GOLD,.8),false,1.)
+		draw_polyline(PackedVector2Array([Vector2(24,33),Vector2(31,31),Vector2(35,27),Vector2(40,27),Vector2(44,31),Vector2(51,33)]),GOLD,1.6,true)
+		draw_line(Vector2(25,35),Vector2(50,35),GOLD,1.7)
+		draw_polyline(PackedVector2Array([Vector2(28,36),Vector2(27,46),Vector2(34,46),Vector2(34,40),Vector2(41,40),Vector2(41,46),Vector2(48,46),Vector2(47,36)]),GOLD,1.6,true)
 		var lines := _ribbon_name.split("\n")
 		for i in lines.size():
-			draw_string(font,Vector2(64,23+i*21),lines[i],HORIZONTAL_ALIGNMENT_LEFT,w-168,_ribbon_size,TEXT)
-	draw_rect(Rect2(w-94,16,40,24),Color("b9a583"),false,1.0)
-	draw_string(font,Vector2(w-94,33),"Tab",HORIZONTAL_ALIGNMENT_CENTER,40,14,TEXT)
-	draw_string(font,Vector2(w-47,34),"收起" if expanded else "城务",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
-	if delivery and not expanded:
-		draw_circle(Vector2(w+18,7),5.5,Color("ab442b"))
-		draw_arc(Vector2(w+18,7),5.5,0,TAU,24,GOLD,1.0,true)
-
+			draw_string(font,Vector2(67,45 if lines.size()==1 else 33+i*21),lines[i],HORIZONTAL_ALIGNMENT_LEFT,WIDTH-149.,_ribbon_size,TEXT)
+		var key := Keys.caption("wheel")
+		var kw := maxf(44.,font.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+10.)
+		draw_rect(Rect2(WIDTH-kw-16.,24,kw,27),BRASS,false,1.2)
+		draw_string(font,Vector2(WIDTH-kw-16.,43),key,HORIZONTAL_ALIGNMENT_CENTER,kw,15,TEXT)
+	draw_set_transform(Vector2(x,0))
+	if delivery:
+		draw_circle(Vector2(WIDTH+6,11),6.,RED)
+		draw_arc(Vector2(WIDTH+6,11),6.,0,TAU,24,GOLD,1.0,true)
+	draw_set_transform(Vector2.ZERO)

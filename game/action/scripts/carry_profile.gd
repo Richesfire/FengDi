@@ -1,11 +1,11 @@
 extends RefCounted
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 唯一数据源是 config/物品配置表.xlsx。换模型、配盾与招式不依赖物品编号前缀。
 const Paths := preload("res://scripts/core/game_paths.gd")
 const REACH := {"side":"switch_left", "back":"switch_up", "bow":"switch_up", "pole":"switch_up",
 		"throw":"switch_up", "crossbow":"switch_up", "waist":"switch_down", "rear":"switch_down"}
 const DESC := {
 	"side":"单手剑　四向劈刺", "back":"双手剑　四向劈刺",
-	"shield":"下滚轮切盾　格挡时按 E 盾击", "arrows":"R 切换腰侧和后腰",
 	"bow":"弓　配箭后按住左键，松开发射，右键取消",
 	"crossbow":"弩　左键装填，再按左键瞄准，松开发射",
 	"throw":"投掷　按住左键准备，松开投出，右键取消",
@@ -200,7 +200,12 @@ static func tags(id: String) -> PackedStringArray:
 
 
 static func description(id: String) -> String:
-	var body: String = DESC.get(style(id), "")
+	var motion := style(id)
+	var body: String = DESC.get(motion, "")
+	if motion == "shield":
+		body = "下滚轮切盾　格挡时按 %s 盾击" % Keys.caption("kick")
+	elif motion == "arrows":
+		body = "%s 切换腰侧和后腰" % Keys.caption("arrows")
 	if capacity(id) > 0:
 		body = "每袋 %d 支　" % capacity(id) + body
 	if accepts_shield(id) and style(id) != style(id, true):

@@ -1,4 +1,5 @@
 extends Node
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 世界常驻界面。控件与舆图同属主界面层，镜头朝向由当前观察模式提供。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Field := preload("res://scripts/ui/common/field_ink.gd")
@@ -82,7 +83,6 @@ func build(ui_layer: CanvasLayer, yaw: Callable) -> void:
 	soul_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	soul_hint.add_theme_constant_override("shadow_offset_x", 2)
 	soul_hint.add_theme_constant_override("shadow_offset_y", 2)
-	soul_hint.text = "灵魂模式 · 空格升 / Z 降 / 左键返回身体"
 	soul_hint.visible = false
 	ui_layer.add_child(soul_hint)
 
@@ -230,7 +230,7 @@ func set_region(town: Dictionary) -> void:
 func show_guide(inside: bool, guide: String, delivering: bool, expanded: bool) -> void:
 	var caption := region_name
 	if inside:
-		caption = "　J 交信" if delivering else ""
+		caption = "　%s 交信" % Keys.caption("post") if delivering else ""
 	if guide != "":
 		caption = guide if caption.is_empty() else caption + "　·　" + guide
 	if expanded:

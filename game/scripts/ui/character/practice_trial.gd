@@ -1,4 +1,5 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 演武校场。每轮一套临时行囊、角色与独立物理世界，不接触战役或存读档。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
@@ -353,12 +354,12 @@ func _input(event: InputEvent) -> void:
 	if _restarting:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F and not _pieces.is_empty() and _pickup():
+		if Keys.code(event) == KEY_F and not _pieces.is_empty() and _pickup():
 			return
 		if event.keycode == KEY_HOME:
 			_restart(mode)
 			return
-		if event.keycode == KEY_T:
+		if Keys.code(event) == KEY_T:
 			_restart((mode + 1) % MODES.size())
 			return
 	_viewport.push_input(event, true)
@@ -465,24 +466,24 @@ func _hud() -> void:
 		_text(subtitle,Vector2(center.x,50*k),mid,Ink.GOLD,0.5)
 	if _notice_time > 0.0:
 		_text(_notice,Vector2(center.x,86*k),mid,Ink.PAPER,0.5)
-	var hint := "左键蓄势，松开出招　　右键格挡 / 变招　　E 踢击"
+	var hint := "左键蓄势，松开出招　　右键格挡 / 变招　　"+Keys.caption("kick")+" 踢击"
 	if _kit.held == "crossbow":
 		hint = "左键装填　　再次按住瞄准，松开发射　　右键取消"
 	elif _kit.held in ["bow","throw"]:
-		hint = "按住左键瞄准，松开出手　　右键取消" + ("　　R 切换腰侧和后腰" if _kit.held == "bow" else "")
+		hint = "按住左键瞄准，松开出手　　右键取消" + ("　　"+Keys.caption("arrows")+" 切换腰侧和后腰" if _kit.held == "bow" else "")
 	elif _kit.shield:
-		hint += "　　举盾 + E 盾击"
+		hint += "　　举盾 + "+Keys.caption("kick")+" 盾击"
 	elif Profile.spec(_kit.current_id).get("brace",false):
-		hint += "　　V 架矛"
+		hint += "　　"+Keys.caption("technique")+" 架矛"
 	if Profile.spec(_kit.current_id).get("couch",false):
-		hint += "　　骑马加速 + V 压枪"
+		hint += "　　骑马加速 + "+Keys.caption("technique")+" 压枪"
 	if size.x < 960 and hint.length() > 39:
 		hint = hint.replace("左键蓄势，松开出招　　右键格挡 / 变招","左攻　右防")
 	if _nearby != 0 and _pieces.has(_nearby):
-		_text("F · 捡回 " + Profile.title(_pieces[_nearby].id),Vector2(center.x,size.y-98*k),mid,Ink.GOLD,0.5)
-	var second := "T 切换对手　　Home 重练　　Esc 返回演武"
+		_text(Keys.caption("interact")+" · 捡回 " + Profile.title(_pieces[_nearby].id),Vector2(center.x,size.y-98*k),mid,Ink.GOLD,0.5)
+	var second := Keys.caption("wait")+" 切换对手　　Home 重练　　Esc 返回演武"
 	if size.x >= 820:
-		second = "滚轮 换兵器 / 盾　　X 收拔　　G 放下　　F 拾取 / 上下马　　" + second
+		second = "滚轮 换兵器 / 盾　　%s 收拔　　%s 放下　　%s 拾取 / 上下马　　" % [Keys.caption("stow"),Keys.caption("drop"),Keys.caption("interact")] + second
 	_text(hint,Vector2(center.x,size.y-52*k),small,Ink.PAPER,0.5)
 	_text(second,Vector2(center.x,size.y-23*k),small,Ink.GOLD,0.5)
 	if _suspended:

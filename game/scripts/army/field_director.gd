@@ -1,4 +1,5 @@
 extends Node3D
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 野外调度。稀疏地图格及城外道路提供驻点，只有玩家周围的小队运行追逃和战斗。
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const Cities := preload("res://scripts/settlements/city.gd")
@@ -21,6 +22,7 @@ var line: Line
 var nearby := {}
 var bodies := {}
 var modes := {}
+var crests := preload("res://scripts/ui/hud/friendly_crests.gd").new()
 var prompt: Label
 var brief := preload("res://scripts/ui/hud/battle_brief.gd").new()
 var _world: Node
@@ -38,6 +40,8 @@ var _country := ""
 var _selected := ""
 var _ended := false
 var _tick := 0.0
+var _threat_post := ""
+var _threat_until := -1.0
 var _directions := {}
 var _last_revision := -1
 var _politics := -1
@@ -58,6 +62,8 @@ func setup(world: Node) -> void:
 	line = Line.new(self,_game,_hero,_surface)
 	prompt = Label.new()
 	prompt.name = "FieldOrders"
+	world.ui_layer.add_child(crests)
+	crests.setup(world,self)
 	world.ui_layer.add_child(brief)
 	world.ui_layer.add_child(prompt)
 	prompt.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -76,6 +82,8 @@ func setup(world: Node) -> void:
 
 
 func reset() -> void:
+	_threat_post = ""
+	_threat_until = -1.0
 	brief.clear()
 	for id: String in bodies.keys():
 		_unload(id)
@@ -422,8 +430,20 @@ func _advance_row(row: Dictionary, dt: float, protected: bool) -> void:
 			goal = _here
 		elif intent == "避战":
 			goal = at + _here.direction_to(at) * 36.0
+	# 有实际守军的城门将追至近处的敌队赶离城墙。不得借巡军或截击目标再次越墙。
+	var repelled := false
+	var local: Dictionary = _world.recruit_street.place
+	if protected and not local.is_empty() and _field.status(row)=="敌对" and _game.war.garrisons.has(local.id) and _field._available_guards(local.id)>0:
+		var center := Vector2(local.center.x,local.center.z)
+		var margin := maxf(absf(at.x-center.x),absf(at.y-center.y))-float(local.half)
+		if margin < 52.0 and dist<96.0:
+			repelled = true
+			intent = "避战"
+			goal = at + center.direction_to(at)*62.0
 	var best := minf(4.0 if returning else 52.0,dist if intent == "追击" else INF)
 	for other: Dictionary in nearby.values():
+		if repelled:
+			break
 		if other.id == id or other.units.is_empty() or not _field.rivals(row,other) \
 				or row.resume > _field.local_time(row.local) or other.resume > _field.local_time(other.local):
 			continue
@@ -500,11 +520,6 @@ func _show_units(dt: float, allow: bool) -> void:
 			a.march_to(pos+right*offset.x+dir*offset.y,dir,dt,_surface)
 			if hostile and a.can_engage(_hero,pursuing) and engage(id):
 				return
-			if i == 0:
-				var nameplate := "%s　%d 人 · %s" % [_field.label(row),list.size(),modes.get(id,"巡行")]
-				if focus:
-					nameplate += "\nF　交谈"
-				a.badge(nameplate,allow and dist < 94.0,COLORS[status])
 
 
 func _text(value: String) -> void:
@@ -532,12 +547,45 @@ func directory() -> Array:
 
 
 func _guide() -> String:
+	if _selected!="" and nearby.has(_selected):
+		return _field.label(nearby[_selected])+"　·　"+Keys.caption("interact")+" 交谈"
 	if _field.tracking == "" or not _field.groups.has(_field.tracking):
 		return ""
 	var row: Dictionary = _field.groups[_field.tracking]
 	var d := point(row) - _here
 	var dir: String = DIRS[posmod(roundi(d.angle() * 4.0/PI),8)]
 	return "%s　·　%s %d 米" % [_field.label(row),dir,roundi(d.length())]
+
+
+func chased_into(post: String) -> bool:
+	if post=="":
+		return false
+	if _game.active_battle or (post==_threat_post and _tick<=_threat_until):
+		return true
+	for id: String in modes:
+		if modes[id]=="追击" and nearby.has(id) and not nearby[id].units.is_empty() and _point().distance_to(point(nearby[id])) <= LOSE_SIGHT:
+			return true
+	return false
+
+
+func _gate_check(street) -> void:
+	if street.place.is_empty():
+		return
+	var post: String = street.place.get("id","")
+	var center: Vector3 = street.place.center
+	var span := maxf(absf(_here.x-center.x),absf(_here.y-center.z)) - float(street.place.half)
+	if absf(span)>35.0:
+		return
+	if _game.active_battle:
+		_threat_post = post
+		_threat_until = _tick+6.
+		return
+	# 进保护范围的前一帧记下追兵，不能让回防先清掉此次入城状态。
+	for id: String in modes:
+		if modes[id]=="追击" and nearby.has(id) and not nearby[id].units.is_empty() and _here.distance_to(point(nearby[id]))<=LOSE_SIGHT:
+			_threat_post = post
+			_threat_until = _tick+6.
+			break
 
 
 func _physics_process(delta: float) -> void:
@@ -561,6 +609,7 @@ func _physics_process(delta: float) -> void:
 		brief.step(delta,hidden or street.inside())
 	_here = _point()
 	_tick += delta
+	_gate_check(street)
 	if _game.active_battle:
 		if _game.battle.current.is_empty():
 			prompt.hide()

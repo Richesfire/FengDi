@@ -83,9 +83,11 @@ func _recruit() -> void:
 	var street := _world.recruit_street
 	var row: Dictionary = street.people[0]
 	var p: Vector3 = row.actor.global_position
-	await _stand(p+Vector3(-0.85,0,2.3),p)
+	await _stand(p+Vector3(0.,0.,-signf(p.z-_center.z)*2.3),p)
 	await _tap(KEY_F)
-	check(_world.recruit_dialog.visible,"短按优先与城内候选交谈")
+	if not check(_world.recruit_dialog.visible,"短按优先与城内候选交谈"):
+		return
+	await _click("HireSpeaker",_world.recruit_dialog)
 	await _tap(KEY_ENTER)
 	await _frames(3)
 	check(_game.armies.soldier_count()==1 and street.runners.size()==1 and _line.ranks.soldiers==0,"跑出城途中不再生成第二个士兵")
@@ -96,12 +98,12 @@ func _recruit() -> void:
 
 func _purchase() -> void:
 	await _store()
-	await _click("TradeFilter5",_book.trade)
+	await _click("TradeFilter"+str(Book.FILTERS.keys().find("mount")),_book.trade)
 	await _click("Add_cart")
 	await _click("Add_cart")
 	await _click("Complete")
 	await _store()
-	await _click("TradeFilter6",_book.trade)
+	await _click("TradeFilter"+str(Book.FILTERS.keys().find("food")),_book.trade)
 	await _click("Add_"+_game.money.food_ids()[0])
 	await _click("Complete")
 	check(_game.carts==2 and _line.waiting,"市集买车直接在城外候命")
@@ -200,9 +202,12 @@ func _interact() -> void:
 	await _tap(KEY_RIGHT)
 	await _tap(KEY_LEFT)
 	check(sheet.cargo.number==1 and sheet.cargo.visible,"方向键不换车")
+	await _settle_sides()
+	check(sheet.cargo.wings[0].position.x==0. and sheet.cargo.wings[1].position.x==sheet.cargo.SIDE and sheet.modulate.a==1.,"辎重两栏滑至最终位置")
 	var before := _game.total_load()
-	await _click("Load_"+COAT,sheet)
-	check(_game.train.quantity(1,COAT)==1 and _game.gear.bag.count(COAT)==1 and _game.train.quantity(2,COAT)==0 and is_equal_approx(_game.total_load(),before),"只放入目标车，数量与重量守恒")
+	await _shop_drag("Pack_"+COAT,"Cargo",sheet.cargo)
+	check(_game.train.quantity(1,COAT)==1 and _game.gear.bag.count(COAT)==1 and _game.train.quantity(2,COAT)==1 and is_equal_approx(_game.total_load(),before),"两车同一份货，数量与重量守恒")
+	check(not sheet.cargo.motion.moving(),"拖放同一份辎重不重播进场")
 	await _shot("WagonCargo")
 	await _tap(KEY_F)
 	check(not _world.sheet_open and _hero.is_processing_input() and not _hero.riding,"F 关闭后不误触上马")
@@ -210,14 +215,14 @@ func _interact() -> void:
 	await _stand(p+Vector3(2.3,0,-1.2),p)
 	check(_line.target()==2,"面对第二辆车")
 	await _tap(KEY_F)
-	check(sheet.cargo.visible and sheet.cargo.number==2 and not sheet.find_child("Unload_"+COAT,true,false),"第二辆车内没有第一辆车的货")
+	check(sheet.cargo.visible and sheet.cargo.number==2 and sheet.find_child("Unload_"+COAT,true,false)!=null,"第二辆车能取出第一辆车存的货")
 	await _click("Load_"+COAT,sheet)
-	check(_game.train.quantity(2,COAT)==1 and _game.train.quantity(1,COAT)==1 and _game.gear.bag.count(COAT)==0,"实点第二车装货")
+	check(_game.train.quantity(2,COAT)==2 and _game.train.quantity(1,COAT)==2 and _game.gear.bag.count(COAT)==0,"实点第二车装货")
 	await _tap(KEY_ESCAPE)
 	check(not _world.sheet_open and not _world.pause_menu.visible,"Esc 返回场景")
 	await _tap(KEY_F)
-	await _click("Unload_"+COAT,sheet)
-	check(_game.train.quantity(2,COAT)==0 and _game.gear.bag.count(COAT)==1,"原车取回")
+	await _shop_drag("Cargo_"+COAT,"Bag",sheet.cargo)
+	check(_game.train.quantity(2,COAT)==1 and _game.gear.bag.count(COAT)==1,"共用货单取回一件")
 	_game.active_battle = true
 	await create_timer(0.33).timeout
 	check(not _world.sheet_open and _line.target()==0,"进入交战后关货单")
@@ -227,8 +232,8 @@ func _interact() -> void:
 	check(sheet.cargo.visible,"解除交战后可再开车")
 	_hero.global_position += Vector3(4.0,0,0)
 	sheet._move_cargo(2,COAT,true)
-	check(not _world.sheet_open and _game.train.quantity(2,COAT)==0 and _game.gear.bag.count(COAT)==1,"离开车身旧点击不能转移货物")
-	check(_game.execute("","wear",COAT).ok,"穿回取出的衣装")
+	check(not _world.sheet_open and _game.train.quantity(2,COAT)==1 and _game.gear.bag.count(COAT)==1,"离开车身旧点击不能转移货物")
+	check(_game.gear.active_set=="war" and _game.gear.worn(COAT) and _game.gear.bag.count(COAT)==1,"出城已穿独立战装，取出的同款平民装仍是散件")
 	_ctl._apply(false,true)
 	print("[随军] 第 1 车货量 ",_game.train.quantity(1,COAT)," 第 2 车货量 ",_game.train.quantity(2,COAT))
 
@@ -291,7 +296,7 @@ func _march() -> void:
 	check(_world.sheet_open and _world.sheet_panel.cargo.number==1,"野外也能打开同一辆车")
 	await _tap(KEY_ESCAPE)
 	await _stand(_center+Vector3(0,0,1496),p)
-	check(_line.waiting and _first.global_position.z>_center.z+1500.0 and _line.target()==0,"重新进城，队伍和车停在外面")
+	check(_line.waiting and _second.global_position.z>_center.z+1500.0 and _line.target()==0 and _line.escort.car_number==1 and _line.escort.members.size()==2,"重新进城，伙伴带一车，余车留在城外")
 	await _tap(KEY_TAB)
 	check(_ctl.town_menu.expanded and not _world.sheet_open,"回城 Tab 仍然只开城务")
 	await _tap(KEY_ESCAPE)
@@ -397,15 +402,29 @@ func _travel_check() -> void:
 	await _world._travel_ll(Vector2(dest.lon,dest.lat),true)
 	await _frames(12)
 	var place := _world.recruit_street.place
-	var delta: Vector3 = _first.global_position-place.center
-	check(_line.waiting and _line.cars.size()==2 and _ctl.town().name=="栎阳" and delta.z>place.half and delta.x>20.0,"去栎阳后停靠在瓮城侧门外")
-	check(_game.train.quantity(1,COAT)==1 and _line.target()==0,"跨城保留货物，在城内仍不可打开")
+	var delta: Vector3 = _second.global_position-place.center
+	var party := _line.escort
+	check(_line.waiting and _line.cars.size()==2 and _ctl.town().name=="栎阳" and delta.z>place.half and delta.x>20.0,"去栎阳后另一辆仍候在瓮城侧门外")
+	check(_game.train.quantity(1,COAT)==1 and party.car_number==1 and party.members.size()==2 and not party.members.has("ga"),"只有两位伙伴随行，牵原车入城")
+	check(_line.ranks.companions==["ga"] and _line.ranks.soldiers==256,"城外只留将领和士兵，不重复绘制伙伴")
+	check(_first.global_position.distance_to(_hero.global_position)<13. and _line.target()==0,"伙伴车在附近但不贴身，不能远程打开")
 	var p := _first.global_position
-	await _stand(p+Vector3(2.5,0,1.0),p)
+	var side := _first.global_basis.x
+	if DisplayServer.get_name()!="headless" and _shots!="":
+		_world.world_time.advance(fposmod(680.-_world.clock_min,1440.))
+		_world._update_sun()
+	await _overview(p+Vector3.UP,Vector3(-7,3.2,8),"CompanionCart")
+	await _stand(p+side*2.2,p)
 	await _tap(KEY_F)
-	check(_world.sheet_open and _world.sheet_panel.cargo.number==1,"从新城出门找到原车")
+	if check(_world.sheet_open and _world.sheet_panel.cargo.number==1 and _world.recruit_street.inside(),"城内对准牵来的车打开辎重"):
+		check(_game.train.quantity(1,COAT)==1 and _world.sheet_panel.find_child("Unload_"+COAT,true,false)!=null,"城内可见原车队货物")
+		await _tap(KEY_ESCAPE)
+	p = _second.global_position
+	await _stand(p-_second.global_basis.x*2.2,p)
+	await _tap(KEY_F)
+	check(_world.sheet_open and _world.sheet_panel.cargo.number==2,"出门从另一辆车打开同一份货单")
 	await _click("Unload_"+COAT,_world.sheet_panel)
-	check(_game.gear.bag.count(COAT)>=1 and _game.train.quantity(1,COAT)==0,"换城后从原车实际取回同件衣物")
+	check(_game.gear.bag.count(COAT)>=1 and _game.train.quantity(1,COAT)==0,"从城外另一辆实际取回同件衣物")
 	await _tap(KEY_F)
 	print("[随军] 栎阳车位相对城心 ",delta," 货物取回数量 ",_game.gear.bag.count(COAT))
 
@@ -419,13 +438,13 @@ func _town_check() -> void:
 	var home: Vector3 = place.center
 	var half := float(place.half)
 	await _stand(home+Vector3(0,0,-half+3),home+Vector3(0,0,-60))
-	var p := _first.global_position
-	check(p.z<home.z-half-4.0 and _second.global_position.z<home.z-half-4.0 and _line.target()==0,"从另一侧出镇，车停在北街口外")
-	await _stand(p+Vector3(-2.5,0,-1.0),p)
+	var p := _second.global_position
+	check(p.z<home.z-half-4.0 and _line.escort.car_number==1 and _line.target()==0,"从另一侧出镇，余车停在北街口外")
+	await _stand(p-_second.global_basis.x*2.15,p)
 	await _tap(KEY_F)
-	check(_world.sheet_open and _world.sheet_panel.cargo.number==1,"镇外可以照常交互")
+	check(_world.sheet_open and _world.sheet_panel.cargo.number==2 and _line.escort.members.is_empty(),"离城后伙伴归队，镇外可以照常交互")
 	await _tap(KEY_ESCAPE)
 	await _stand(home+Vector3(0,0,-half-36.0),home+Vector3(0,0,-130))
 	await create_timer(1.5).timeout
-	check(not _line.waiting and _first.global_position.distance_to(p)>2.0,"往北离镇也能带走队伍")
+	check(not _line.waiting and _second.global_position.distance_to(p)>2.0,"往北离镇也能带走队伍")
 	print("[随军] 戏镇北街口 ",p-home," 离镇后车队跟进 ",_first.global_position.distance_to(p)," 米")

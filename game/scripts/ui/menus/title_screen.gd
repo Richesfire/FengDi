@@ -1,4 +1,5 @@
 extends Control
+const Keys := preload("res://scripts/input/bindings.gd")
 ## 四地风物。保留启动方式、设置共享路径和主创署名。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
@@ -40,7 +41,7 @@ func _ready() -> void:
 	_title.add_theme_constant_override("shadow_offset_y",5)
 	_place = Ink.label(_lettering, "天下之兵　｜　关中咸阳渭水之北", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
 	_build_nav()
-	_keys = Ink.label(self, "F  互动　　　　长按 Tab  轮盘　　　　城内短按 Tab  城务", 15, Color("baa989"))
+	_keys = Ink.label(self, "", 15, Color("baa989"))
 	_by = Ink.label(self, "该游戏由沙漠蝗虫牛闪闪倾情打造　｜　Godot 4.8", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)
 	_views = Control.new()
 	_views.name = "Landscapes"
@@ -137,7 +138,13 @@ func _arrange() -> void:
 	Ink.at(_by, gap, size.y - gap * .58 - h, size.x - 2*gap, h)
 
 
+func refresh_keys() -> void:
+	if is_instance_valid(_keys):
+		_keys.text = "%s  互动　　　　长按 %s  轮盘　　　　城内短按 %s  城务" % [Keys.caption("interact"),Keys.caption("wheel"),Keys.caption("wheel")]
+
+
 func _wake() -> void:
+	refresh_keys()
 	if not is_visible_in_tree():
 		Ink.cancel(_lettering)
 		return
@@ -184,6 +191,7 @@ func restore_focus() -> void:
 	if is_instance_valid(_gallery):
 		return
 	_cover(false)
+	refresh_keys()
 	nav.restore_focus()
 	_land._wake()
 
