@@ -39,7 +39,7 @@ var vsync := true
 var fps_cap := 0
 var auto_exposure := true
 var render_scale := 1.0
-var fov := 70.0
+var fov := 75.0
 var mouse_sens := 1.0
 var invert_y := false
 var master_volume := .8
@@ -76,6 +76,7 @@ var _return_focus: Control
 func setup(player_ref: Node) -> void:
 	_player = player_ref
 	if not _built:
+		add_to_group(&"player_view_settings")
 		_build()
 		_built = true
 		load_cfg()
@@ -412,8 +413,12 @@ func _apply_auto_exposure() -> void:
 
 
 func _apply_gameplay() -> void:
-	if _player != null and _player.has_method("set_gameplay"):
-		_player.call("set_gameplay", fov, mouse_sens, invert_y)
+	apply_player_view(_player)
+
+
+func apply_player_view(actor: Node) -> void:
+	if is_instance_valid(actor) and actor.has_method("set_gameplay"):
+		actor.call("set_gameplay", fov, mouse_sens, invert_y)
 
 
 func _apply_audio() -> void:
@@ -440,7 +445,7 @@ func _reset_defaults() -> void:
 	fps_cap = 0
 	auto_exposure = true
 	render_scale = 1.0
-	fov = 70.0
+	fov = 75.0
 	mouse_sens = 1.0
 	invert_y = false
 	master_volume = 0.8

@@ -1,5 +1,6 @@
 [gd_scene format=3 uid="uid://cte52xwe372tn"]
 
+[ext_resource type="PackedScene" path="res://action/scenes/player_camera.tscn" id="view_rig"]
 [ext_resource type="Script" uid="uid://dcp8bsoq8uu58" path="res://scripts/core/main.gd" id="1"]
 [ext_resource type="PackedScene" uid="uid://c8a6l7k3415d3" path="res://action/scenes/player.tscn" id="2_player"]
 
@@ -10,29 +11,7 @@ subpixel_positioning = 0
 [node name="Main" type="Node3D" unique_id=2028974128]
 script = ExtResource("1")
 
-[node name="CameraPivot" type="Node3D" parent="." unique_id=718672139]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
-
-[node name="Camera3D" type="Camera3D" parent="CameraPivot" unique_id=1447106163]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 2.255)
-
-[node name="CamDefault" type="Marker3D" parent="CameraPivot" unique_id=60566882]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35405624, 1.7939901)
-
-[node name="CamHold" type="Marker3D" parent="CameraPivot" unique_id=549280023]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.51061106, 1.5176685)
-
-[node name="RideCam" type="Marker3D" parent="CameraPivot" unique_id=112140596]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 1, 2.6302733)
-
-[node name="RideCamHold" type="Marker3D" parent="CameraPivot" unique_id=423802298]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.2, 2.2)
-
-[node name="RideCamRight" type="Marker3D" parent="CameraPivot" unique_id=1086408711]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 1, 2.6302733)
-
-[node name="RideCamHoldRight" type="Marker3D" parent="CameraPivot" unique_id=1877704692]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.2, 2.2)
+[node name="CameraPivot" parent="." unique_id=718672139 instance=ExtResource("view_rig")]
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=951741359]
 

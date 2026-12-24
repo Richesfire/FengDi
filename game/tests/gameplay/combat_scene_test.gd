@@ -80,7 +80,7 @@ func _close_combat() -> void:
 	_check(_hero.is_blocking, "按住右键回到格挡")
 	_button(false,MOUSE_BUTTON_RIGHT)
 	_front(8.0)
-	await _frame(21)
+	await _frame(83)
 	var full := float(_hero.get_node("BodyCollision").shape.height)
 	_key(KEY_Z)
 	await _frame(20)

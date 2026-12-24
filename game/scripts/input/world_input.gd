@@ -189,6 +189,6 @@ static func _target(world) -> String:
 		if piece>0:
 			return "drop/"+str(piece)
 	if world.player.riding:
-		return "riding"
+		return "dismount" if world.player._can_dismount() else "riding"
 	var target: Dictionary = world.player._find_mount_target()
 	return "mount/"+str(target.horse.get_instance_id()) if not target.is_empty() else ""

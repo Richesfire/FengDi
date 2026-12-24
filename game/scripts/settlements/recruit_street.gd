@@ -229,10 +229,11 @@ func _can_talk(row: Dictionary) -> bool:
 	var there: Vector3 = row.actor.global_position
 	var reach := REACH
 	if _hero.riding:
-		if not row.has("shop") or row.shop.role!="stable" or not is_instance_valid(_hero.mount_horse) \
-				or absf(_hero.mount_horse.speed)>0.45 or _hero.is_mounting or _hero.is_dismounting:
+		if not is_instance_valid(_hero.mount_horse) or _hero.is_mounting or _hero.is_dismounting \
+				or absf(_hero.mount_horse.speed) > 0.45 or _hero.mount_horse.is_rearing():
 			return false
-		reach = 4.5
+		if row.has("shop") and row.shop.role == "stable":
+			reach = 4.5
 		pos = _hero.mount_horse.global_position
 	if _hero.is_defeated() or absf(pos.y-there.y)>2.25 or Vector2(pos.x,pos.z).distance_squared_to(Vector2(there.x,there.z))>reach*reach:
 		return false
@@ -250,16 +251,11 @@ func _score(camera: Camera3D, at: Vector3) -> float:
 	var distance := Vector2(delta.x,delta.z).length()
 	if camera==null:
 		return distance
-	var pt := at+Vector3.UP*1.25
 	var facing := -camera.global_basis.z
 	var align := Vector2(facing.x,facing.z).normalized().dot(Vector2(delta.x,delta.z).normalized())
-	if camera.is_position_behind(pt) or (distance>1.3 and align<0.06):
+	if distance > 1.3 and align < 0.06:
 		return INF
-	var view := get_viewport().get_visible_rect().size
-	var center := camera.unproject_position(pt)-view*0.5
-	if absf(center.x)>view.x*.43 or absf(center.y)>view.y*.46:
-		return INF
-	return Vector2(center.x,center.y*0.62).length()/maxf(view.y,1.0)+distance*.009
+	return _hero.interaction_score(at, 1.83, 0.19 if _hero.riding else 0.16)
 
 
 func focus() -> Dictionary:
@@ -281,9 +277,13 @@ func focus() -> Dictionary:
 				focus_row = row
 				_nearest = i if row.has("ticket") else -1
 				_service = i if row.has("shop") else -1
-	if not focus_row.is_empty() and not _hero.riding:
-		var mount: Dictionary = _hero._find_mount_target()
-		if not mount.is_empty() and _score(camera,mount.horse.global_position)+.028<best:
+	if not focus_row.is_empty():
+		var horse_score := INF
+		if _hero.riding:
+			horse_score = _hero.dismount_score()
+		else:
+			horse_score = _hero._find_mount_target().get("score", INF)
+		if horse_score + .015 < best:
 			_nearest = -1
 			_service = -1
 			return {}
@@ -341,7 +341,7 @@ func recruit_hint() -> String:
 	if tracking != "":
 		return guide
 	var where := guide if guide != "" else "募兵　就在附近"
-	return where + ("，下马后按 %s 交谈" if _hero.get("riding") else "，走近按 %s 交谈") % Keys.caption("interact")
+	return where + ("，停马对准后按 %s 交谈" if _hero.get("riding") else "，走近按 %s 交谈") % Keys.caption("interact")
 
 
 func show_labels(enabled: bool) -> void:

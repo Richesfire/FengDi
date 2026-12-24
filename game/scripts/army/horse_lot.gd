@@ -50,11 +50,6 @@ func _spawn(ref: String, pos: Vector2) -> Horse:
 	add_child(h)
 	h.safe_margin = .05
 	h.floor_snap_length = .4
-	var sensor := h.get_node("MountArea/CollisionShape3D") as CollisionShape3D
-	var box := BoxShape3D.new()
-	box.size = Vector3(4.,2.5,4.)
-	sensor.shape = box
-	sensor.transform = Transform3D(Basis(),Vector3.UP*1.22)
 	h.global_position = _ground(pos)
 	var armor := _ledger.barding(ref,_game.gear)
 	if armor!="":

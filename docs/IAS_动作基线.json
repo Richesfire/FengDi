@@ -1,0 +1,29 @@
+{
+  "source": {
+    "动作/IAS/05_基础移动与骑乘.blend": "58fa0ec1888128ebd64f079199e11b87c0339bbdf943d26fcd2174e86b2e492b",
+    "动作/IAS/06_单手长杆_矛与盾.blend": "8668f29e6784afb336c311b586a6b58833f1de58e4fd4f6c086b96d76160b594",
+    "动作/IAS/07_双手长杆_四向劈刺.blend": "8dbe503615a55f4c46fccf9c3716969b1ae3d012f6e531b7201446b19e36fce0",
+    "动作/IAS/08_双手长枪_上下刺击.blend": "320b6caa27437a69494e4aa4eb785719c30bd3f5d7b928258323f94e529e9661",
+    "动作/IAS/14_武器与盾切换.blend": "4eb969b0293ab43360d69c8b40e475a4024adae30cc37171b3eb23d61f7f93e3",
+    "动作/IAS/15_单手剑与盾.blend": "2d603eb1df77e09b6b57d1d19b558c479fcabeb8561fe882f0f6bda9f5b14a02",
+    "动作/IAS/16_双手剑.blend": "13ad90b1c6209939086135203cd67e8dbd5d56e6a44d6ea120f74319b3b16093",
+    "动作/IAS/17_弓投与空手.blend": "8bb0d2c5eb90b40b8531b85ea1c91b67cef84f128afcac201e979f54c92aea9f",
+    "动作/IAS/18_步战与弩.blend": "e5cc6c3f9bd6ed78e78937723253893fe6cc103fa6ce2162649024b173e463f5",
+    "人物/09_游戏低模_50骨可编辑.blend": "9455ff9b291c0b1405bc508afd27bb9b9474eeffcc98ad9d08617edff0ef2adc"
+  },
+  "files": {
+    "action/assets/models/character.glb": "aa016765d606e1591b35ee8b7024f76c25b808e6cb72e62b3965c3d6167bb397",
+    "action/animations/ias_refined.res": "a51a504c55c251e2104e72fcf6e2a9c3e223f10752545003b3a4d137b95535d9",
+    "action/animations/ias_single.res": "1769ff88b6b6b03af87e52630b999e4e97f13f92a0f78d7054bf34c54518090d",
+    "action/animations/ias_extra.res": "7f65f4a4a2fb57fcd9bc3e5ee4e32381d8991feb46f5a218a3664f559ea303d5",
+    "action/animations/ias_pole.res": "a294edc6860eaf9777e632cc22f36bc6356d910bc24b0a1ba742a2f8c0de1b58",
+    "action/animations/ias_polearm.res": "22c2590660b43ad2de0ef0bcc6dd9e2529d043d66525cb27fedcc4da899823ed",
+    "action/animations/ias_lance.res": "ca79bdef686c9a76f5b0db3617250c0bcedc71353d337612ef7565b267d30c2f",
+    "action/animations/ias_combat.res": "36648e84a3bc2056712c1278e46cc308fa2b1b5e5be883691d3454613b6788c3",
+    "action/animations/switch_shield.res": "a41eb6267a64a590e0a535845fad12723ebea2ecc787882b94c92dfd9d4e331a",
+    "assets/actors/ren_study.scn": "857ab2b155db9eb05fcc2e1a86574b1d2a3047a718c35b89b667a342f3afa08a",
+    "assets/actors/ren_hands.res": "9d1b20a5a65a689aa74c2586cdd3bfe69718e4dab08b9f008121bcd6f1ad6f24",
+    "assets/carry/w_polearm_t1.res": "f325b79d7ff7247c94601552eb9cecd9b3067da9237c0376ee6cabeb274e9abf",
+    "assets/carry/w_lance_t1.res": "ac515eba47ae8ee3ce44ab325537d52701501e41c7bf7bd3e89a5e653e543cf9"
+  }
+}

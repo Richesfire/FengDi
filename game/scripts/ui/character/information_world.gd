@@ -297,7 +297,7 @@ func _town(shops: bool) -> void:
 	else:
 		var left := int(data.get("remaining",0))
 		details += "\n本轮还留 %d 时 %02d 分，招走后隔一日补员。" % [left/60,left%60]
-	var prompt := "停马或步行靠近，按 %s 交谈" if data.get("role","")=="stable" else "下马走近按 %s 交谈"
+	var prompt := "停马或步行靠近，按 %s 交谈"
 	var action: String = "取消指引" if street.tracking == data.key else "指引至" + data.ward
 	_detail(region,data.title,"%s　·　%s" % [data.ward,data.bearing],
 			[["所在街坊",data.ward],["所在城镇驻军",guard_text],["所需盘缠" if not shops else "类别",charge]],

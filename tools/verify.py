@@ -59,6 +59,7 @@ GROUPS = {
         ("pole_style_test", FRESH, "长杆"),
         ("extra_motion_test", FRESH, "弓投空手"),
         ("combat_scene_test", FRESH, "战斗实测"),
+        ("horse_guard_test", FRESH, "格挡骑乘"),
         ("combat_cycle_test", FRESH, "战斗规则"),
         ("combat_contact_test", FRESH, "实物交锋"),
         ("shield_contact_test", FRESH, "盾面"),

@@ -66,10 +66,6 @@ func _prepare_scene() -> void:
 	root.msaa_3d = Viewport.MSAA_4X
 	# 只更改演练场的灯光与马位。上马区域使用正式主场景的尺寸。
 	_scene.get_node("Horse").global_position = Vector3(9.0, 0.0, -9.0)
-	var mount := _scene.get_node("Horse/MountArea/CollisionShape3D") as CollisionShape3D
-	mount.shape = BoxShape3D.new()
-	mount.shape.size = Vector3(4.0, 2.5, 4.0)
-	mount.transform = Transform3D.IDENTITY
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("69776c")

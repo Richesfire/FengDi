@@ -57,7 +57,16 @@ func _run() -> void:
 		sk.skeleton_updated.disconnect(_observe)
 		_check(steps <= 94 and _kit.current_id == spec[1] and _kit.current_off == spec[3], "切换耗时和终点 " + str(spec))
 		_check(_kit.rig.parts.size() == rack.size() and _hero.weapon_hitbox.disabled, "挂件唯一、没有残留判定")
-		_check(_kit.rig.parts[spec[1]].transform.is_equal_approx(Transform3D.IDENTITY), "切换终点对准握持挂点")
+		var actual: Transform3D = _kit.rig.parts[spec[1]].transform
+		if spec[1] == BACK:
+			var grip := Motion.Rig.in_hand(BACK)
+			_check(grip.origin.distance_to(Vector3(.00517894, -.00297127, .0321129)) < .0001, "双手剑保留 IAS 掌内偏移")
+			_check(actual.origin.is_equal_approx(grip.origin) and actual.basis.x.angle_to(grip.basis.x) < .15, "双手剑切换后对准握点")
+			var blade: Transform3D = _hero.weapon_area.get_parent().transform * _hero.weapon_area.transform
+			_check(blade.origin.distance_to(actual.origin) < .0001 and blade.basis.z.angle_to(actual.basis.x) < .0001, "双手剑刃口与判定对齐")
+		else:
+			_check(actual.is_equal_approx(Transform3D.IDENTITY), "其他武器切换终点保持原挂点")
+			_check(_hero.weapon_area.get_parent().position.is_zero_approx(), "卸下双手剑后清除判定偏移")
 	_check(_count == 15 and _max_gap < .045 and _max_turn < deg_to_rad(8.0), "接触手掌时才换挂点")
 	print("[切换] 交接 %d 次，最大帧移 %.1f 毫米，最大角移 %.2f 度" % [_count, _max_gap * 1000.0, rad_to_deg(_max_turn)])
 	await _mixed_shield(sk)

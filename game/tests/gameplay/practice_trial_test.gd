@@ -165,6 +165,9 @@ func _enter(page: int, id: String) -> void:
 		return
 	check(trial._kit.current_id == id and trial.hero.is_on_floor() and trial.opponent.in_battle, "样品与临时行囊一致 " + id)
 	check(trial._viewport.world_3d != root.world_3d and trial._stage.get_node_or_null("AttackUp") == null, "物理空间和陪练隔离")
+	check(is_zero_approx(trial.hero.cam_pitch) and is_zero_approx(trial.hero.cam_yaw)
+			and trial.hero.camera_3d.position.is_equal_approx(trial.hero.cam_default_marker.position)
+			and trial.hero.camera_pivot.scene_file_path == "res://action/scenes/player_camera.tscn", "沿用主世界机位，未替玩家瞄准 " + id)
 
 
 func _leave() -> void:
@@ -269,7 +272,9 @@ func _spar() -> void:
 	await _steps(13)
 	check(trial.hero.melee.guarding() and is_instance_valid(gallery), "右键进格挡，不会退出预览")
 	await pointer(mid,MOUSE_BUTTON_RIGHT,false)
-	await _steps(18)
+	await _steps(54)
+	check(trial.hero.melee.guarding(), "校场松键后保持防御")
+	await _steps(23)
 	Input.action_press("move_forward")
 	await _steps(5)
 	Input.action_release("move_forward")
@@ -366,8 +371,17 @@ func _volley() -> void:
 				and trial.hero.health == trial.hero.max_health, "换场回到定靶，清掉在途箭和旧场景")
 
 
+func _aim_at_chest() -> void:
+	# 和实战一样，用鼠标将准星移向目标。校场不再按武器自动改变起始角度。
+	var actor := trial.hero as CharacterBody3D
+	var distance: float = actor.global_position.distance_to(trial.opponent.global_position)
+	var pitch := -atan2(actor.camera_pivot.global_position.y + actor.camera_3d.position.y - trial.opponent.global_position.y - 1.22, distance)
+	await move_to(Vector2(root.size) * 0.5, Vector2(actor.cam_yaw, actor.cam_pitch - pitch) / 0.002)
+
+
 func _crossbow() -> void:
 	var mid := Vector2(root.size) * 0.5
+	await _aim_at_chest()
 	await pointer(mid,MOUSE_BUTTON_LEFT,true)
 	await pointer(mid,MOUSE_BUTTON_LEFT,false)
 	await _steps(22)
@@ -396,7 +410,7 @@ func _crossbow() -> void:
 	await pointer(mid,MOUSE_BUTTON_LEFT,false)
 	await _steps(78)
 	check(trial.gear.arrow_count(trial.gear.arrow_id()) == 29, "临时行囊发射扣一箭")
-	check(trial.opponent.health < trial.opponent.maximum, "弩箭按初始准星实中十二米固定靶")
+	check(trial.opponent.health < trial.opponent.maximum, "弩箭按准星实中十二米固定靶")
 	await key(KEY_HOME)
 	await _steps(5)
 	check(trial.gear.arrow_count(trial.gear.arrow_id()) == 30 and trial._kit.ranged.loaded == "", "重练箭袋复原，弩未上弦")
@@ -429,6 +443,7 @@ func _sight_lines() -> void:
 func _shoot(kind: String) -> void:
 	var mid := Vector2(root.size) * 0.5
 	var id: String = trial._kit.current_id
+	await _aim_at_chest()
 	await pointer(mid,MOUSE_BUTTON_LEFT,true)
 	await _steps(119)
 	check(trial._kit.ranged.phase == "hold" and trial.gear.worn(id), kind + " 按住瞄准不消耗")
@@ -437,7 +452,7 @@ func _shoot(kind: String) -> void:
 	await snap("Trial-" + kind)
 	await pointer(mid,MOUSE_BUTTON_LEFT,false)
 	await _steps(88)
-	check(trial.opponent.health < trial.opponent.maximum, kind + " 初始准星实中十二米固定靶")
+	check(trial.opponent.health < trial.opponent.maximum, kind + " 按准星实中十二米固定靶")
 	if kind == "bow":
 		check(trial.gear.arrow_count(trial.gear.arrow_id()) == 29, "射出一箭")
 	else:

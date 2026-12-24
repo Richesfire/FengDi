@@ -44,7 +44,12 @@ func _raise(which: String) -> void:
 
 func _lower() -> void:
 	_button(false, MOUSE_BUTTON_RIGHT)
-	_check(not _cast(_hero, 1.33).has("shield"), "松开防守即撤去挡箭判定")
+	if _hero.melee.guarding():
+		var covered := _cast(_hero, 1.33).has("shield")
+		await _frame(54)
+		_check(_hero.melee.guarding() and _cast(_hero, 1.33).has("shield") == covered, "末姿期间盾面仍按实际方向挡箭")
+		await _frame(9)
+	_check(not _cast(_hero, 1.33).has("shield"), "开始收势撤去挡箭判定")
 	await _frame(19)
 
 

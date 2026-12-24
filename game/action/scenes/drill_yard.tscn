@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="PackedScene" path="res://action/scenes/player_camera.tscn" id="view_rig"]
 [ext_resource type="PackedScene" path="res://assets/city/cn_market_gate.glb" id="1_market_gate"]
 [ext_resource type="PackedScene" path="res://assets/city/cn_barracks.glb" id="2_barracks"]
 [ext_resource type="PackedScene" path="res://assets/city/cn_hall.glb" id="3_hall"]
@@ -50,29 +51,7 @@ shape = SubResource("FloorBounds")
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 position = Vector3(5, 12, 5)
 
-[node name="CameraPivot" type="Node3D" parent="." unique_id=1826663790]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
-
-[node name="Camera3D" type="Camera3D" parent="CameraPivot" unique_id=703011763]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 2.255)
-
-[node name="CamDefault" type="Marker3D" parent="CameraPivot" unique_id=687357667]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.66, 0.55, 2.35)
-
-[node name="CamHold" type="Marker3D" parent="CameraPivot" unique_id=1842420820]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.51061106, 1.5176685)
-
-[node name="RideCam" type="Marker3D" parent="CameraPivot" unique_id=967909044]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.9999999, 2.6302733)
-
-[node name="RideCamHold" type="Marker3D" parent="CameraPivot" unique_id=582134697]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.2, 2.2)
-
-[node name="RideCamRight" type="Marker3D" parent="CameraPivot" unique_id=582134698]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.9999999, 2.6302733)
-
-[node name="RideCamHoldRight" type="Marker3D" parent="CameraPivot" unique_id=582134699]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.20000005, 2.2)
+[node name="CameraPivot" parent="." unique_id=1826663790 instance=ExtResource("view_rig")]
 
 [node name="Player" parent="." unique_id=463884043 node_paths=PackedStringArray("camera_pivot", "camera_3d", "cam_default_marker", "cam_hold_marker", "cam_ride_marker", "cam_ride_hold_marker", "cam_ride_marker_right", "cam_ride_hold_marker_right", "mount_prompt") instance=ExtResource("player")]
 camera_pivot = NodePath("../CameraPivot")
@@ -84,12 +63,10 @@ cam_ride_hold_marker = NodePath("../CameraPivot/RideCamHold")
 cam_ride_marker_right = NodePath("../CameraPivot/RideCamRight")
 cam_ride_hold_marker_right = NodePath("../CameraPivot/RideCamHoldRight")
 position = Vector3(0, 0.025, 7)
-max_health = 100.0
 mount_prompt = NodePath("../UI/MountPrompt")
 
 [node name="Horse" parent="." instance=ExtResource("horse")]
 position = Vector3(-3.25, 0.01, 3.6)
-gallop_speed = 18.0
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=771204581]
 layer = 2

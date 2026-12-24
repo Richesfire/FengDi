@@ -22,7 +22,8 @@ const REFERENCE := {
 	"w_polearm_t1": Vector3.ZERO, "w_lance_t1": Vector3.ZERO,
 	"w_sword_t1": Vector3(.00717913,-.00622112,.03436287),
 	"w_shield_t1": Vector3.ZERO,
-	"w_greatsword_t1": Vector3(.00517894,-.00297127,.0321129),
+	# 双手剑与 IAS 参考剑的顶点原点相同，网格中没有预先烘入掌心偏移。
+	"w_greatsword_t1": Vector3.ZERO,
 	"w_bow_t1": Vector3(.00282132,-.00297121,.03211282),
 	"w_javelin_t1": Vector3(-.00282095,-.00297128,.03211296)
 }

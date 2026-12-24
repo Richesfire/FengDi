@@ -93,6 +93,8 @@ func _hands() -> void:
 	_dummy.global_position = Vector3(40, 0, 40)
 	_button(false, MOUSE_BUTTON_RIGHT)
 	await create_timer(0.6).timeout
+	_check(_hero.melee.guarding(), "松开后空手也停在防御末姿")
+	await create_timer(0.74).timeout
 	_check(_hero.kit_ready() and _gear.drawn == "empty" and _kit.rig.socket_for(SWORD) == "Hips", "依旧空手")
 
 

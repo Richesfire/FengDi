@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[node name="CameraPivot" type="Node3D" unique_id=718672139]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1447106163]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 2.255)
+near = 0.5
+far = 100000.0
+
+[node name="CamDefault" type="Marker3D" parent="." unique_id=60566882]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35405624, 1.7939901)
+
+[node name="CamHold" type="Marker3D" parent="." unique_id=549280023]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.51061106, 1.5176685)
+
+[node name="RideCam" type="Marker3D" parent="." unique_id=112140596]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 1, 2.6302733)
+
+[node name="RideCamHold" type="Marker3D" parent="." unique_id=423802298]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.2, 2.2)
+
+[node name="RideCamRight" type="Marker3D" parent="." unique_id=1086408711]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 1, 2.6302733)
+
+[node name="RideCamHoldRight" type="Marker3D" parent="." unique_id=1877704692]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.2, 2.2)

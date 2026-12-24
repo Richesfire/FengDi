@@ -38,6 +38,14 @@ var _place := "waist"
 var _off := ""
 var _owner: CharacterBody3D
 var _guard: Shield
+var transferring_main := false
+const GREAT_SWORD := "w_greatsword_t1"
+# IAS 的 MCH · 掌内定位.L 在 LeftHand 骨空间的位置（米）。
+const LEFT_PALM := Vector3(0, -0.00297127, 0.0321129)
+var _sword: Node3D
+var _home_grip := Transform3D.IDENTITY
+var _blade_root: Node3D
+var _blade_rest := Transform3D.IDENTITY
 
 
 func _guard_changed(raised: bool) -> void:
@@ -413,6 +421,13 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 			_ties(id, n)
 		if key == "crossbow":
 			crossbow(id, false)
+	_sword = parts.get(main) if main != "" and Profile.model(main) == GREAT_SWORD else null
+	if _sword:
+		_home_grip = in_hand(main)
+		if not _sk.skeleton_updated.is_connected(_align_sword):
+			_sk.skeleton_updated.connect(_align_sword)
+	elif _sk.skeleton_updated.is_connected(_align_sword):
+		_sk.skeleton_updated.disconnect(_align_sword)
 	if off != _off:
 		_off = off
 		if _owner and (_guard != null or _owner.melee.phase == "guard"):
@@ -423,6 +438,31 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 	_set_grip("GripRight", main != "" and kind != "bow", smooth)
 	if kind != "bow":
 		fetched.visible = false
+
+
+## 与 IAS 的「双手对线」一致，右掌定握点，剑柄负 X 指向左掌。
+## 只读本帧的最终骨骼，避免用上一帧挂点或把调整累加到下一帧。
+func _align_sword() -> void:
+	if transferring_main or not is_instance_valid(_sword):
+		return
+	var right := _sk.get_bone_global_pose(_sockets[HAND].bone_idx)
+	var left := _sk.get_bone_global_pose(_sockets["LeftHand"].bone_idx)
+	var axis := _home_grip.origin - right.affine_inverse() * (left * LEFT_PALM)
+	var grip := _home_grip
+	# 实战受击或混合步态时双手可能分离，此时平滑退回右手挂点，避免翻剑。
+	var span := axis.length()
+	if span > 0.06 and span < 0.18:
+		var direction := axis / span
+		var angle := grip.basis.x.angle_to(direction)
+		var weight := smoothstep(0.06, 0.09, span) * (1.0 - smoothstep(0.125, 0.18, span))
+		weight *= 1.0 - smoothstep(0.15, 0.35, angle)
+		if weight > 0.0:
+			var axis_turn := grip.basis.x.cross(direction)
+			if axis_turn.length_squared() > 1e-14:
+				grip.basis = Basis(axis_turn.normalized(), angle * weight) * grip.basis
+	_sword.transform = grip
+	if is_instance_valid(_blade_root):
+		_blade_root.transform = grip * _blade_rest
 
 
 func _set_grip(key: StringName, closed: bool, smooth: bool) -> void:
@@ -467,6 +507,14 @@ func reach(id: String) -> float:
 
 ## WeaponArea 的本地 +Z 与实物的 +X 同向，长度和格挡碰撞必须随模型一起换。
 func bind_blade(id: String, off: String, area: Area3D) -> void:
+	# 碰撞与可见剑共用同一手内变换。换回其他武器时恢复原场景轴向。
+	if is_instance_valid(_blade_root):
+		_blade_root.transform = _blade_rest
+		_blade_root = null
+	if _sword and parts.get(id) == _sword:
+		_blade_root = area.get_parent() as Node3D
+		_blade_rest = _blade_root.transform
+		_blade_root.transform = _home_grip * _blade_rest
 	var hit := area.get_node("WeaponHitbox") as CollisionShape3D
 	var shape := hit.shape as CapsuleShape3D
 	var length := reach(id)

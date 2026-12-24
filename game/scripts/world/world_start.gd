@@ -77,11 +77,12 @@ func _prepare_region() -> void:
 
 
 func _place_player(sv: Dictionary, resume: Dictionary) -> void:
-	world.settings_menu.setup(world.player if world.player != null else null)
 	world.player = world.get_node_or_null("Player")
 	if world.player == null:
 		world.player = load("res://action/scenes/player.tscn").instantiate()
 		world.add_child(world.player)
+	world.player.process_mode = Node.PROCESS_MODE_INHERIT
+	world.settings_menu.setup(world.player)
 	world.player.set("enable_world_defeat", true)
 	world.player.set("world_handles_interact", true)
 	if not world.player.is_connected("defeated", world._show_defeat):

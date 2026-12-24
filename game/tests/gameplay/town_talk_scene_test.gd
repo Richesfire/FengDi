@@ -237,6 +237,32 @@ func _horse_steps(stable: Dictionary) -> void:
 		seen[horse.horse_id] = int(seen.get(horse.horse_id,0))+1
 	check(seen.get("m1",0)==1 and seen.get("m2",0)==1 and seen.get("m3",0)==1 and not yard.claimable(_world.recruit_street.place.id).has("m3"),"同一马籍只出现一次，牵出的马不再列为可领")
 	await _tap(KEY_ESCAPE)
+	# 普通商人也能在马上对话，骑手看向对方时不能抢成下马。
+	var arms: Dictionary = street.place.shops[0]
+	var target: Vector3 = arms.at + arms.facing * 2.6
+	h.global_position = Vector3(target.x, _world._column_ground(target.x,target.z)+.06,target.z)
+	h.speed = 0.0
+	h.velocity = Vector3.ZERO
+	await _frames(20)
+	_face(arms.at)
+	_hero.cam_pitch = -.39
+	_hero.camera_pivot.rotation.x = -.39
+	await _frames(14)
+	check(street.focus().get("shop",{})==arms and _hero.town_prompt.contains("交谈"),"骑马对准普通商人")
+	await _key_state(KEY_F,true)
+	_hero.cam_pitch = -1.25
+	_hero.camera_pivot.rotation.x = -1.25
+	await _frames(9)
+	check(street.focus().is_empty() and _hero._can_dismount(), "商人身边低头看马才切换为下马")
+	await _key_state(KEY_F,false)
+	check(_hero.riding and not _hero.is_dismounting and not is_instance_valid(_book.talk), "按住 F 改看坐骑不误下马")
+	_hero.cam_pitch = -.39
+	_hero.camera_pivot.rotation.x = -.39
+	await _frames(10)
+	await _tap(KEY_F)
+	check(is_instance_valid(_book.talk) and _hero.riding and not _hero.is_dismounting,"马上按 F 交谈且不下马")
+	if is_instance_valid(_book.talk):
+		await _tap(KEY_ESCAPE)
 
 
 func _wheel_to(index: int) -> void:

@@ -32,6 +32,10 @@ const MeleeCycle := preload("res://action/scripts/melee_cycle.gd")
 var melee := MeleeCycle.new()
 var _gesture_time := 0.0
 var _manual_guard := false
+const GUARD_HOLD_SECONDS := 1.0
+var _guard_hold_left := -1.0
+const MOUNT_FACING := 0.819152 # 正前方左右各 35 度
+const DISMOUNT_PITCH := -0.92
 const Technique := preload("res://action/scripts/combat_technique.gd")
 @onready var technique := Technique.new()
 @onready var _aim_modifier := preload("res://action/scripts/combat_aim.gd").new()
@@ -196,6 +200,7 @@ var frozen_move_yaw: float = 0.0
 var head_world_yaw: float = 0.0
 var is_walking: bool = false
 var default_fov: float = 75.0
+var _look_scale := Vector2(0.002, 0.002)
 var last_anim_state: String = ""
 var initialized: bool = false
 var has_weapon: bool = true
@@ -264,6 +269,7 @@ func release_world_controls() -> void:
 	technique.stop(true)
 	melee.clear_input()
 	_manual_guard = false
+	_guard_hold_left = -1.0
 	_gesture_time = 0.0
 	if loadout:
 		loadout.interrupt_ranged(true)
@@ -530,6 +536,20 @@ func stagger(direction: Vector3, kick: bool) -> void:
 		_knock = direction * (3.2 if kick else 2.4)
 
 
+func set_gameplay(fov: float, sensitivity: float, invert_y: bool) -> void:
+	default_fov = clampf(fov, 55.0, 95.0)
+	_look_scale = 0.002 * clampf(sensitivity, 0.2, 3.0) * Vector2(1.0, -1.0 if invert_y else 1.0)
+	if camera_3d and not Keys.held("sprint"):
+		camera_3d.fov = default_fov
+
+
+func _look(relative: Vector2) -> void:
+	# 视角偏好只影响观察，出招手势继续使用原始鼠标位移。
+	cam_yaw -= relative.x * _look_scale.x
+	cam_pitch = clampf(cam_pitch - relative.y * _look_scale.y, CAM_PITCH_MIN, CAM_PITCH_MAX)
+	camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
+
+
 func _input(event: InputEvent):
 	if _defeated or world_ui_blocked:
 		return
@@ -541,12 +561,20 @@ func _input(event: InputEvent):
 			_try_technique(Keys.code(event))
 			get_viewport().set_input_as_handled()
 			return
+	# 只在按下时采一次方向。盾击、受击与弹刀结束后仍沿用这个方向。
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed \
+			and not (_manual_guard or _held_guard_during_stun) and not (loadout and loadout.held in Loadout.Ranged.TYPES):
+		_guard_hold_left = -1.0
+		if last_mouse_relative.length() > 1.0 and not (loadout and loadout.unarmed()):
+			var chosen: String = ATTACK_DIR_NAMES[_judge_mouse_dir(last_mouse_relative)]
+			block_dir_keep = "down" if chosen == "thrust" else chosen
 	if technique.busy() and event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_RIGHT:
-			_manual_guard = event.pressed
 		if technique.stance() and event.pressed:
+			# 退出架势的这次按下继续交给下方普通攻击或格挡处理。
 			technique.stop()
 		else:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_manual_guard = event.pressed
 			return
 	if loadout != null:
 		if event is InputEventKey and event.pressed and not event.echo and Keys.code(event) in [KEY_BACKSLASH, KEY_R, KEY_G]:
@@ -577,10 +605,7 @@ func _input(event: InputEvent):
 	# 下马动画期间人物不受控，但镜头仍然可以转
 	if is_dismounting:
 		if event is InputEventMouseMotion:
-			cam_yaw += -event.relative.x * 0.002
-			cam_pitch += -event.relative.y * 0.002
-			cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
-			camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
+			_look(event.relative)
 		return
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
@@ -613,10 +638,7 @@ func _input(event: InputEvent):
 			_end_free_look()
 
 	if event is InputEventMouseMotion:
-		cam_yaw += -event.relative.x * 0.002
-		cam_pitch += -event.relative.y * 0.002
-		cam_pitch = clamp(cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
-		camera_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
+		_look(event.relative)
 
 		if not is_holding_cam:
 			# 短手势累计细小鼠标样本，反向立即重置，不让早先的镜头移动带偏下一刀。
@@ -626,10 +648,6 @@ func _input(event: InputEvent):
 			mouse_move_delta = (mouse_move_delta * 0.68 + hand).limit_length(64.0)
 			last_mouse_relative = mouse_move_delta
 			_gesture_time = GESTURE_SECONDS
-			# 换防只接受明确短划。刚举盾时的惯性、细小校准和空手不会反复重置格挡。
-			if _manual_guard and melee.guarding() and melee.elapsed >= 0.12 and mouse_move_delta.length_squared() >= 225.0 \
-					and not (loadout and loadout.unarmed()):
-				_set_blocking(true)
 
 	if event is InputEventMouseButton and (is_hit_stunned() or health <= 0.0):
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -656,13 +674,36 @@ func _input(event: InputEvent):
 			_release_attack()
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if event.pressed == _manual_guard:
+			return
 		_manual_guard = event.pressed
+		# 已出手的预约仍可撤销。按住左键的早期变招沿用原有的直接衔接。
+		if not event.pressed and melee.phase == "guard" and not (lmb_held and melee.elapsed < melee.duration):
+			_guard_hold_left = GUARD_HOLD_SECONDS
+			return
 		_set_blocking(event.pressed)
 
 # ============================================================
 # 骑乘
 # ============================================================
-# 返回最近的、玩家位于其 MountArea（矩形）内的马；side=0 让 _mount 按玩家所在侧判断
+# 画面中心到目标躯干的投影距离，按视口高度归一化。骑乘镜头有额外高度。
+func interaction_score(at: Vector3, top := 1.78, radius := 0.16) -> float:
+	var camera := camera_3d
+	var dist := global_position.distance_to(at)
+	if not camera:
+		return dist
+	var head := at + Vector3.UP * top
+	if camera.is_position_behind(head):
+		return INF
+	var size := camera.get_viewport().get_visible_rect().size
+	var center := size * 0.5
+	var high := camera.unproject_position(head)
+	var low := camera.unproject_position(at + Vector3.UP * 0.75)
+	var offset := Geometry2D.get_closest_point_to_segment(center, low, high) - center
+	var score := offset.length() / maxf(size.y,1.0)
+	return score + dist * 0.009 if score <= radius else INF
+
+
 func _find_mount_target() -> Dictionary:
 	var best: Dictionary = {}
 	var best_d: float = INF
@@ -678,16 +719,16 @@ func _find_mount_target() -> Dictionary:
 			if camera_3d:
 				view_forward = -camera_3d.global_transform.basis.z
 				view_forward.y = 0.0
-			if view_forward.length_squared() > 0.0001 and view_forward.normalized().dot(to_horse.normalized()) < 0.5:   # 约 ±60°
+			if view_forward.length_squared() > 0.0001 and view_forward.normalized().dot(to_horse.normalized()) < MOUNT_FACING:
 				continue
 		var ray := PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*1.25,horse.global_position+Vector3.UP*1.15,
 				1,[get_rid(),h.get_rid()])
 		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 			continue
-		var d: float = global_position.distance_to(horse.global_position)
+		var d := interaction_score(horse.global_position, 1.72)
 		if d < best_d:
 			best_d = d
-			best = {"horse": horse, "side": 0}
+			best = {"horse": horse, "side": 0, "score": d}
 	return best
 
 ## 主世界需要区分短按交互与长按轮盘。独立动作场景仍在按下时交互。
@@ -709,13 +750,24 @@ func _try_mount():
 		_mount(target["horse"] as Node3D)
 
 func _can_dismount() -> bool:
-	if not riding or is_mounting or is_dismounting or mount_horse == null:
-		return false
-	if cam_pitch > -0.55:            # 必须低头（往下看）
-		return false
-	var tier: int = int(mount_horse.get("_gait_tier"))
-	# 0=停 1=走 2=小跑 3=疾驰：停/走/小跑都能下，疾驰不让下（会摔）
-	return tier <= 2
+	return is_finite(dismount_score())
+
+
+func dismount_score() -> float:
+	if not riding or is_mounting or is_dismounting or not is_instance_valid(mount_horse):
+		return INF
+	if cam_pitch > DISMOUNT_PITCH or mount_horse.is_rearing():
+		return INF
+	# 只在停稳或慢步、明确低头时下马。
+	if mount_horse._gait_tier > 1 or absf(mount_horse.speed) > mount_horse.walk_speed + 0.05:
+		return INF
+	# 鞍座、马颈或后背要进入画面中央。和近处行人按同一画面尺度比较。
+	var score := INF
+	# 侧看时准心在鞍翼、马镫附近，不能只测马背中线。
+	for point: Vector3 in [Vector3(0,0,-0.88), Vector3.ZERO, Vector3(0,0,0.78),
+			Vector3(0.42,0,0), Vector3(-0.42,0,0)]:
+		score = minf(score, interaction_score(mount_horse.to_global(point), 1.70, 0.22))
+	return score
 
 
 func _update_mount_prompt() -> void:
@@ -764,6 +816,8 @@ func _mount_anim_for_side(side: int) -> StringName:
 	return &"mount"   # 旧 glb 只有 mount，先回退
 
 func _mount(h: Node3D, side: int = 0):
+	# 上下马是全身动作，先退出防守，避免停留计时结束时被骑乘过渡拒绝收势。
+	release_world_controls()
 	# 有传入侧就用它；否则按玩家在马哪一侧判断（-X=左 / +X=右）
 	var approach_side: int = side
 	if approach_side == 0:
@@ -839,6 +893,7 @@ func _ground_y_at(x: float, z: float, fallback_y: float) -> float:
 func _dismount():
 	if mount_horse == null:
 		return
+	release_world_controls()
 	is_dismounting = true
 	if weapon_area:
 		weapon_area.monitoring = false
@@ -1628,9 +1683,22 @@ func _tick_melee(delta: float) -> void:
 		melee.queue(ATTACK_DIR_NAMES[_select_attack_dir()])
 	if melee.advance(delta):
 		_present_melee()
+	if _guard_hold_left >= 0.0 and melee.phase == "guard" and not _manual_guard:
+		# 须等举防结束才计时，过渡和提前松键都不吃掉这 1 秒。
+		if melee.elapsed < melee.duration:
+			return
+		if attack_sm and (String(attack_sm.get_current_node()) != melee.clip or \
+				attack_sm.get_current_play_position() + 0.0001 < attack_sm.get_current_length()):
+			return
+		_guard_hold_left -= delta
+		if _guard_hold_left <= 0.000001:
+			_guard_hold_left = -1.0
+			_set_blocking(false)
 
 
 func _present_melee(hard_start := false) -> void:
+	if melee.phase != "guard":
+		_guard_hold_left = -1.0
 	is_charging = melee.phase == "raise"
 	is_attacking = melee.phase == "swing"
 	is_blocking = melee.phase == "guard"
@@ -1892,9 +1960,6 @@ func _set_blocking(active: bool) -> void:
 		_present_melee()
 		return
 	var bare := loadout != null and loadout.unarmed()
-	if not bare and last_mouse_relative.length() > 1.0:
-		var chosen: String = ATTACK_DIR_NAMES[_judge_mouse_dir(last_mouse_relative)]
-		block_dir_keep = "down" if chosen == "thrust" else chosen
 	if melee.defend("up" if bare else block_dir_keep):
 		_guard_recoil.cancel()
 		mouse_move_delta = Vector2.ZERO
@@ -2039,6 +2104,7 @@ func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null, mo
 	if animation_tree and not animation_tree.active:
 		animation_tree.active = true
 	_release_pending = false
+	_guard_hold_left = -1.0
 	_held_guard_during_stun = _held_guard_during_stun or _manual_guard
 	_manual_guard = false
 	melee.reset()
@@ -2095,6 +2161,7 @@ func _die():
 	_update_health_bar()
 	melee.reset()
 	_manual_guard = false
+	_guard_hold_left = -1.0
 	is_charging = false
 	_release_pending = false
 	if animation_tree and not animation_tree.active:

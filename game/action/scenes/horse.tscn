@@ -9,7 +9,7 @@ radius = 0.3046875
 height = 2.7157319
 
 [sub_resource type="BoxShape3D" id="mount_area_shape"]
-size = Vector3(4.013794, 2.5, 5)
+size = Vector3(2.9, 2.25, 2.2)
 
 [node name="Horse" type="CharacterBody3D" unique_id=1985470082 groups=["horse"]]
 script = ExtResource("1_horse")
@@ -33,7 +33,7 @@ shape = SubResource("col_horse")
 collision_layer = 0
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="MountArea" unique_id=863186914]
-transform = Transform3D(0.36, 0, 0, 0, 0.36, 0, 0, 0, 0.36, 0.0068969727, 1.25, 0)
+position = Vector3(0, 1.15, 0)
 shape = SubResource("mount_area_shape")
 
 [node name="RideBone" type="BoneAttachment3D" parent="." unique_id=249432965]

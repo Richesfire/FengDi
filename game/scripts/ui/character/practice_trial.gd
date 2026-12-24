@@ -38,6 +38,7 @@ var _notice_time := 0.0
 var _old_hp := 0.0
 var _prior_mouse := Input.MOUSE_MODE_VISIBLE
 var _suspended := false
+var _interact_target := ""
 var _restarting := false
 var _previously_mounted := false
 var _refresh := 0.0
@@ -50,7 +51,9 @@ func _ready() -> void:
 	_prior_mouse = Input.mouse_mode
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.msaa_3d = get_viewport().msaa_3d
+	_viewport.scaling_3d_mode = get_viewport().scaling_3d_mode
+	_viewport.scaling_3d_scale = get_viewport().scaling_3d_scale
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(_viewport)
 	_picture = TextureRect.new()
@@ -71,8 +74,7 @@ func _ready() -> void:
 
 
 func _resize() -> void:
-	var factor := minf(1.0, 2160.0 / maxf(1.0, size.x))
-	_viewport.size = Vector2i((size * factor).round().max(Vector2(2, 2)))
+	_viewport.size = Vector2i(size.round().max(Vector2(2, 2)))
 	_overlay.queue_redraw()
 
 
@@ -88,19 +90,18 @@ func _round() -> void:
 	_stage = Yard.instantiate()
 	hero = _stage.get_node("Player")
 	hero.enable_world_defeat = true
-	var mount: CollisionShape3D = _stage.get_node("Horse/MountArea/CollisionShape3D")
-	mount.shape = BoxShape3D.new()
-	mount.shape.size = Vector3(4.0, 2.5, 4.0)
-	mount.transform = Transform3D.IDENTITY
+	hero.world_handles_interact = true
+	_interact_target = ""
 	_daylight()
 	_viewport.add_child(_stage)
 	hero.get_node("PlayerHUD").hide()
 	hero.enable_loadout()
-	# 从右肩观察，给手上兵器和背负兵器让出视线。初始远射机位对准十二米处胸口。
+	# 与主世界共用玩家相机和操作偏好，入场与换武器均保留玩家的默认视线。
+	var prefs := get_tree().get_first_node_in_group(&"player_view_settings")
+	if prefs:
+		prefs.apply_player_view(hero)
+		preload("res://scripts/world/world_sky.gd").apply_exposure(hero.camera_3d, prefs.auto_exposure, OS.get_cmdline_user_args())
 	var ranged := Profile.kind(item) in Fighter.Shot.TYPES
-	hero.cam_pitch = -0.093 if ranged or mode == 3 else -0.23
-	hero.cam_yaw = 0.055 if ranged or mode == 3 else 0.0
-	hero.camera_pivot.rotation = Vector3(hero.cam_pitch,hero.cam_yaw,0.0)
 	_kit = hero.loadout
 	gear = Gear.new()
 	if not gear.setup(null):
@@ -147,7 +148,11 @@ func _round() -> void:
 	opponent.global_position = Vector3(0, 0, hero.position.z - distance)
 	opponent.face(Vector2.DOWN, 1.0)
 	_old_hp = opponent.health
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _suspended:
+		_stage.process_mode = Node.PROCESS_MODE_DISABLED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_overlay.queue_redraw()
 
 
@@ -338,6 +343,16 @@ static func _floor(_x: float, _z: float) -> float:
 	return 0.0
 
 
+func _interaction() -> String:
+	var drop := _drops.nearest(_pieces) if not _pieces.is_empty() else 0
+	if drop > 0:
+		return "item/" + str(drop)
+	if hero.riding:
+		return "dismount" if hero._can_dismount() else ""
+	var target: Dictionary = hero._find_mount_target()
+	return "" if target.is_empty() else "mount/" + str(target.horse.get_instance_id())
+
+
 func _input(event: InputEvent) -> void:
 	if is_queued_for_deletion() or not is_visible_in_tree():
 		return
@@ -347,15 +362,25 @@ func _input(event: InputEvent) -> void:
 		return
 	if _suspended:
 		if event is InputEventMouseButton and event.pressed:
-			_suspended = false
-			_stage.process_mode = Node.PROCESS_MODE_INHERIT
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_resume_trial()
 		return
 	if _restarting:
 		return
+	if event is InputEventKey and Keys.code(event) == KEY_F:
+		# 与实战相同，松开时确认仍对着按键时的目标，避免连按和交互穿透。
+		if not event.echo:
+			if event.pressed:
+				_interact_target = _interaction()
+			else:
+				var target := _interact_target
+				_interact_target = ""
+				if target != "" and target == _interaction():
+					if target.begins_with("item/"):
+						_pickup()
+					else:
+						hero.interact_mount()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if Keys.code(event) == KEY_F and not _pieces.is_empty() and _pickup():
-			return
 		if event.keycode == KEY_HOME:
 			_restart(mode)
 			return
@@ -366,11 +391,25 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and is_instance_valid(hero):
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(hero):
+		return
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_interact_target = ""
 		_suspended = true
 		hero.release_world_controls()
 		_stage.process_mode = Node.PROCESS_MODE_DISABLED
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and _suspended:
+		_resume_trial()
+
+
+func _resume_trial() -> void:
+	if not is_visible_in_tree() or is_queued_for_deletion() or not is_instance_valid(_stage):
+		return
+	_suspended = false
+	if not _restarting:
+		_stage.process_mode = Node.PROCESS_MODE_INHERIT
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func close() -> void:
@@ -466,7 +505,7 @@ func _hud() -> void:
 		_text(subtitle,Vector2(center.x,50*k),mid,Ink.GOLD,0.5)
 	if _notice_time > 0.0:
 		_text(_notice,Vector2(center.x,86*k),mid,Ink.PAPER,0.5)
-	var hint := "左键蓄势，松开出招　　右键格挡 / 变招　　"+Keys.caption("kick")+" 踢击"
+	var hint := "左键蓄势，松开出招　　右键锁向格挡　　"+Keys.caption("kick")+" 踢击"
 	if _kit.held == "crossbow":
 		hint = "左键装填　　再次按住瞄准，松开发射　　右键取消"
 	elif _kit.held in ["bow","throw"]:
@@ -478,7 +517,7 @@ func _hud() -> void:
 	if Profile.spec(_kit.current_id).get("couch",false):
 		hint += "　　骑马加速 + "+Keys.caption("technique")+" 压枪"
 	if size.x < 960 and hint.length() > 39:
-		hint = hint.replace("左键蓄势，松开出招　　右键格挡 / 变招","左攻　右防")
+		hint = hint.replace("左键蓄势，松开出招　　右键锁向格挡","左攻　右防")
 	if _nearby != 0 and _pieces.has(_nearby):
 		_text(Keys.caption("interact")+" · 捡回 " + Profile.title(_pieces[_nearby].id),Vector2(center.x,size.y-98*k),mid,Ink.GOLD,0.5)
 	var second := Keys.caption("wait")+" 切换对手　　Home 重练　　Esc 返回演武"

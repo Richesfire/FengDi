@@ -47,6 +47,8 @@ def export(arm, body, name, animated=False):
         export_anim_single_armature=True, export_frame_range=False, export_force_sampling=True,
         export_anim_slide_to_zero=False, export_optimize_animation_size=True,
         export_rest_position_armature=True, export_skins=True, export_apply=False,
+        # 战马控制器留在 Blender，游戏只接收原有的变形骨和采样结果。
+        export_def_bones=bool(animated and arm.name == "ma" and arm.get("战马控制版")),
         export_vertex_color="NONE", export_tangents=True, export_influence_nb=4,
         export_all_influences=False, export_leaf_bone=False, export_morph=False)
 

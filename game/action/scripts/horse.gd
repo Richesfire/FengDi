@@ -49,6 +49,11 @@ var steer_locked: bool = false   # 下马动画期间锁定 A/D 转向
 
 var _ap: AnimationPlayer
 var _last_gait: String = ""
+var _rearing := false
+var _blocked_front := Vector3.ZERO
+const MOUNT_RADIUS := 1.65
+const WALL_DOT := 0.64
+const REAR_SPEED := 0.45
 var _gait_tier: int = 0
 var _gaits := ["idle", "walk", "trot", "gallop", "walk_back", "turn_in_place_left", "turn_in_place_right"]
 
@@ -78,12 +83,17 @@ func _ready() -> void:
 		for g in _gaits:                      # 步态动画需要循环
 			if _ap.has_animation(g):
 				_ap.get_animation(g).loop_mode = Animation.LOOP_LINEAR
+		_ap.animation_finished.connect(_animation_finished)
 		_play("idle")
-	# 转向动画用的第二播放器：共享 glb 的动画库；放在 Model 之后，覆盖步态里同名骨骼(脖子)的轨道
+	# 第二播放器在 Model 之后只覆盖脖子转向。
 	_turn_ap = get_node_or_null("TurnPlayer")
 	if _ap and _turn_ap:
-		for lib in _ap.get_animation_library_list():
-			_turn_ap.add_animation_library(String(lib), _ap.get_animation_library(lib))
+		# 只裁剪独立的转头副本，避免破坏其他马共用的原动作。
+		var turns := AnimationLibrary.new()
+		for key in ["turn_left", "turn_right"]:
+			if _ap.has_animation(key):
+				turns.add_animation(key, _ap.get_animation(key).duplicate())
+		_turn_ap.add_animation_library(&"", turns)
 		# 轨道路径相对 glb 根（如 metarig/Skeleton3D:...），必须让 TurnPlayer 从同一个根解析
 		_turn_ap.root_node = _turn_ap.get_path_to(_ap.get_node(_ap.root_node))
 		# 顺序：步态在物理帧应用、转向在空闲帧应用（空闲晚于物理）→ 转向的骨骼覆盖步态
@@ -93,13 +103,63 @@ func _ready() -> void:
 			if _turn_ap.has_animation(a):
 				_strip_turn_tracks(_turn_ap.get_animation(a))
 				_turn_ap.get_animation(a).loop_mode = Animation.LOOP_NONE
-		# 一开始就停在「中位」：让这 4 根骨骼始终由 TurnPlayer 控制
+		# 一开始就停在「中位」：让颈部骨骼由 TurnPlayer 控制
 		if _turn_ap.has_animation("turn_left"):
 			_turn_ap.play("turn_left")
 			_turn_ap.speed_scale = 0.0
 
 func can_mount(body: Node3D) -> bool:
-	return visible and not has_rider and (not led or absf(speed)<.12) and mount_area!=null and mount_area.overlaps_body(body)
+	if not visible or has_rider or _rearing or (led and absf(speed) >= .12) or not mount_area or not mount_area.overlaps_body(body):
+		return false
+	var p := to_local(body.global_position)
+	return absf(p.y) <= 1.0 and Vector2(p.x,p.z).length_squared() <= MOUNT_RADIUS * MOUNT_RADIUS + 0.0001
+
+
+func is_rearing() -> bool:
+	return _rearing
+
+
+func _animation_finished(clip: StringName) -> void:
+	if clip == &"rear" and _rearing:
+		_rearing = false
+		_last_gait = ""
+		if _turn_ap and _turn_ap.has_animation("turn_left"):
+			_switch_turn(-1)
+			_turn_dir = 0
+
+
+func _front_wall() -> Vector3:
+	var forward := -global_basis.z
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		var normal := hit.get_normal()
+		if absf(normal.y) > 0.35 or -forward.dot(normal) < WALL_DOT:
+			continue
+		# 排除骑手、行人和其他马匹，允许静态墙、城门及地形碰撞。
+		if hit.get_collider() is StaticBody3D or hit.get_collider() is CSGShape3D or hit.get_collider() == null:
+			return normal
+	return Vector3.ZERO
+
+
+func _stop_at_wall(normal: Vector3) -> void:
+	var impact := speed
+	speed = 0.0
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_gait_tier = 0
+	# 贴墙连续按前进只触发一次。缓慢顶墙直接收步。
+	_blocked_front = normal
+	if impact < REAR_SPEED or not _ap or not _ap.has_animation("rear"):
+		_update_gait()
+		return
+	_rearing = true
+	_turn_dir = 0
+	_turn_t = 0.0
+	if _turn_ap:
+		_turn_ap.stop(true)
+	_ap.speed_scale = 1.0
+	_ap.play(&"rear", 0.10)
+	_last_gait = "rear"
 
 
 func lead_to(point: Vector3, direction: Vector2, pace: float, dt: float) -> void:
@@ -142,6 +202,17 @@ func _physics_process(delta: float) -> void:
 	if _can_control():
 		fwd = Input.get_axis("move_back", "move_forward")
 		turn = 0.0 if steer_locked else Input.get_axis("move_left", "move_right")
+	if _rearing:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y = -0.2 if is_on_floor() else velocity.y - gravity * delta
+		move_and_slide()
+		return
+	if _blocked_front != Vector3.ZERO:
+		if fwd <= 0.01 or global_basis.z.dot(_blocked_front) < WALL_DOT or not test_move(global_transform, -global_basis.z * 0.07):
+			_blocked_front = Vector3.ZERO
+		else:
+			fwd = 0.0
 	_walk_mode = has_rider and rider != null and bool(rider.get("is_walking"))
 	_update_speed(fwd, delta)
 	_update_gravity(delta)
@@ -151,12 +222,16 @@ func _physics_process(delta: float) -> void:
 	else:
 		_play_jump()   # 空中：只播跳跃动画，且不能转向
 	move_and_slide()
+	if has_rider and not steer_locked and speed > 0.0 and is_on_floor() and is_on_wall():
+		var normal := _front_wall()
+		if normal != Vector3.ZERO:
+			_stop_at_wall(normal)
 
 func _process(delta: float) -> void:
 	_update_turn_head(delta)
 
 func _update_turn_head(delta: float) -> void:
-	if _turn_ap == null or _turn_ap.current_animation == "":
+	if _rearing or _turn_ap == null or _turn_ap.current_animation == "":
 		return
 	var turn: float = 0.0
 	if _can_control():

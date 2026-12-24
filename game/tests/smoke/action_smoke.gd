@@ -2,7 +2,6 @@ extends Node3D
 ## 沙盒专用：`--shot=路径@延迟` 截图；`--smoke` 自动验证 IAS 的核心能力。
 
 func _ready() -> void:
-	_enlarge_mount_areas()
 	var args := OS.get_cmdline_user_args()
 	if args.has("--test-quickraise"):
 		_test_quick_raise()
@@ -21,18 +20,6 @@ func _ready() -> void:
 			get_viewport().get_texture().get_image().save_png(path)
 			print("[沙盒截图] ", path)
 			get_tree().quit()
-
-
-## 马的 MountArea 带 0.36 缩放（shape 4.01×2.5×5 实际只有 1.44×0.9×1.8）→ 换大盒子
-func _enlarge_mount_areas() -> void:
-	for h in get_tree().get_nodes_in_group("horse"):
-		for c in (h as Node).find_children("*", "CollisionShape3D", true, false):
-			var cs := c as CollisionShape3D
-			if cs.get_parent() is Area3D:
-				var box := BoxShape3D.new()
-				box.size = Vector3(12.0, 4.0, 12.0)
-				cs.shape = box
-				cs.transform = Transform3D(Basis(), Vector3.ZERO)
 
 
 func _mouse(btn: MouseButton, down: bool) -> void:
@@ -130,7 +117,10 @@ func _smoke() -> void:
 		if riding:
 			hit = await _mounted_attack_hits(player, enemy)
 		# ⑤ 下马
-		player.set("cam_pitch", -0.75)
+		player.set("cam_pitch", -1.15)
+		var pivot := player.get("camera_pivot") as Node3D
+		pivot.rotation.x = -1.15
+		await get_tree().physics_frame
 		_key(KEY_F, true)
 		await get_tree().create_timer(0.12).timeout
 		_key(KEY_F, false)

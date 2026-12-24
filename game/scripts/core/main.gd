@@ -140,6 +140,11 @@ var _flags := {}                    # 上面参数的集合，避免逐帧 OS.ge
 
 
 func _ready() -> void:
+	# 标题页只在进场时释放鼠标。校场拥有自己的玩家和输入焦点。
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var waiting_player := get_node_or_null("Player")
+	if waiting_player:
+		waiting_player.process_mode = Node.PROCESS_MODE_DISABLED
 	if not WorldPackage.restore():
 		get_tree().quit(1)
 		return
@@ -306,16 +311,6 @@ func _spawn_horse_beside() -> void:
 		if not is_nan(ground):
 			pos.y = ground + 0.3
 	h.global_position = pos
-	# 马的 MountArea 节点带 0.36 缩放（shape 4.01×2.5×5 实际只有 1.44×0.9×1.8）
-	for a in h.find_children("*", "Area3D", true, false):
-		(a as Area3D).scale = Vector3.ONE
-	for c in h.find_children("*", "CollisionShape3D", true, false):
-		var cs := c as CollisionShape3D
-		if cs.get_parent() is Area3D:
-			var box := BoxShape3D.new()
-			box.size = Vector3(4.0, 2.5, 4.0)
-			cs.shape = box
-			cs.transform = Transform3D(Basis(), Vector3.ZERO)
 	if campaign and field_column:
 		remounts = HorseLot.new()
 		remounts.name = "Remounts"
@@ -1108,9 +1103,6 @@ func _process(delta: float) -> void:
 		_diagnostics.tick(delta, state == St.GAME and (boot_layer == null or not boot_layer.visible), get_tree())
 	if tab.pending:
 		tab.tick(Time.get_ticks_msec(), _can_wheel())
-	# 主菜单里鼠标必须可见（IAS 的 player.gd 在 _ready 里会把鼠标捕获走）
-	if state == St.MENU and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if sky != null:
 		sky.follow_camera(_cam, terrain)
 	if state == St.GAME and boot_layer == null and not _traveling:

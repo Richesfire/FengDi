@@ -388,6 +388,7 @@ func _can_reach_shield() -> bool:
 
 
 func _sync_action() -> void:
+	rig.transferring_main = _main != null
 	var r := _main if _main else _off
 	if not r:
 		action = ""
