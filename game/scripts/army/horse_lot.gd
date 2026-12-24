@@ -29,6 +29,7 @@ func setup(world: Node) -> void:
 	var riding := world.get_node_or_null("Horse") as Horse
 	if riding:
 		riding.horse_id = _ledger.selected
+		riding.set_meta("mount_title",_title(_ledger.selected))
 		horses[_ledger.selected] = riding
 	sync_armor()
 
@@ -41,11 +42,17 @@ func sync_armor() -> void:
 			h.apply_barding(next)
 
 
+func _title(ref: String) -> String:
+	var item: String = _ledger.records.get(ref,{}).get("item","")
+	return _game.market.animals.get(item,{}).get("name","坐骑")
+
+
 func _spawn(ref: String, pos: Vector2) -> Horse:
 	if horses.has(ref):
 		return horses[ref]
 	var h := HORSE.instantiate() as Horse
 	h.horse_id = ref
+	h.set_meta("mount_title",_title(ref))
 	h.name = "RiderHorse_"+ref
 	add_child(h)
 	h.safe_margin = .05

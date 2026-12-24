@@ -88,6 +88,10 @@ func _talk_by_icon(cards, ix: int, who: Dictionary, chamber: bool, shot: String)
 	check((inside.hall.has_node("Solid_Bed") and inside.hall.has_node("LampA"))==chamber,"本人在所在房间，前堂与客房分开")
 	if chamber:
 		check(inside.private_guest.bed==who.bed and inside.residents.size()==1 and inside.hall.has_node("Lodger"),"单独客房只接待该铺位的人")
+	await create_timer(.67).timeout
+	check(inside.visitor.visible and inside._stage.get_camera_3d()==inside._eye,"交谈沿用室内第三人称")
+	if chamber:
+		check(inside._eye.position.z<inside.point("Exit").z and inside._eye.position.z>inside.visitor.position.z,"客房取景留在门内、玩家身后")
 	if shot!="":
 		await _shot(shot)
 	await _tap(KEY_ESCAPE)
@@ -172,6 +176,8 @@ func _tavern(wine: Array) -> void:
 	await _person(r,guest.id)
 	if not check(is_instance_valid(_book.talk) and _book.talk.subject.id==guest.id,"F 只对选中的伙伴说话"):
 		return
+	await create_timer(.82).timeout
+	check(r.visitor.global_basis.z.normalized().dot(r.visitor.global_position.direction_to(_book.talk.actor.global_position))>.98,"室内从侧面开口，双方自然转身相向")
 	await _shot("GuestConversation")
 	await _click("Talk_meet")
 	check(_game.visitor(_ctl.town().id).known,"结识")

@@ -65,7 +65,13 @@ var can_attack: bool = true
 var is_blocking: bool = false
 var is_attacking: bool = false
 var is_dying: bool = false
+@export var opponent_title := "陪练"
 var _dead: bool = false
+
+
+func sight_name() -> String:
+	return opponent_title
+
 var _aggro: bool = false
 var _attack_dir: String = "thrust"
 var _block_dir: String = "left"
@@ -842,7 +848,10 @@ func take_damage(amount: float, _attack_dir_from_attacker: String = "", source: 
 	technique.stop(true)
 	melee.reset()
 	_rest = 0.0
+	var before := health
 	health = maxf(health - amount, 0.0)
+	if source and source.is_in_group("player") and source.has_method("report_strike"):
+		source.report_strike(sight_name(),before-health,health<=0.0,source.get("blunt")==true)
 	HitBlood.burst(self, source, amount)
 	_update_health_bar()
 	if health <= 0.0:

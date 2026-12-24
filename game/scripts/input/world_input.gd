@@ -20,6 +20,7 @@ static func route(world, e: InputEvent) -> void:
 			world.sheet_panel._division_name.release_focus()
 			world.get_viewport().set_input_as_handled()
 		return
+	if world.map_open and e is InputEventKey and world.atlas.toolbar.editing(e): return
 	if (world.tab.pending or world.tab.active) and world.tab.handle(e, Time.get_ticks_msec()):
 		world.get_viewport().set_input_as_handled()
 		return

@@ -162,6 +162,7 @@ func _ready() -> void:
 	_flags = options.flags
 	atlas.configure(_player_lonlat, _flags, _argv, options.fresh)
 	atlas.travel_requested.connect(_travel_ll)
+	atlas.close_requested.connect(_close_map)
 	atlas.message_requested.connect(toast)
 	# 诊断用：--tick=N 改物理步频、--fpscap=N 改渲染上限。
 	# 用来在真机上做「同一次转弯、两个步频」的 A/B，不改 project.godot。
@@ -352,6 +353,7 @@ func _build_ui() -> void:
 	hud.name = "WorldHUD"
 	add_child(hud)
 	hud.build(ui_layer, _cam_yaw)
+	hud.guidance = atlas.marks
 
 	atlas.build_panel(ui_layer)
 	# 右划信息页，菜单和快捷键共用真实名册。
@@ -568,7 +570,6 @@ func _do_wait(hours: int) -> void:
 		recruit_street.move_runners(float(hours) * 60.0 / WorldTime.RATE)
 		recruit_street.sync()
 	_update_sun()
-	_update_hud()
 	hud.refresh_minimap(true)
 	var notes := PackedStringArray(["%s %d 小时" % [activity, hours]])
 	var gain := float(player.get("health")) - before
@@ -941,7 +942,7 @@ func _open_map() -> void:
 	_short_interact = false
 	if player != null:
 		player.set("world_ui_blocked", true)
-	atlas.places.apply_owners(campaign.war.garrisons)
+	atlas.context(campaign.war,_march_km_per_day(),campaign.active_battle)
 	atlas.open(_player_lonlat())
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for part in hud.hide_for_map() + [_army_status]:
@@ -985,6 +986,7 @@ func _close_map() -> void:
 		if is_instance_valid(part):
 			part.modulate.a = 1.0
 	_map_hud.clear()
+	hud.refresh_minimap(true)
 	if recruit_street != null:
 		recruit_street.show_labels(true)
 	# 回到游戏就把鼠标锁回去，否则关图后摄像机不跟鼠标
@@ -1013,11 +1015,11 @@ func _travel_ll(ll: Vector2, from_place := false) -> void:
 	world_time.advance(route.days * WorldTime.DAY)
 	_exit_soul()
 	route.arrive(terrain, _stream_tiles, player, options.up)
+	atlas.marks.arrived(ll)
 	_refresh_region(true, true)
 	boot_layer.set_message("正在抵达……")
 	boot_layer.set_progress(0.9)
 	await get_tree().process_frame
-	_update_hud()
 	_update_sun()
 	hud.refresh_minimap(true)
 	toast("行 %s，历时 %s" % [distance,duration])
@@ -1133,10 +1135,6 @@ func _process(delta: float) -> void:
 				remounts.tick(delta)
 			if ground_items != null:
 				ground_items.tick(delta, allow and recruit_street._nearest < 0 and recruit_street._service < 0 and (field_column == null or field_column._shown == 0))
-			var inside := recruit_street.inside()
-			hud.show_guide(inside and journey != null, recruit_street.guide if inside else "",
-					inside and campaign.job.get("to") == recruit_street.place.get("id"),
-					journey != null and journey.town_menu.expanded)
 	if sheet_open and army_sheet.visible:
 		_refresh_army_sheet()
 	_clock_acc += delta
@@ -1147,7 +1145,6 @@ func _process(delta: float) -> void:
 		sheet_panel.refresh()
 	_update_hud()
 	_update_sun()
-	hud.refresh_minimap()
 	_rescue()
 
 
@@ -1235,8 +1232,7 @@ func _update_hud() -> void:
 	if hud == null or terrain == null:
 		return
 	var start := _diagnostics.begin_hud() if _diagnostics != null else 0
-	var pos := _soul_pos if _soul else (player.global_position if player != null else Vector3.ZERO)
-	hud.update_readout(_clock_text(), pos, _stream_tiles)
+	hud.refresh_minimap()
 	if _diagnostics != null:
 		_diagnostics.end_hud(start)
 

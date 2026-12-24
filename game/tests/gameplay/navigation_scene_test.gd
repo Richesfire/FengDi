@@ -110,8 +110,11 @@ func _run() -> void:
 	_book = _ctl.book
 	_game = _world.campaign
 	_hero = _world.player
-	await _click("Origin1",_world.recruit_dialog)
-	await _click("ConfirmOrigin",_world.recruit_dialog)
+	# 新局退出加载层时，视口还要结算一次出身面板的尺寸和焦点。
+	await _frames(6)
+	if not await _click("Origin1",_world.recruit_dialog) or not await _click("ConfirmOrigin",_world.recruit_dialog):
+		quit(1)
+		return
 	await create_timer(0.9).timeout
 	check(_game.money.gold == 1000 and _game.gear.active_set=="civil" and _game.gear.worn("qin_body_t1") and _hero.loadout.current_id=="", "军户入城穿布衣，盘缠一千钱")
 	var saved := _game.gear.snapshot()
@@ -163,6 +166,7 @@ func _run() -> void:
 	check(_world.map_open and _hero.world_ui_blocked and not town.visible, "向下地图")
 	await _camera_enter(false,source)
 	await _shot("Map")
+	await _atlas_checks()
 	await _mouse(MOUSE_BUTTON_WHEEL_UP,Vector2(600,350))
 	await _tap(KEY_BACKSLASH)
 	check(_game.gear.snapshot() == saved, "地图滚轮与快捷键不改装备")
@@ -190,6 +194,94 @@ func _run() -> void:
 	print("[导航] 核对 ",_checks," 项，失败 ",_errors)
 	print("[导航] ", "PASS" if _errors == 0 else "FAIL")
 	quit(0 if _errors == 0 else 1)
+
+
+func _atlas_checks() -> void:
+	var atlas := _world.atlas
+	var ui := atlas.toolbar
+	var posts := atlas.marks
+	check(not atlas.city_panel.visible and posts.active.is_empty(),"开图只看当前位置")
+	var hot := InputEventKey.new()
+	hot.keycode=KEY_F
+	hot.physical_keycode=KEY_F
+	hot.ctrl_pressed=true
+	hot.pressed=true
+	Input.parse_input_event(hot)
+	await _frames(2)
+	hot = hot.duplicate()
+	hot.pressed=false
+	Input.parse_input_event(hot)
+	await _frames(20)
+	check(ui.query.has_focus() and ui.drawer.visible,"组合键打开寻地")
+	await _tap(KEY_M)
+	check(_world.map_open,"编辑地名时不触发收图")
+	ui.query.text="洛阳"
+	ui.refresh()
+	if not check(ui.rows.size()>0 and ui.rows[0].name=="雒阳","按常用字找到古地名"):
+		ui.fold()
+		return
+	var id: String = ui.rows[0].id
+	await _click("Result0",ui)
+	await _frames(25)
+	check(atlas.destination.selected.get("id")==id and not atlas.destination._route_blocked,"选择真实聚落与行程")
+	await _shot("AtlasPlace")
+	await _click("Save",atlas.city_panel)
+	await _click("Guide",atlas.city_panel)
+	check(posts.saved.size()==1 and posts.active.get("id")==id,"收藏和导航相互独立")
+	var copy := preload("res://scripts/ui/map/march_marks.gd").new()
+	copy.restore(JSON.parse_string(JSON.stringify(_world._save_snapshot().cartography,"",true,true)))
+	check(copy.saved==posts.saved and copy.active==posts.active,"单独读回本战役的地标和目标")
+	copy.restore({"marks":[3,null,{"x":310.0,"y":1.0}],"active":true})
+	check(copy.saved.is_empty() and copy.active.is_empty(),"不合法的坐标和类型被隔离")
+	copy.restore({})
+	check(copy.active.is_empty(),"旧档不带入别的战役目标")
+	await _click("地标",ui)
+	check(ui.rows.size()==1,"地标可回访")
+	await _click("势力",ui)
+	await _frames(20)
+	check(ui.rows.size()==_game.war.states.size() and ui.political,"势力名册来自当前战役")
+	await _shot("AtlasStates")
+	await _click("山川",ui)
+	await _click("归位",ui)
+	await _frames(25)
+	check(not atlas.city_panel.visible and not ui.drawer.visible and atlas.map_center.distance_to(atlas.destination.origin)<.001,"归位并收拢地志")
+	await _shot("AtlasTrail")
+	if not _shots.is_empty() and DisplayServer.get_name()!="headless":
+		atlas._zoom_at(210.,Vector2(root.size)*.5)
+		var detail_start := Time.get_ticks_msec()
+		while Time.get_ticks_msec()-detail_start<9000:
+			await process_frame
+			if atlas.relief._fade>=.999:break
+		print("[舆图] 近景等待 ",Time.get_ticks_msec()-detail_start,"ms，融合 ",atlas.relief._fade,"，可见 ",atlas._settle_vis.size(),"，倍率 ",atlas.map_zoom,"，任务 ",atlas.relief._job,"，稳定 ",atlas.relief._quiet)
+		check(atlas.relief._fade>=.99 and not atlas._settle_vis.is_empty(),"高倍图完成实景高程采样并保留近处聚落")
+		await _shot("AtlasClose")
+		atlas._zoom_at(16.,Vector2(root.size)*.5)
+		await _frames(4)
+	await _tap(KEY_TAB)
+	await _frames(4)
+	check(not _world.map_open and _world.hud.hud_minimap.goal.length()>1000,"导航送到野外小地图")
+	var mini := _world.hud.hud_minimap
+	var heading := Vector2.UP.rotated(-mini._yaw)
+	var far_point := mini.project_offset(heading*mini._span)
+	var near_point := mini.project_offset(-heading*mini._span)
+	check(absf(far_point.x-mini.CENTER.x)<.01 and far_point.y<mini.CENTER.y,"镜头朝向始终投到前方")
+	check(far_point.distance_to(mini.CENTER)<near_point.distance_to(mini.CENTER),"倾斜投影近大远小")
+	check(((mini.project_offset(mini.goal)-mini.CENTER)/mini.RADII).length()<=1.001,"远处目标留在边缘")
+	check(mini._opacity(mini.CENTER)==1 and mini._opacity(mini.CENTER+mini.RADII*Vector2.RIGHT)==0,"图记边缘透明")
+	await _shot("FieldTrail")
+	await _tap(KEY_M)
+	await _frames(45)
+	await _tap(KEY_DELETE)
+	check(not atlas.has_pin and posts.saved.size()==1,"撤旗保留收藏")
+	var point := Vector2(root.size)*Vector2(.56,.64)
+	await _mouse(MOUSE_BUTTON_RIGHT,point)
+	check(atlas.has_pin and atlas._lonlat_to_screen_off(atlas.pin_ll,0).distance_to(point)<1,"右键标记与投影一致")
+	posts.restore({})
+	atlas.destination._fold()
+	ui.fold()
+	atlas.map_zoom=16.0
+	atlas._redraw()
+	await _frames(3)
 
 
 func _camera_enter(sky: bool, source: Camera3D) -> void:
@@ -402,7 +494,7 @@ func _town_checks() -> void:
 	check(town.expanded and not _book.visible and not _hero.is_processing_input() and not paused, "城务展开保留街景")
 	for person in _world.recruit_street.people.values():
 		check(not person.label.visible,"菜单内不重现街头标签")
-	check(not _world.hud.city_hint.visible and town._tip.text.contains("按 F 交谈"), "城务内只给一处募兵指引")
+	check(town._tip.text.contains("按 F 交谈"), "城务菜单保留募兵指引")
 	check(town._choices.get_global_rect().end.y <= root.size.y and town.position.x == 0, "菜单完整落在屏内")
 	check(town.OPTIONS.map(func(row):return row[0])==["official","market","forge","tavern","inn","post"] and not "supplies" in _book.TOWN, "城务允许按需附加驿站，辎重只归车队")
 	await _tap(KEY_6)
@@ -485,7 +577,7 @@ func _town_layout_checks() -> void:
 	# 独立标签只检查全表文字边界，不移动角色，也不影响城务上下文。
 	var sample := Controller.TownMenu.new()
 	_world.ui_layer.add_child(sample)
-	var font := sample.get_theme_default_font()
+	var font := Controller.TownMenu.Palace.font("script")
 	var count := 0
 	var widest := 0.0
 	var missed := []

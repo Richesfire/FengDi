@@ -115,7 +115,9 @@ func _run() -> void:
 		await physics_frame
 	check(wild.bodies.has(id) and wild._selected != id and not _game.active_battle,"脱战保护有效，敌军不占 F 交互")
 	if wild.bodies.has(id):
-		check(wild.bodies[id][0].find_children("*","Label3D",true,false).is_empty() and not wild.crests._points.any(func(p): return p.id==wild.bodies[id][0].get_instance_id()),"敌人没有姓名、血条和旗标")
+		var soldier = wild.bodies[id][0]
+		check(soldier.sight_name()==_game.armies.template(soldier.unit).name,"准星识别使用名册里的兵种名")
+		check(wild.bodies[id][0].find_children("*","Label3D",true,false).is_empty() and not wild.crests._points.any(func(p): return p.id==wild.bodies[id][0].get_instance_id()),"敌人头顶没有常驻姓名、血条和旗标")
 	# 临时碰撞墙只用于测视线。移除前后，玩家和队伍都无需按键。
 	var wall := StaticBody3D.new()
 	var collision := CollisionShape3D.new()

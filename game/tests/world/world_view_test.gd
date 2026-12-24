@@ -61,7 +61,9 @@ func _run() -> void:
 	root.add_child(hud)
 	var layer := CanvasLayer.new()
 	root.add_child(layer)
-	hud.build(layer, func(): return 0.0)
+	var facing := [0.0]
+	hud.build(layer, func(): return facing[0])
+	_check(Hud.enemy_radius(10)>Hud.enemy_radius(200) and Hud.enemy_radius(200)>Hud.enemy_radius(1600),"敌军圆点随接近放大")
 	var hero := Node3D.new()
 	root.add_child(hero)
 	hud.bind(hero, ground, null, null)
@@ -75,9 +77,36 @@ func _run() -> void:
 	hud.refresh_minimap()
 	_check(hud.minimap_position == Vector2(300, 0), "小地图跟随玩家")
 	_check(Hud.heading_degrees(-PI * 0.5) == 90.0, "相机朝东")
+	var mini := hud.hud_minimap
+	var original := mini._origin
+	var sample := mini._sample_center
+	for fps in [30,60,120]:
+		facing[0] = PI-.012
+		hud.update_heading(false,false,true)
+		var moved := 0
+		for i in 18:
+			var last := mini._yaw
+			facing[0] = wrapf(facing[0]+.002,-PI,PI)
+			hud.update_heading(false,false)
+			mini._process(1./fps)
+			var turned := angle_difference(last,mini._yaw)
+			if turned>0 and turned<.003:
+				moved += 1
+		_check(moved==18,"慢转跨过正负 π 仍逐帧跟随 %d" % fps)
+		for i in fps/2:
+			mini._process(1./fps)
+		_check(absf(angle_difference(mini._yaw,facing[0]))<.00001,"停止转动后无偏角 %d" % fps)
+	hero.position.x += .7
+	hud.update_heading(false,false)
+	var slide: Vector2 = mini._film.get_shader_parameter("scroll")
+	_check(slide.x>0 and mini._origin==original and mini._sample_center==sample,"小步移动平移底图，转向不重采地形")
+	hero.position.x -= .7
+	facing[0] = 0.
+	hud.update_heading(false,false,true)
 	hud.set_region({"name": "咸阳", "country": "秦", "parent": "内史"})
-	hud.show_guide(true, "交谈", false, true)
-	_check(not hud.city_hint.visible and hud.region_name == "咸阳 · 秦 · 内史", "城务展开时保留区域名，收起提示")
+	_check(hud.region_name == "咸阳 · 秦 · 内史", "轮盘保留区域名")
+	var frame := hud.hud_minimap.get_global_rect()
+	_check(frame.end.x == root.size.x - 10 and frame.position.y == 10, "小地图贴齐右上角")
 	var start := Vector2(108.81, 34.33)
 	var short_trip := Travel.new(start, start, 70, false)
 	_check(short_trip.error.is_empty() and short_trip.days == 0.5, "短程半日起算")

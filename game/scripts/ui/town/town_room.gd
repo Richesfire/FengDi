@@ -5,6 +5,7 @@ signal departed(door: bool)
 const Keys := preload("res://scripts/input/bindings.gd")
 const Actor := preload("res://scripts/settlements/recruit_actor.gd")
 const Voice := preload("res://scripts/ui/town/town_dialogue.gd")
+const Framing := preload("res://scripts/ui/town/conversation_view.gd")
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const SCENES := {"tavern":"tavern","inn":"inn","official":"court"}
@@ -76,6 +77,9 @@ func open(book, address: Dictionary, speaker := "") -> void:
 	hall.add_child(visitor)
 	visitor.setup(1,3)
 	visitor.position = point("Start")
+	if not private_guest.is_empty():
+		# 单间从门槛内迎客，给身后的第三人称镜头留出一步。
+		visitor.position.z = minf(visitor.position.z,point("Exit").z-1.46)
 	visitor.scale = Vector3.ONE
 	_contact(visitor)
 	visitor.position.y = .018
@@ -267,11 +271,13 @@ func listen(engaged: bool) -> void:
 	_hold.clear()
 	_drift = Vector3.ZERO
 	visitor.stride(0.)
+	if engaged: visitor.show()
 	_hud.visible = not engaged
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if engaged else Input.MOUSE_MODE_CAPTURED
 	for row: Dictionary in residents.values():
 		row.label.hide()
 	if not engaged:
+		visitor.end_talk()
 		_eye.make_current()
 		_view()
 
@@ -317,21 +323,12 @@ func _view() -> void:
 	var focus := visitor.position+Vector3.UP*1.49
 	var offset := -sight*2.18+right*.38
 	# 镜头靠墙时沿视线收近，不穿过外墙、床帐或后排货架。
-	var distance := 1.
-	for n in range(1,17):
-		var t := n/16.
-		var eye := focus+offset*t
-		var clipped := absf(eye.x)>7.54 or absf(eye.z)>6.89
-		if shop.role=="inn" and absf(eye.x)>3.04:
-			clipped = true
-		if absf(eye.x)>1.89 and eye.z< -6.07:
-			clipped = true
-		if clipped:
-			distance = (n-1)/16.
-			break
-	_eye.position = focus+offset*distance
+	var desired := focus+offset
+	if shop.role=="inn":
+		desired.x = clampf(desired.x,-3.04,3.04)
+	_eye.position = Framing.room_point(hall,focus,desired)
 	_eye.look_at(_eye.position+sight)
-	visitor.visible = distance>.34
+	visitor.visible = _eye.position.distance_to(focus)>.74
 	var chosen := ""
 	var best := 0.
 	var names := Keys.held("names") or _hold.has(KEY_ALT)
@@ -376,6 +373,7 @@ func converse(id: String) -> void:
 		refresh()
 		return
 	listen(true)
+	visitor.turn_for_talk(row.actor.global_position-visitor.global_position)
 	spoke.emit(now,row.actor,row.label)
 
 

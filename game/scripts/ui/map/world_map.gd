@@ -3,6 +3,18 @@ const Keys := preload("res://scripts/input/bindings.gd")
 ## 舆图界面。主场景负责暂停角色、切换镜头和执行旅行。这里只发出玩家选择的目的地。
 signal travel_requested(point: Vector2, from_place: bool)
 signal message_requested(text: String)
+signal close_requested
+const Marks := preload("res://scripts/ui/map/march_marks.gd")
+const Symbols := preload("res://scripts/ui/map/atlas_symbols.gd")
+const Tools := preload("res://scripts/ui/map/atlas_tools.gd")
+var relief := preload("res://scripts/ui/map/atlas_relief.gd").new()
+var marks := Marks.new()
+var colors := Symbols.new()
+var toolbar: Tools
+var war
+var _flight: Tween
+var _hydro_rect := Rect2()
+var _saved_hits: Array[Dictionary] = []
 
 const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const Field := preload("res://scripts/ui/common/field_ink.gd")
@@ -45,8 +57,10 @@ var _pin_probed := false
 var map_backdrop: TextureRect
 var _map_shader_ok := false
 var _map_mat: ShaderMaterial
-var pin_ll := Vector2(INF, INF)   # 旅行标：经纬度（钉在地图上）
-var has_pin := false
+var pin_ll: Vector2:
+	get: return marks.active.get("ll",Vector2.INF)
+var has_pin: bool:
+	get: return not marks.active.is_empty()
 var dragging := false
 var _press_pos := Vector2.ZERO
 var pin_drag := false
@@ -63,6 +77,8 @@ var map_zoom := 16.0
 
 func configure(locate: Callable, flags: Dictionary, args: PackedStringArray, fresh: bool) -> void:
 	places.refreshed.connect(_invalidate_layout)
+	destination.marks = marks
+	marks.changed.connect(_marks_changed)
 	locate_player = locate
 	_flags = flags
 	_argv = args
@@ -71,6 +87,20 @@ func configure(locate: Callable, flags: Dictionary, args: PackedStringArray, fre
 	destination.message_requested.connect(message_requested.emit)
 	destination.changed.connect(_redraw)
 
+
+func _marks_changed() -> void:
+	if toolbar and map_open:
+		if toolbar.mode=="地标":toolbar.refresh()
+		if city_panel.visible: destination._update_actions()
+		_redraw()
+
+func context(current_war, daily: float, fighting: bool) -> void:
+	war = current_war
+	destination.war = current_war
+	destination.march_speed = daily
+	destination._in_battle = fighting
+	places.refresh()
+	places.apply_owners(war.garrisons)
 
 func _redraw() -> void:
 	if map_root:
@@ -85,6 +115,7 @@ func build_panel(layer: CanvasLayer) -> void:
 func _invalidate_layout() -> void:
 	_layout_key = ""
 	_settle_order.clear()
+	_folios.clear()
 	_settle_pos.clear()
 	_settle_vis.clear()
 
@@ -143,6 +174,10 @@ func build_layers() -> void:
 	map_root.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED   # 布纹用平铺贴图画
 	ui_layer.add_child(map_root)
 	map_root.draw.connect(_draw_map)
+	toolbar = Tools.new()
+	map_root.add_child(toolbar)
+	toolbar.setup(self)
+	map_root.resized.connect(_redraw)
 
 
 func open(here: Vector2) -> void:
@@ -156,13 +191,19 @@ func open(here: Vector2) -> void:
 	_clear_hover()
 	Ink.clear_cache()
 	destination.origin = here
-	destination.open_default()
+	places.refresh()
+	destination._fold()
+	toolbar.fold()
+	toolbar.layout(get_viewport().get_visible_rect().size,get_viewport().get_visible_rect().size.x)
 	map_root.queue_redraw()
 
 
 func close() -> bool:
 	if not map_open:
 		return false
+	_stop_flight()
+	toolbar.fold()
+	destination._fold()
 	map_open = false
 	for control: Control in [city_panel, map_hydro, map_root, map_backdrop, map_surface]:
 		control.hide()
@@ -178,9 +219,12 @@ func transition_layers() -> Array:
 func tick(delta: float) -> void:
 	_poll_map_thread()
 	_pan_probe(delta)
+	if map_open and _map_shader_ok:
+		relief.tick(_map_mat,map_center,_map_scale().x,get_viewport().get_visible_rect().size,map_zoom,delta)
 
 
 func _exit_tree() -> void:
+	relief.finish()
 	if _map_thread != null and _map_thread.is_started():
 		_map_thread.wait_to_finish()
 
@@ -194,7 +238,7 @@ func _clear_hover() -> void:
 
 func handle_input(e: InputEvent) -> void:
 	# 主场景先收到 _input，面板按钮随后才收到 GUI 事件。这里不吞事件。
-	if e is InputEventMouse and city_panel != null and city_panel.visible and city_panel.get_global_rect().has_point(e.position):
+	if e is InputEventMouse and (toolbar.blocks(e.position) or (city_panel.visible and city_panel.get_global_rect().has_point(e.position))):
 		_clear_hover()
 		if e is InputEventMouseButton and not e.pressed:
 			if e.button_index == MOUSE_BUTTON_LEFT:
@@ -207,6 +251,10 @@ func handle_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
+		if mb.pressed:
+			_stop_flight()
+			toolbar.query.release_focus()
+			if mb.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT] and not Rect2(map_view.position,map_view.size).has_point(mb.position): return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_clear_hover()
@@ -218,11 +266,19 @@ func handle_input(e: InputEvent) -> void:
 				dragging = false
 				# 松开时没怎么移动才算点击（避免拖动地图时误开面板）
 				if _press_pos.distance_to(mb.position) < 6.0:
+					for hit_mark in _saved_hits:
+						if mb.position.distance_to(hit_mark.point)<12:
+							var mark: Dictionary = hit_mark.mark
+							var place := places.by_id(mark.id)
+							if place.is_empty(): destination.open_mark(mark)
+							else: destination.open_settle(place)
+							return
 					var hit := _poi_pick(mb.position, true)
 					if not hit.is_empty():
 						_poi_open(hit)
 						return
-					# 点到空白：保持当前面板不动（初始的咸阳是刻意留的）
+					if city_panel.visible: destination._fold()
+					if toolbar.drawer.visible: toolbar.fold()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			pin_drag = mb.pressed
 			if mb.pressed:
@@ -230,17 +286,17 @@ func handle_input(e: InputEvent) -> void:
 				var focus := get_viewport().gui_get_focus_owner()
 				if focus != null and city_panel != null and city_panel.is_ancestor_of(focus):
 					focus.release_focus()
-				pin_ll = _screen_to_lonlat(mb.position)
-				has_pin = true
+				marks.guide(_custom(mb.position))
 				map_root.queue_redraw()
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			else:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				if has_pin: destination.open_mark(marks.active)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_zoom_at(map_zoom * 1.25)
+			_zoom_at(map_zoom * 1.25,mb.position)
 			map_root.queue_redraw()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_zoom_at(map_zoom / 1.25)
+			_zoom_at(map_zoom / 1.25,mb.position)
 			map_root.queue_redraw()
 	elif e is InputEventMouseMotion:
 		var mm := e as InputEventMouseMotion
@@ -267,7 +323,7 @@ func handle_input(e: InputEvent) -> void:
 			_clamp_map_center()
 			map_root.queue_redraw()
 		if pin_drag:
-			pin_ll = _screen_to_lonlat(mm.position)
+			if Rect2(map_view.position,map_view.size).has_point(mm.position): marks.guide(_custom(mm.position))
 			if Input.mouse_mode != Input.MOUSE_MODE_HIDDEN:
 				Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 			map_root.queue_redraw()
@@ -277,7 +333,34 @@ func handle_input(e: InputEvent) -> void:
 			return
 		if has_pin and not pin_drag and not e.echo:
 			get_viewport().set_input_as_handled()
-			travel_requested.emit(pin_ll, false)
+			if destination.selected.is_empty() or not Marks.same(destination.selected,marks.active):
+				if marks.active.id!="" and not places.by_id(marks.active.id).is_empty():destination.open_settle(places.by_id(marks.active.id))
+				else:destination.open_mark(marks.active)
+			if not destination._route_blocked: travel_requested.emit(pin_ll,marks.active.id!="")
+
+func _custom(p: Vector2) -> Dictionary:
+	var ll := _screen_to_lonlat(p)
+	return Marks.entry(ll,"路标 %.2f · %.2f"%[ll.x,ll.y])
+
+func _stop_flight() -> void:
+	if _flight and _flight.is_valid(): _flight.kill()
+
+func fly(to: Vector2, target: float) -> void:
+	_stop_flight()
+	_clear_hover()
+	var from := map_center
+	var z := map_zoom
+	if Palace.reduced_motion:
+		_frame_focus(1.0,from,to,z,target)
+		return
+	_flight = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_flight.tween_method(_frame_focus.bind(from,to,z,target),0.0,1.0,.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+func _frame_focus(t: float, start: Vector2, end: Vector2, z: float, target: float) -> void:
+	map_center = start.lerp(end,t)
+	map_zoom = lerpf(z,target,t)
+	_clamp_map_center()
+	_redraw()
 
 
 func _proj_debug(cr: Rect2) -> void:
@@ -323,7 +406,7 @@ func _draw_hydro_layer() -> void:
 	var span := TG.RiverSurface.CELL
 	var lo := Vector2i(floori(lon0/span)-1,floori(lat0/span)-1)
 	var hi := Vector2i(floori(lon1/span)+1,floori(lat1/span)+1)
-	var color := Color(0.10,0.29,0.34,fade*0.85)
+	var color := Color(0.19,0.30,0.29,fade*.74)
 	for y in range(lo.y,hi.y+1):
 		for x in range(lo.x,hi.x+1):
 			var cell: TG.RiverSurface.MapCell = TG.RiverSurface.map_cells.get(Vector2i(x,y))
@@ -333,8 +416,8 @@ func _draw_hydro_layer() -> void:
 			if lines.is_empty():
 				continue
 			# 发丝线保持一像素宽，放大后按比例增宽。只画可见块内同源的真实河段。
-			var width := -1.0 if ppd < 330.0 else minf(8.0, maxf(1.8,ppd*0.003))/ppd
-			map_hydro.draw_multiline(lines,color,width)
+			var width := -1.0 if ppd < 28.0 else clampf(ppd*0.0026,1.28,5.4)/ppd
+			map_hydro.draw_multiline(lines,color,width,width>0)
 	map_hydro.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
@@ -418,18 +501,17 @@ func _opening_center(here: Vector2, viewport_size: Vector2) -> Vector2:
 
 
 func _clamp_map_center() -> void:
-	map_center.x = clampf(map_center.x, -180.0, 180.0)
-	map_center.y = clampf(map_center.y, -LAT_LIMIT, LAT_LIMIT)
+	map_center = _opening_center(map_center,get_viewport().get_visible_rect().size)
 
 
 func _zoom_min() -> float:
-	return 0.7
+	return 1.0
 
 
 ## 以鼠标位置为轴心缩放
-func _zoom_at(target_zoom: float) -> void:
+func _zoom_at(target_zoom: float, at := Vector2.INF) -> void:
 	var vs := get_viewport().get_visible_rect().size
-	var mp := get_viewport().get_mouse_position()
+	var mp := get_viewport().get_mouse_position() if not at.is_finite() else at
 	# 先记下鼠标下的经纬度（用旧缩放）
 	var sc0 := _map_scale()
 	var before := Vector2(map_center.x + (mp.x - vs.x * 0.5) / sc0.x,
@@ -531,10 +613,8 @@ func _draw_map() -> void:
 		# 让纹理四边和经纬网逐像素重合，边缘墨线由画卷层绘制。
 		map_surface.position = Vector2.ZERO
 		map_surface.size = content_rect.size
-		_map_mat.set_shader_parameter("shade_alpha",
-				clampf((map_zoom - 1.2) / 9.0, 0.0, 1.0) * 0.46)
-		_map_mat.set_shader_parameter("shade_gain", 1.7)
 		_map_mat.set_shader_parameter("zoom", map_zoom)
+		_map_mat.set_shader_parameter("political",float(toolbar.political))
 		_map_mat.set_shader_parameter("dbg2", float(_detail_dbg))
 	else:
 		if _world_tex != null:
@@ -554,11 +634,13 @@ func _draw_map() -> void:
 	ink.draw_scroll_rollers(scroll_rect, map_zoom)
 	ink.draw_brocade(scroll_rect, pad_x, pad_y)
 	var _t1 := Time.get_ticks_usec()
-	_draw_west_density(content_rect)
+	destination.position_panel(vs)
+	if map_zoom>4.0 and not toolbar.political: _draw_west_density(Rect2(Vector2.ZERO,vs))
+	_draw_route(vs)
 	_draw_settle_layer(content_rect)
 	_proj_debug(content_rect)
-	destination.position_panel(vs)
-	if map_hydro != null:
+	if map_hydro != null and _hydro_rect!=content_rect:
+		_hydro_rect=content_rect
 		map_hydro.queue_redraw()
 	var _t4 := Time.get_ticks_usec()
 	if _flags.has("--maptime"):
@@ -572,83 +654,67 @@ func _draw_map() -> void:
 	_draw_wayfinding(vs)
 
 
+func _draw_route(vs: Vector2) -> void:
+	var k := minf(vs.x/1440.0,vs.y/810.0)
+	var here := _lonlat_to_screen_off(destination.origin,0.0)
+	if has_pin:
+		var goal := _lonlat_to_screen_off(pin_ll,0.0)
+		if goal.distance_to(here)<2:return
+		var clipped := Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([here,goal]),PackedVector2Array([Vector2.ZERO,Vector2(vs.x,0),vs,Vector2(0,vs.y)]))
+		for line in clipped:
+			if line.size()>=2 and line[0].distance_to(line[-1])>2:
+				map_root.draw_line(line[0],line[-1],Color("391f19aa"),3.6*k,true)
+				map_root.draw_dashed_line(line[0],line[-1],Color("ffcd79"),2*k,10*k)
+
 func _draw_wayfinding(vs: Vector2) -> void:
-	var k := clampf(minf(vs.x/1390.0,vs.y/820.0),.63,2.5)
-	var extent := city_panel.position.x if city_panel.visible else vs.x
-	var screen := Rect2(Vector2.ZERO,vs).grow(40*k)
-	if locate_player.is_valid():
-		var p := _lonlat_to_screen_off(Vector2(locate_player.call()),0.0)
-		if screen.has_point(p):
-			# 环留空，不盖住玩家所在聚落的图标。
-			map_root.draw_arc(p,16*k,0,TAU,48,Color("492615af"),4*k,true)
-			map_root.draw_arc(p,16*k,0,TAU,48,Color("f5d692"),1.9*k,true)
-			Palace.diamond(map_root,p+Vector2.UP*17*k,6.5*k,Color("812911"))
-			Palace.diamond(map_root,p+Vector2.UP*17*k,6.5*k,Palace.PAPER,true)
-			Palace.diamond(map_root,p,4*k,Color("9d3321"))
-			Palace.diamond(map_root,p,4*k,Palace.PAPER,true)
+	var k := minf(vs.x/1440.0,vs.y/810.0)
+	var edge := vs.x-city_panel.size.x*city_panel.scale.x if city_panel.visible else vs.x
+	toolbar.layout(vs,edge)
+	toolbar.footer.queue_redraw()
+	var screen := Rect2(Vector2.ZERO,vs)
+	var here := _lonlat_to_screen_off(destination.origin,0.0)
+	_saved_hits.clear()
+	for mark in marks.saved:
+		var pos := _lonlat_to_screen_off(mark.ll,0.0)
+		if not screen.has_point(pos):continue
+		_saved_hits.append({"mark":mark,"point":pos})
+		Palace.diamond(map_root,pos,10*k,Color("10201d"))
+		Palace.diamond(map_root,pos,8*k,Palace.GOLD,true)
+		Palace.diamond(map_root,pos,4*k,Palace.PAPER)
 	if has_pin:
 		var p := _lonlat_to_screen_off(pin_ll,0.0)
 		if screen.has_point(p):
-			var top := p+Vector2(0,-36)*k
-			map_root.draw_line(p,top,Color("442617"),3*k,true)
-			var banner := PackedVector2Array([top,top+Vector2(24,3)*k,top+Vector2(18,9)*k,
-					top+Vector2(23,15)*k,top+Vector2(0,13)*k])
-			map_root.draw_colored_polygon(banner,Color("9b3625"))
-			banner.append(top)
-			map_root.draw_polyline(banner,Color("f0d095"),1.2*k,true)
-			Palace.diamond(map_root,p,6*k,Color("922919"))
-			Palace.diamond(map_root,p,6*k,Palace.PAPER,true)
-	_draw_key(vs,extent,k)
+			var top := p+Vector2(0,-41)*k
+			map_root.draw_line(p,top,Color("382213"),4*k,true)
+			var flag := PackedVector2Array([top,top+Vector2(30,1)*k,top+Vector2(23,10)*k,top+Vector2(30,18)*k,top+Vector2(0,17)*k])
+			map_root.draw_colored_polygon(flag,Color("a63422"))
+			flag.append(top)
+			map_root.draw_polyline(flag,Palace.GOLD,1.6*k,true)
+			Palace.diamond(map_root,p,7*k,Palace.SEAL)
+			Palace.diamond(map_root,p,7*k,Palace.PAPER,true)
+			_saved_hits.append({"mark":marks.active,"point":p})
+	if screen.has_point(here):
+		map_root.draw_circle(here,11*k,Color("0a2625"))
+		for radius in [11,17]:
+			map_root.draw_arc(here,radius*k,0,TAU,48,Color("fff6cd"),1.6*k,true)
+		Palace.diamond(map_root,here,7*k,Color("b94a2b"))
+		Palace.diamond(map_root,here+Vector2.UP*18*k,4*k,Palace.PAPER)
+	var north := Vector2(edge-48*k,141*k)
+	map_root.draw_circle(north,23*k,Color("132423b3"))
+	map_root.draw_arc(north,24*k,0,TAU,48,Palace.BRASS,k,true)
+	map_root.draw_colored_polygon(PackedVector2Array([north+Vector2.UP*18*k,north+Vector2(9,12)*k,north+Vector2.DOWN*7*k,north+Vector2(-9,12)*k]),Palace.GOLD)
+	Palace.text(map_root,"北",north+Vector2(-16,-39)*k,18*k,Palace.PAPER,"script",HORIZONTAL_ALIGNMENT_CENTER,32*k)
 	if not _hover.is_empty() and not dragging and not pin_drag:
-		var value := str(_hover.get("name",""))
-		if not value.is_empty():
-			var at := _lonlat_to_screen_off(_hover.ll,0.0)
-			if not Rect2(Vector2.ZERO,Vector2(extent,vs.y)).has_point(at):
-				return
-			var px := maxi(13,roundi(19*k))
-			var span := minf(Palace.font("serif").get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+34*k,extent-22*k)
-			var x := clampf(at.x-span*.5,9*k,extent-span-9*k)
-			var y := at.y-65*k if at.y>72*k else at.y+28*k
-			var area := Rect2(x,y,span,37*k)
-			map_root.draw_rect(area,Color("111b19f5"))
-			map_root.draw_line(area.position,area.position+Vector2(span,0),Palace.BRASS,1.3)
-			Palace.text(map_root,value,Vector2(x,y+18*k),px,Palace.PAPER,"serif",HORIZONTAL_ALIGNMENT_CENTER,span)
-
-
-func _draw_key(vs: Vector2, extent: float, k: float) -> void:
-	# 图面保持清净，地名只在指向聚落时浮现。
-	var night := Color("0d1918fc")
-	Field.fade(map_root,Rect2(0,0,extent,125*k),Color("0e1816db"),Color("0e181600"),true)
-	Field.seal(map_root,Vector2(34,26)*k,"山河",k)
-	Palace.text(map_root,"天下舆图",Vector2(77,49)*k,42*k,Palace.PAPER,"script")
-	Palace.rule(map_root,Vector2(35,88)*k,Vector2(248,88)*k,.85)
-	var north := Vector2(extent-57*k,53*k)
-	Palace.text(map_root,"北",north+Vector2(-16,-21)*k,18*k,Palace.PAPER,"script",HORIZONTAL_ALIGNMENT_CENTER,32*k)
-	var needle := PackedVector2Array([north-Vector2(0,6)*k,north+Vector2(-8,21)*k,
-			north+Vector2(0,16)*k,north+Vector2(8,21)*k])
-	map_root.draw_colored_polygon(needle,Palace.GOLD)
-	map_root.draw_colored_polygon(PackedVector2Array([needle[0],needle[1],needle[2]]),Color("805131"))
-	var foot := vs.y-76*k
-	Field.fade(map_root,Rect2(0,foot-53*k,extent,53*k),Color("0d191800"),night,true)
-	map_root.draw_rect(Rect2(0,foot,extent,vs.y-foot),night)
-	Palace.rule(map_root,Vector2(35*k,foot),Vector2(extent-35*k,foot),.85)
-	# 横向比例按当前地图中心纬度换算，缩放时取 1 / 2 / 5 整数档。
-	var km_per_px := 111.32*cos(deg_to_rad(map_center.y))/_map_scale().x
-	var approx := 142*k*km_per_px
-	var step := pow(10.0,floorf(log(approx)/log(10.0)))
-	var km := step*(5 if approx>=5*step else 2 if approx>=2*step else 1)
-	var start := Vector2(36*k,vs.y-24*k)
-	var stop := start+Vector2(km/km_per_px,0)
-	map_root.draw_line(start,stop,Palace.GOLD,1.5,true)
-	for p: Vector2 in [start,start.lerp(stop,.5),stop]:
-		map_root.draw_line(p,p-Vector2(0,6*k),Palace.GOLD,1.5)
-	var kms := "%d 公里" % roundi(km) if km>=1 else "%d 米" % roundi(km*1000)
-	Palace.text(map_root,kms,start-Vector2(0,23*k),17*k,Palace.GOLD,"serif")
-	var help := "滚轮  缩放　　 左键  拖动　　 右键  标记"
-	if has_pin:
-		help = "标记  "+Destination.distance_text(destination.origin,pin_ll)+"　　 右键  改标　　 回车  出发"
-	Palace.text(map_root,help,Vector2(177*k,vs.y-39*k),17*k,Palace.TEXT,"body",HORIZONTAL_ALIGNMENT_CENTER,extent-350*k)
-	Palace.text(map_root,"%s / %s  收起"%[Keys.caption("map"),Keys.caption("wheel")],Vector2(0,vs.y-39*k),17*k,Palace.GOLD,"body",HORIZONTAL_ALIGNMENT_RIGHT,extent-33*k)
+		var at := _lonlat_to_screen_off(_hover.ll,0.0)
+		var row := places.by_id(_hover_id)
+		var title := str(_hover.name)
+		if row.get("faction"): title += "   ·   "+str(row.faction)
+		var px := maxi(13,roundi(18*k))
+		var w := minf(Palace.font("serif").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+40*k,edge-22*k)
+		var pos := Vector2(clampf(at.x-w*.5,10*k,edge-w-10*k),at.y-68*k if at.y>150*k else at.y+30*k)
+		map_root.draw_rect(Rect2(pos,Vector2(w,37*k)),Color("101e1eee"))
+		map_root.draw_line(pos,pos+Vector2(w,0),Palace.BRASS,1.5)
+		Palace.text(map_root,title,pos+Vector2(0,18*k),px,Palace.PAPER,"serif",HORIZONTAL_ALIGNMENT_CENTER,w)
 
 
 ## 地图缩放基准：内容区宽度 × 缩放倍数（1 倍 = 整幅世界图可见）
@@ -740,43 +806,7 @@ func _setup_map_shader() -> void:
 	_map_mat.set_shader_parameter("dem_tex", dem_tex)
 	_map_mat.set_shader_parameter("dem_size", Vector2(float(w), float(h)))
 	_map_mat.set_shader_parameter("noise_tex", nt)
-	# 地貌编号贴图（预烘焙，调用游戏自己的 landform_kind）
-	var lf_f := FileAccess.open(GP.d("generated/landform_id.bin"), FileAccess.READ)
-	if lf_f != null:
-		var lb := lf_f.get_buffer(lf_f.get_length())
-		lf_f.close()
-		# 分辨率自适应：R8，宽 = 2 × 高
-		var lh := int(sqrt(float(lb.size()) / 2.0))
-		var lw := lh * 2
-		var lf_img := Image.create_from_data(lw, lh, false, Image.FORMAT_R8, lb)
-		_map_mat.set_shader_parameter("landform_tex",
-				ImageTexture.create_from_image(lf_img))
-		print("[地图] 地貌编号贴图 %d KB" % int(lb.size() / 1024))
-	else:
-		print("[地图] 缺少 landform_id.bin，配色退回气候带")
-
-	# 地图只有一套调色板：29 类本色（TG.landform_color）。
-	# 编号图路径和细节层路径都按同一个地貌号取色，跨 60 倍不会变色。
-	var pal := PackedByteArray()
-	pal.resize(32 * 3)
-	for i in 32:
-		var c2: Color = TG.landform_color(i)
-		pal[i * 3] = int(clampf(c2.r, 0.0, 1.0) * 255.0)
-		pal[i * 3 + 1] = int(clampf(c2.g, 0.0, 1.0) * 255.0)
-		pal[i * 3 + 2] = int(clampf(c2.b, 0.0, 1.0) * 255.0)
-	_map_mat.set_shader_parameter("palette_tex",
-			ImageTexture.create_from_image(
-					Image.create_from_data(32, 1, false, Image.FORMAT_RGB8, pal)))
-	# 舆图符号层已经取消（用户要求 2D 地图纯色）。landform_db 里的 SYMBOL_* 表暂时留着不用。
-	# 离线底图：高程配色 + Hillshade（build_map_layers.py 生成）
-	var cf := FileAccess.open(GP.d("generated/map_color.bin"), FileAccess.READ)
-	if cf != null:
-		var cb := cf.get_buffer(cf.get_length())
-		cf.close()
-		var cimg := Image.create_from_data(8192, 4096, false, Image.FORMAT_RGB8, cb)
-		cimg.generate_mipmaps()
-		_map_mat.set_shader_parameter("color_tex", ImageTexture.create_from_image(cimg))
-		print("[地图] 配色底图 %d MB" % int(cb.size() / 1048576))
+	# 全图只保留灰度晕渲，省去两张彩色地貌贴图。
 	var sf := FileAccess.open(GP.d("generated/map_shade.bin"), FileAccess.READ)
 	if sf != null:
 		var sb := sf.get_buffer(sf.get_length())
@@ -785,16 +815,14 @@ func _setup_map_shader() -> void:
 		simg.generate_mipmaps()
 		_map_mat.set_shader_parameter("hill_tex", ImageTexture.create_from_image(simg))
 		print("[地图] 阴影底图 %d MB" % int(sb.size() / 1048576))
-	_map_mat.set_shader_parameter("shade_gain", 1.0)
 	_map_mat.set_shader_parameter("lat_limit", LAT_LIMIT)
-	# 细节层占位（1×1），就绪前 detail_on=0 走编号图
+	# 细节层就绪前按全图高程绘制。
 	var blank := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 	blank.fill(Color(0, 0, 0, 1))
 	_map_mat.set_shader_parameter("detail_tex", ImageTexture.create_from_image(blank))
 	_map_mat.set_shader_parameter("detail_on", 0.0)
 	_map_mat.set_shader_parameter("detail_org", Vector2.ZERO)
 	_map_mat.set_shader_parameter("detail_span", Vector2.ONE)
-	_map_mat.set_shader_parameter("detail_fade", 1.0)
 	map_surface.material = _map_mat
 	_map_shader_ok = true
 	print("[地图] 着色器直绘就绪（%d MB 高程纹理）" % int(bytes.size() / 1048576))
@@ -887,34 +915,6 @@ var _vec_ppy := 1.0
 
 
 ## 势力配色：几个主要势力手调，其余按名字哈希取色（同一势力恒定）
-func _faction_color(fac: String) -> Color:
-	# 古代舆图式的克制配色：不用高饱和彩虹，按文化圈定色系，圈内只做明度差。
-	# 墨（中原）· 赭（楚地）· 靛（燕赵多山）· 土（草原/西域）· 铜（地中海）· 暗金（印度）
-	var ink := Color(0.20, 0.18, 0.16)      # 秦
-	var palette := {
-		"秦": ink,
-		"楚": Color(0.44, 0.23, 0.16), "项氏": Color(0.38, 0.20, 0.15), "沛": Color(0.42, 0.30, 0.20),
-		"齐": Color(0.24, 0.30, 0.26), "赵": Color(0.24, 0.26, 0.32), "魏": Color(0.30, 0.25, 0.18),
-		"韩": Color(0.28, 0.28, 0.20), "燕": Color(0.20, 0.24, 0.30), "骊山刑徒军": Color(0.26, 0.22, 0.18),
-		"匈奴": Color(0.36, 0.30, 0.20), "月氏": Color(0.40, 0.34, 0.22), "西域诸国": Color(0.42, 0.36, 0.24),
-		"南越": Color(0.26, 0.28, 0.22), "箕氏朝鲜": Color(0.30, 0.32, 0.26), "徐福": Color(0.22, 0.26, 0.28),
-		"昆仑守者": Color(0.30, 0.30, 0.30),
-		"罗马": Color(0.40, 0.18, 0.14), "迦太基": Color(0.34, 0.22, 0.30), "马其顿": Color(0.26, 0.28, 0.38),
-		"塞琉古": Color(0.38, 0.28, 0.34), "托勒密埃及": Color(0.42, 0.34, 0.16), "希腊城邦": Color(0.26, 0.34, 0.36),
-		"巴克特里亚": Color(0.34, 0.30, 0.26), "帕提亚": Color(0.32, 0.26, 0.24), "库施": Color(0.36, 0.26, 0.14),
-		"努米底亚": Color(0.34, 0.28, 0.20), "纳巴泰": Color(0.38, 0.30, 0.22), "凯尔特": Color(0.24, 0.30, 0.22),
-		"日耳曼": Color(0.20, 0.26, 0.20), "孔雀": Color(0.40, 0.32, 0.14), "巽伽": Color(0.36, 0.30, 0.16),
-		"玛雅": Color(0.30, 0.28, 0.24),
-	}
-	if palette.has(fac):
-		return palette[fac]
-	if fac == "" or fac == "<null>":
-		return Color(0.32, 0.28, 0.22)
-	# 表外势力：落在一个低饱和土色上，只做很小的明度扰动
-	var d := float(abs(fac.hash() % 7)) * 0.012 - 0.036
-	return Color(0.34 + d, 0.30 + d, 0.24 + d)
-
-
 ## 显示等级 → 图标半径（像素）。借鉴原来"按真实尺寸算"的思路：随缩放变大，
 ## 但用幂函数压一下，免得放大到 100× 时图标糊满屏。
 func _settle_size(t: String) -> float:
@@ -955,6 +955,7 @@ func _flush_dots(width: float = 2.8) -> void:
 func _settle_mode(r: Dictionary) -> int:
 	var t := str(r.get("type", "village"))
 	var k := str(r.get("kind", ""))
+	if destination.selected.get("id")==r.id: return 2
 	if t == "capital":
 		return 2    # 都城任何缩放都画图标：世界视角只有 18 个，不会卡
 	if t == "city":
@@ -1013,11 +1014,31 @@ func _draw_west_density(cr: Rect2) -> void:
 	_flush_dots()
 
 
-## 屏幕布局：大的先占位，小的撞上了就按角度挪开 —— 保证每个都点得到
+## 聚落位置保留实际坐标，重叠时压缩为小点。
 var _settle_pos := {}
 var _settle_vis: Array = []      # 当前缩放下要画的（按尺寸降序），绘制/拾取都遍历它
 var _settle_order: Array = []    # 加载时按尺寸排一次序，避免每次重建都 sort 6535 行
 var _layout_key := ""
+# 大幅放大时只遍历相交的五度分区，保留大城优先的既有顺序。
+var _folios := {}
+func _in_view(box: Rect2) -> Array:
+	if _vec_ppd<=0.0 or box.size.x<=1.0 or box.size.x/_vec_ppd>72.0:return _settle_order
+	if _folios.is_empty():
+		for i in _settle_order.size():
+			var r: Dictionary = _settle_order[i]
+			var key := Vector2i((Vector2(r.lon,r.lat)/5.).floor())
+			if not _folios.has(key):_folios[key]=[]
+			_folios[key].append(i)
+	var a := (box.position-_vec_org)/Vector2(_vec_ppd,-_vec_ppy)+Vector2(-180,LAT_LIMIT)
+	var b := (box.end-_vec_org)/Vector2(_vec_ppd,-_vec_ppy)+Vector2(-180,LAT_LIMIT)
+	var ids := []
+	for x in range(floori(a.x/5.),floori(b.x/5.)+1):
+		for y in range(floori(b.y/5.),floori(a.y/5.)+1):
+			ids.append_array(_folios.get(Vector2i(x,y),[]))
+	ids.sort()
+	var selected := []
+	for i in ids:selected.append(_settle_order[i])
+	return selected
 var _hover_id := ""
 var _last_cr := Rect2()
 var _settle_crowded := {}      # id → 是否太挤（挤就不画剪影，改画点）
@@ -1029,6 +1050,7 @@ func _settle_layout() -> void:
 	var key := "%.0f,%.0f,%.0f,%.0f|%.2f|%.2f|%.4f|%.4f|%.2f" % [
 			cr.position.x, cr.position.y, cr.size.x, cr.size.y,
 			_vec_org.x, _vec_org.y, _vec_ppd, _vec_ppy, map_zoom]
+	key += "|"+toolbar.nation+"|"+str(destination.selected.get("id",""))
 	if key == _layout_key and not _settle_vis.is_empty():
 		return
 	_layout_key = key
@@ -1038,8 +1060,8 @@ func _settle_layout() -> void:
 		_settle_order = places.rows.duplicate()
 		_settle_order.sort_custom(func(a, b): return _settle_size(str(a.get("type", ""))) > _settle_size(str(b.get("type", ""))))
 	var view := cr.grow(160.0) if cr.size.x > 1.0 else Rect2()
-	for r in _settle_order:
-		if not _settle_visible(r):
+	for r in _in_view(view):
+		if not _settle_visible(r) or (toolbar.nation!="" and r.get("faction")!=toolbar.nation):
 			continue
 		var p := _map_point_pub(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
 		if view.size.x > 1.0 and not view.has_point(p):
@@ -1090,42 +1112,42 @@ func _draw_settle_layer(cr: Rect2) -> void:
 	var inv := map_root.get_global_transform().affine_inverse()
 	_last_cr = inv * Rect2(Vector2.ZERO, vp_size)
 	_settle_layout()
-	for r in _settle_vis:
-		var t := str(r.get("type", "village"))
-		var mode := _settle_mode(r)
-		if mode <= 0:
+	var k := clampf(minf(vp_size.x/1440.0,vp_size.y/810.0),.78,2.1)
+	var busy: Array[Rect2] = [Rect2(0,0,vp_size.x,83*k), Rect2(0,vp_size.y-64*k,vp_size.x,64*k)]
+	busy.append(Rect2(Vector2((city_panel.position.x if city_panel.visible else vp_size.x)-90*k,74*k),Vector2(86,103)*k))
+	# 为导航旗、玩家和收藏留白，避免旗杆恰好压住选中的地名。
+	if has_pin:
+		busy.append(Rect2(_lonlat_to_screen_off(pin_ll,0.)-Vector2(5,45)*k,Vector2(40,51)*k))
+	if destination.origin.is_finite():
+		busy.append(Rect2(_lonlat_to_screen_off(destination.origin,0.)-Vector2(19,22)*k,Vector2(38,41)*k))
+	for mark in marks.saved:
+		busy.append(Rect2(_lonlat_to_screen_off(mark.ll,0.)-Vector2.ONE*10*k,Vector2.ONE*20*k))
+	var badges: Array[Dictionary] = []
+	for row: Dictionary in _settle_vis:
+		var p: Vector2 = _settle_pos[row.id]
+		if not cr.has_point(p):continue
+		var fac := str(row.faction) if row.get("faction") else ""
+		var political := toolbar.political
+		var lit: bool = _hover_id==row.id or destination.selected.get("id")==row.id or (toolbar.nation!="" and toolbar.nation==fac)
+		var major: bool = row.type in ["capital","city"]
+		var prominent: bool = lit or (not _settle_crowded.get(row.id,false) and _settle_mode(row)==2)
+		if not prominent:
+			_add_dot(colors.banner(fac) if political else Color("453d30bc"),p,2.1*k)
 			continue
-		var id := str(r.get("id", ""))
-		var p: Vector2 = _settle_pos.get(id, Vector2(-9999, -9999))
-		if p.x < -9998.0 or not cr.has_point(p):
-			continue
-		var sz := _settle_size(t)
-		var col := _faction_color(str(r.get("faction", "")))
-		var hov: bool = _hover_id == id
-		if mode == 2 and not hov and _settle_crowded.get(id, false):
-			_add_dot(col, p, 2.6)
-			continue
-		if mode == 1 and not hov:
-			var rr := 1.6 if map_zoom < 6.0 else 2.0
-			if str(r.get("kind", "")) == "县治":
-				rr = 2.2 if map_zoom < 45.0 else 3.0
-			_add_dot(col, p, rr)
-			continue
-		if hov:
-			# 高亮 = 图标描边（同形状放大一点的金边），不是套个圆圈
-			ink.settle_mark(str(r.get("kind", "")), p, sz + 2.6, Color(0.98, 0.84, 0.44, 0.95), true)
-		# 默认绘制矢量标记。配置指定图片时才加载贴图。
-		var ico: Texture2D = null
-		var icon_name := str(r.get("icon", "")).strip_edges()
-		if icon_name != "" and icon_name != "<null>":
-			if icon_name.ends_with(".png"):
-				icon_name = icon_name.substr(0, icon_name.length() - 4)
-			ico = Ink.icon(icon_name)
-		if ico != null:
-			map_root.draw_texture_rect(ico, Rect2(p - Vector2(sz, sz), Vector2(sz, sz) * 2.0), false, col)
-		else:
-			ink.settle_mark(str(r.get("kind", "")), p, sz, col, false)
+		badges.append(row)
+		var span := 22*k if major else 15*k
+		busy.append(Rect2(p-Vector2.ONE*span*.5,Vector2.ONE*span))
 	_flush_dots()
+	colors.begin(busy)
+	for row in badges:
+		var p: Vector2 = _settle_pos[row.id]
+		var lit: bool = _hover_id==row.id or destination.selected.get("id")==row.id
+		colors.symbol(map_root,row,p,k,toolbar.political,lit)
+		var capital: bool = row.type=="capital"
+		if _hover_id==row.id or (map_zoom<100 and not lit):continue
+		if map_zoom<185 and row.type not in ["capital","city"] and not lit:continue
+		var px := maxi(13,roundi(k*(22 if capital else 18 if row.type=="city" else 16)))
+		colors.label(map_root,p,str(row.name),px,Color("592c20") if capital else Color("332b22"),vp_size,(20 if capital else 14)*k)
 
 
 func _map_point_pub(lon: float, lat: float) -> Vector2:

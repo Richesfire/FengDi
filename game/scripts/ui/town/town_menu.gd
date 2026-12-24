@@ -157,7 +157,7 @@ func active_count() -> int:
 
 
 func _wrap_name() -> void:
-	var font := get_theme_default_font()
+	var font := Palace.font("script")
 	_ribbon_name = town_name
 	_ribbon_size = 23
 	var room := NAME_ROOM
@@ -379,26 +379,39 @@ func _draw() -> void:
 	if place_id.is_empty(): return
 	var x := (_reveal-1.)*WIDTH
 	draw_set_transform(Vector2(x,0))
-	var ribbon := PackedVector2Array([Vector2(-2,0),Vector2(WIDTH,0),Vector2(WIDTH+TIP,HEADER*.5),Vector2(WIDTH,HEADER),Vector2(-2,HEADER)])
-	draw_colored_polygon(ribbon,Color("101819f7"))
-	draw_polyline(ribbon,BRASS,1.25,true)
-	draw_polyline(PackedVector2Array([Vector2(WIDTH+3,22),Vector2(WIDTH+11,32),Vector2(WIDTH+3,42)]),GOLD,1.85,true)
+	var ink := Color("101818")
+	var font := Palace.font("script")
+	var key := Keys.caption("wheel")
+	var small := Palace.font("serif")
+	var kw := maxf(40.,small.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+14.)
+	var lines := _ribbon_name.split("\n")
+	var span := 0.
+	for line in lines:
+		span = maxf(span,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,_ribbon_size).x)
+	var key_x := minf(WIDTH-kw-6.,65.+span+18.)
+	var reach := key_x+kw+36.
+	const Common = preload("res://scripts/ui/common/field_ink.gd")
+	Common.fade(self,Rect2(-2,0,reach,64),Color(ink,.84),Color(ink,0))
+	Common.fade(self,Rect2(21,57,reach-24,1.3),GOLD,Color(GOLD,0))
 	if _reveal>.002:
-		var font := get_theme_default_font()
-		draw_set_transform(Vector2(x,-6.))
-		draw_rect(Rect2(19,19,37,37),RED)
-		draw_rect(Rect2(21,21,33,33),Color(GOLD,.8),false,1.)
-		draw_polyline(PackedVector2Array([Vector2(24,33),Vector2(31,31),Vector2(35,27),Vector2(40,27),Vector2(44,31),Vector2(51,33)]),GOLD,1.6,true)
-		draw_line(Vector2(25,35),Vector2(50,35),GOLD,1.7)
-		draw_polyline(PackedVector2Array([Vector2(28,36),Vector2(27,46),Vector2(34,46),Vector2(34,40),Vector2(41,40),Vector2(41,46),Vector2(48,46),Vector2(47,36)]),GOLD,1.6,true)
-		var lines := _ribbon_name.split("\n")
+		draw_rect(Rect2(21,15,30,34),RED)
+		draw_rect(Rect2(23,17,26,30),Color(GOLD,.8),false,1.)
+		draw_string(font,Vector2(21,39),kind.left(1) if kind!="" else "城",HORIZONTAL_ALIGNMENT_CENTER,30,20,TEXT)
 		for i in lines.size():
-			draw_string(font,Vector2(67,45 if lines.size()==1 else 33+i*21),lines[i],HORIZONTAL_ALIGNMENT_LEFT,WIDTH-149.,_ribbon_size,TEXT)
-		var key := Keys.caption("wheel")
-		var kw := maxf(44.,font.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+10.)
-		draw_rect(Rect2(WIDTH-kw-16.,24,kw,27),BRASS,false,1.2)
-		draw_string(font,Vector2(WIDTH-kw-16.,43),key,HORIZONTAL_ALIGNMENT_CENTER,kw,15,TEXT)
-	draw_set_transform(Vector2(x,0))
+			var at := Vector2(61,40 if lines.size()==1 else 28+i*21)
+			draw_string_outline(font,at,lines[i],HORIZONTAL_ALIGNMENT_LEFT,NAME_ROOM,_ribbon_size,4,Color(ink,.72))
+			draw_string(font,at,lines[i],HORIZONTAL_ALIGNMENT_LEFT,NAME_ROOM,_ribbon_size,TEXT)
+		var box := StyleBoxFlat.new()
+		box.set_corner_radius_all(5)
+		box.set_border_width_all(1)
+		box.bg_color = Color(ink,.65)
+		box.border_color = Color(GOLD,.75)
+		draw_style_box(box,Rect2(key_x,20,kw,25))
+		draw_string(small,Vector2(key_x,38),key,HORIZONTAL_ALIGNMENT_CENTER,kw,15,TEXT)
+	if _reveal<1.:
+		var a := 1.-_reveal
+		draw_rect(Rect2(WIDTH,15,21,34),Color(ink,.76*a))
+		draw_polyline(PackedVector2Array([Vector2(WIDTH+6,26),Vector2(WIDTH+12,32),Vector2(WIDTH+6,38)]),Color(GOLD,a),1.6,true)
 	if delivery:
 		draw_circle(Vector2(WIDTH+6,11),6.,RED)
 		draw_arc(Vector2(WIDTH+6,11),6.,0,TAU,24,GOLD,1.0,true)

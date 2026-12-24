@@ -109,6 +109,8 @@ func _run() -> void:
 	for item: Dictionary in _rules.visit(_street.place):
 		count_by_gate[item.ward] = int(count_by_gate.get(item.ward,0))+1
 	_check(count_by_gate.size()==3 and count_by_gate.values().all(func(n):return n==4),"三处坊口各四人")
+	npc.face_toward(Vector3(0,0,signf(npc.global_position.z-_street.place.center.z)))
+	var idle_facing: Vector3 = npc.global_basis.z.normalized()
 	var pos := npc.global_position + Vector3(0.,.05,-signf(npc.global_position.z-_street.place.center.z)*2.35)
 	var aim := 0.0 if pos.z>npc.global_position.z else PI
 	_hero.set("cam_yaw",aim)
@@ -120,6 +122,10 @@ func _run() -> void:
 	for i in 24:
 		await physics_frame
 	_check(_street.candidate() == ticket and not row.label.visible and _hero.town_prompt.contains("交谈"), "人物在身边显示交谈提示")
+	_check(npc.global_basis.z.normalized().dot(idle_facing)>.999,"靠近或准星选中都不转身")
+	var street_view := root.get_camera_3d()
+	var initial_view := street_view.global_transform
+	var fov := street_view.fov
 	_hero.set("is_holding_cam", true)
 	await _tap(KEY_F)
 	_check(not paused and not _dialog.visible, "自由观察锁定期间不打断镜头")
@@ -145,20 +151,37 @@ func _run() -> void:
 	_check(paused and clock.minute == t and not _world.get("sheet_open") and not _world.get("wait_menu").visible,
 			"谈话停表且不打开其他界面")
 	_check(not row.label.visible, "对话期间隐藏交谈提示")
-	_check(_dialog.company.actor==npc and _dialog.company.offers.size()==4 and _dialog.company.tickets().size()==4,"镜头仍是选中的应募者，整组默认选中")
-	await create_timer(.34).timeout
+	_check(_dialog.company.actor==npc and _dialog.company.offers.size()==4 and _dialog.company.tickets().is_empty(),"应募者只报人数，不自动选择")
+	_check(_dialog.find_child("RecruitPlus0",true,false)==null and _dialog.find_child("Talk_take_2",true,false)!=null,"用对白询问具体人数")
+	await create_timer(.85).timeout
+	_check(street_view==root.get_camera_3d() and _hero.visible and street_view.global_position.distance_to(initial_view.origin)>.1,"第三人称原镜头重构图")
+	var head := street_view.unproject_position(npc.global_position+Vector3.UP*1.4)
+	_check(absf(head.x/root.size.x-.5)<.06 and npc.global_basis.z.normalized().dot(idle_facing)<-.95,"应募者转向玩家，站在画面中心")
 	await _shot("RecruitOffer")
+	var speech := _dialog.company
+	if speech._groups.size()>1:
+		speech._select("pick")
+		var other: int = speech._groups[1][0]
+		speech._select("add_%d"%other)
+		_check(speech.tickets()==[speech.offers[other].ticket] and speech.actor==npc,"点名同伴时保持原说话人")
+		speech._select("undo")
+		_check(speech.tickets().is_empty(),"可撤回最后的点名")
+		speech._select("add_0")
+		speech._select("add_%d"%other)
+		speech._select("confirm")
+		_check(speech.tickets().size()==2 and speech._subtitle.text.contains(speech.offers[other].name) and army.soldier_count()==0,"混编逐个点名，未答应前不入队")
 	await _tap(KEY_ESCAPE)
 	_check(not paused and _rules.economy.gold == Rules.MERCHANT_START_GOLD and army.soldier_count() == 0, "取消未交易")
+	await create_timer(.45).timeout
+	_check(street_view.global_position.distance_to(initial_view.origin)<.1 and absf(fov-street_view.fov)<.2,"告辞回到原有机位")
 	_rules.economy.gold = 799
 	await _tap(KEY_F)
-	_dialog.company._speaker_only()
-	var hire := _dialog.find_child("Hire", true, false) as Button
-	_check(hire != null and hire.disabled and _rules.economy.gold == 799, "差一钱禁止成交")
+	await _tap(KEY_ENTER)
+	_check(_dialog.find_child("Hire",true,false)==null and _dialog.company._subtitle.text.contains("还差 1 钱") and _rules.economy.gold==799,"差一钱只能重选或告辞")
 	await _tap(KEY_ESCAPE)
 	_rules.economy.gold = 3500
 	await _tap(KEY_F)
-	_dialog.company._speaker_only()
+	await _tap(KEY_ENTER)
 	await _tap(KEY_ENTER)
 	if paused or _street.runners.size() != 1:
 		print("[招募实测] FAIL 确认交易或出城")
@@ -206,9 +229,15 @@ func _run() -> void:
 	for o: Dictionary in _dialog.company.offers:
 		all_price += int(o.cost)
 	var contacted: Node3D = _dialog.company.actor
-	await _tap(KEY_LEFT)
-	_check(_dialog.company.tickets().size()==3 and _dialog.company.actor==contacted,"减少一人不更换原交谈者")
-	await _tap(KEY_RIGHT)
+	await _tap(KEY_DOWN)
+	await _tap(KEY_DOWN)
+	await _tap(KEY_ENTER)
+	_check(_dialog.company.tickets().size()==3 and _dialog.company.actor==contacted and army.soldier_count()==1,"三人只报价，保持原说话者")
+	await _tap(KEY_DOWN)
+	await _tap(KEY_ENTER)
+	for i in 3: await _tap(KEY_DOWN)
+	await _tap(KEY_ENTER)
+	_check(_dialog.company.tickets().size()==4 and _dialog.company._subtitle.text.contains(str(all_price)),"口头确认全组总价")
 	await _tap(KEY_ENTER)
 	_check(not paused and _street.runners.size()==4 and army.soldier_count()==5 and _rules.economy.gold==35000-all_price,"一次谈话整组四人出发，只收一次总价")
 	_check(_street.people.size()==8 and _street.departing().values().reduce(func(a,b):return a+b,0)==4,"其他两组保留，待归队四人")

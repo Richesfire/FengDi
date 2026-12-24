@@ -54,6 +54,7 @@ signal challenged(actor)
 signal released(actor, victim)
 var company := ""
 var unit := ""
+var _sight_title := ""
 var key := ""
 var hero := false
 var slot := 0
@@ -104,6 +105,7 @@ static var _ridden := {}
 func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool, individual := false) -> void:
 	company = team
 	unit = id
+	_sight_title = str(spec.get("name","")).strip_edges()
 	slot = serial
 	key = "%s:%s:%d" % [team, id, serial]
 	hero = individual
@@ -303,6 +305,12 @@ func prepared_shot() -> Shot:
 	return _shot if _order == "ranged" else null
 
 
+func sight_name() -> String:
+	if not _sight_title.is_empty():
+		return _sight_title
+	return ["步卒","弓手","骑兵","骑射手"][clampi(division,1,4)-1]
+
+
 func combat_hostile() -> bool:
 	return hostile
 
@@ -438,8 +446,11 @@ func take_damage(amount: float, direction := "", source: Node = null, mount_mult
 		if source.has_method("on_melee_hit"):
 			source.on_melee_hit()
 	var incoming := mount_mult if mount_mult >= 0.0 else 1.0 - minf(0.32,(rank-1) * 0.05)
+	var before := health
 	health = maxf(0.0, health - amount * incoming)
 	if from_player:
+		if source.has_method("report_strike"):
+			source.report_strike(sight_name(),before-health,is_dead(),source.get("blunt")==true,mount_mult>=0.0)
 		Blood.burst(self,source,amount)
 	_interrupt(Rules.HIT_STUN)
 	# 近身被侧面袭击后，先转身应对实际动手的人。片刻内不因另一个人只近几厘米就来回换目标。

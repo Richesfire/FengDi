@@ -27,6 +27,7 @@ func _run() -> void:
 	if not is_instance_valid(trial):
 		quit(1)
 		return
+	await _test_focus()
 	await _drop_and_recover()
 	await _parry_exchange()
 	await _spar()
@@ -180,6 +181,56 @@ func _leave() -> void:
 	check(get_nodes_in_group("player").is_empty() and get_nodes_in_group("horse").is_empty(),"临时角色和坐骑已释放")
 
 
+func _test_focus() -> void:
+	var hero := trial.hero as CharacterBody3D
+	var target := trial.opponent as CharacterBody3D
+	var hud := hero.focus_hud as Control
+	var camera := hero.camera_3d as Camera3D
+	hero._look(Vector2(0,115))
+	await _steps(5)
+	var mid := camera.get_viewport().get_visible_rect().size*.5
+	var ray := camera.project_ray_normal(mid)
+	var eye := camera.project_ray_origin(mid)
+	var chest := eye+ray*((1.15-eye.y)/ray.y)
+	target.global_position = chest-Vector3.UP*1.15
+	await _steps(18)
+	check(hud.target_name=="校场陪练" and not hero.mount_prompt.visible,"瞄准对手只在下方显示名称")
+	hero.set_process(false)
+	await _steps(4)
+	check(hud.target_name=="","观察镜头不残留准星名称")
+	hero.set_process(true)
+	target.set_hostility(false)
+	await _steps(18)
+	check(hud.target_name=="","友军不冒敌方名称")
+	target.set_hostility(true)
+	var wall := StaticBody3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3,4,.18)
+	var collider := CollisionShape3D.new()
+	collider.shape = box
+	wall.add_child(collider)
+	trial._stage.add_child(wall)
+	wall.global_position = chest.lerp(eye,.22)
+	await _steps(18)
+	check(hud.target_name=="","墙遮住准星后看不到墙后目标")
+	wall.queue_free()
+	await _steps(14)
+	check(hud.target_name=="校场陪练","视线恢复后重新识别")
+	target.take_damage(5.0,"projectile",null)
+	check(hud.hits.is_empty(),"非本人伤害不计入个人战果")
+	target.take_damage(12.0,"projectile",hero)
+	await _steps(8)
+	var hp := float(target.health)
+	target.take_damage(999.0,"projectile",hero)
+	await _steps(20)
+	check(hud.hits.size()==2 and hud.hits[0].down and hud.hits[0].amount==roundi(hp) and not hud.hits[1].down and hud.target_name=="","多次命中分行，仅显示实扣伤害，倒地清名")
+	await snap("Trial-Finish")
+	await _steps(200)
+	check(hud.hits.is_empty(),"战果逐条消退")
+	await key(KEY_HOME)
+	await _steps(14)
+
+
 func _drop_and_recover() -> void:
 	var slot: String = trial.gear.equipped_slot("w_sword_t1")
 	var shield: String = trial._kit.current_off
@@ -188,6 +239,13 @@ func _drop_and_recover() -> void:
 	check(trial._kit.current_id.is_empty() and trial._kit.current_off == shield and not trial.gear.worn("w_sword_t1")
 			and trial.gear.worn("w_greatsword_t1") and trial._pieces.size() == 1, "G 放下剑，只留手中盾，不自动拔备用兵器")
 	var first: int = trial._nearby
+	check(trial.hero.mount_prompt.text=="捡回" and trial.hero.focus_hud.subject==Profile.title("w_sword_t1"),"捡回动作与物品名分两行")
+	var bindings := preload("res://scripts/input/bindings.gd")
+	var saved: Dictionary = bindings.assigned.duplicate()
+	bindings.assigned["interact"] = KEY_H
+	await _steps(4)
+	check(trial.hero.focus_hud._key=="H" and trial.hero.mount_prompt.text=="捡回","自定义交互键只替换键帽")
+	bindings.assigned = saved
 	check(first > 0 and trial._drops.models.has(first), "脚边出现剑和拾取目标")
 	var where: Vector3 = trial.hero.global_position
 	trial.hero.global_position += Vector3.RIGHT * 5
@@ -286,7 +344,7 @@ func _spar() -> void:
 	check(trial.hero.is_charging and trial.hero.current_attack == "thrust", "鼠标方向和左键蓄势进入正式战斗脚本")
 	await pointer(mid,MOUSE_BUTTON_LEFT,false)
 	await _steps(55)
-	check(trial.opponent.health < before and trial._notice_time > 0.0, "定靶实际接触扣血并显示命中")
+	check(trial.opponent.health < before and not trial.hero.focus_hud.hits.is_empty() and trial.hero.focus_hud.hits[0].amount == roundi(before-trial.opponent.health), "定靶实际接触扣血并显示命中")
 	await pointer(mid,MOUSE_BUTTON_WHEEL_UP,true)
 	await pointer(mid,MOUSE_BUTTON_WHEEL_UP,false)
 	await _steps(105)
@@ -484,11 +542,11 @@ func _return_fire() -> void:
 		var rack := shield.get_node_or_null("LodgedArrows")
 		check(trial.gear.arrow_count(trial.gear.arrow_id()) == 29, "真正离弦一次只扣一支箭")
 		if high:
-			check(target.health == target.maximum and trial._notice == "对手挡下了这一击" and trial._notice_time > 0
+			check(target.health == target.maximum and trial.hero.focus_hud.hits.is_empty() and trial._notice == "对手挡下了这一击" and trial._notice_time > 0
 					and rack != null and rack.get_child_count() == 1, "正中推进中的盾，显示挡箭并留下箭杆")
 			await snap("Trial-Advance")
 		else:
-			check(target.health < target.maximum and trial._notice.begins_with("命中") and rack == null,
+			check(target.health < target.maximum and not trial.hero.focus_hud.hits.is_empty() and trial.hero.focus_hud.hits[0].title=="对练剑士" and rack == null,
 					"瞄准盾下小腿，命中扣血且盾上不留箭")
 			await snap("Trial-LowShot")
 

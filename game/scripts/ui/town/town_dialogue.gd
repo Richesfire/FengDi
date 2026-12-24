@@ -1,5 +1,5 @@
 extends Control
-## 对话保留场景和说话者，话题在身边，回应放在下方。临时镜头不写回玩家的朝向和视距。
+## 对话保留场景和说话者，话题在身边，回应放在下方。沿现有第三人称镜头平滑构图。
 signal chosen(action: String)
 const Keys := preload("res://scripts/input/bindings.gd")
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
@@ -31,10 +31,9 @@ var _choices: Array[Button] = []
 var _current := 0
 var _visited := {}
 var _camera: Camera3D
-var _previous: Camera3D
-var _hidden: Array[Node3D] = []
+const Framing := preload("res://scripts/ui/town/conversation_view.gd")
+var _frame: Framing
 var _nameplate: Label3D
-var _light: OmniLight3D
 var _return_line := ""
 var _busy := false
 var _plate_y := 0.0
@@ -52,10 +51,11 @@ func open(owner, speaker: Node3D, contact: Dictionary, plate: Label3D = null) ->
 	name = "Talk"
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_book._root.add_child(self)
+	if get_parent()==null:
+		_book._root.add_child(self)
 	fit()
 	_focus_actor()
-	_topics = _book._layer(self,870,0,535,620)
+	_topics = _book._layer(self,884,0,535,620)
 	_subtitle = _book._label(self,"",120,660,1200,93,26,Ink.PAPER,MID)
 	_subtitle.name = "Reply"
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -64,7 +64,8 @@ func open(owner, speaker: Node3D, contact: Dictionary, plate: Label3D = null) ->
 	_talk_keys = _book._label(self,"",825,753,569,39,16,Ink.MUTED,HORIZONTAL_ALIGNMENT_RIGHT)
 	_outline(_talk_keys,4)
 	present(subject.get("greeting",GREETING.get(subject.role,"足下有何见教？")))
-	Ink.show_in(_topics,Vector2(28,0),.17)
+	Ink.show_in(self,Vector2.ZERO,.25)
+	Ink.show_in(_topics,Vector2(18,0),.25)
 
 
 func fit() -> void:
@@ -121,57 +122,17 @@ static func dress(speaker: Node3D, who: Dictionary) -> void:
 
 
 func _focus_actor() -> void:
-	if not is_instance_valid(actor):
-		return
+	if not is_instance_valid(actor): return
 	if subject.get("seed",-1)>=0:
 		dress(actor,subject)
 	_actor_process = actor.process_mode
 	actor.process_mode = Node.PROCESS_MODE_ALWAYS
-	var view := actor.get_viewport()
-	_previous = view.get_camera_3d()
-	var hero: Node3D = subject.get("player",_book._hero)
-	var viewer: Node3D = subject.get("viewer",hero)
-	for body: Node3D in [viewer,hero.get("mount_horse")]:
-		if body!=null and body.visible:
-			body.hide()
-			_hidden.append(body)
-	var delta := viewer.global_position-actor.global_position
-	delta.y = 0.0
-	if delta.length_squared()<.02:
-		delta = actor.global_basis.z
-	delta = delta.normalized()
-	actor.face_toward(delta)
-	var lateral := Vector3.UP.cross(delta)
-	var aim := actor.global_position+Vector3.UP*(1.425*actor.scale.y)
-	var eye := aim+Vector3.UP*.22+delta*1.75
-	var ray := PhysicsRayQueryParameters3D.create(aim,eye,1)
-	var space := actor.get_world_3d().direct_space_state
-	var hit := space.intersect_ray(ray)
-	if not hit.is_empty():
-		var barrier: Vector3 = hit.position
-		eye = aim.lerp(eye,clampf(aim.distance_to(barrier)/1.77-.06,.44,1.))
-	var d := eye.distance_to(aim)
-	_camera = Camera3D.new()
-	_camera.name = "TalkView"
-	_camera.near = .045
-	_camera.far = 2400.
-	_camera.fov = clampf(rad_to_deg(2.0*atan(.675/d)),35.,76.)
-	actor.get_parent().add_child(_camera)
-	_camera.global_position = eye
-	_camera.look_at(aim+lateral*.31,Vector3.UP)
-	_camera.make_current()
-	_light = OmniLight3D.new()
-	_light.light_color = Color("ffe7c7")
-	_light.light_energy = 1.42 if subject.has("shop_ref") else 1.85
-	_light.omni_range = 3.25
-	_camera.add_child(_light)
-	_light.position = Vector3(-.68,.45,-.63)
-	var fill := OmniLight3D.new()
-	fill.light_color = Color("bacdd5")
-	fill.light_energy = .65
-	fill.omni_range = 2.35
-	_camera.add_child(fill)
-	fill.position = Vector3(.52,.37,-.78)
+	var viewer: Node3D = subject.get("viewer",subject.get("player",_book._hero))
+	_camera = actor.get_viewport().get_camera_3d()
+	if not is_instance_valid(viewer) or _camera==null: return
+	actor.turn_for_talk(viewer.global_position-actor.global_position)
+	_frame = Framing.new()
+	_frame.begin(_camera,viewer,actor,subject.has("viewer"))
 
 
 func finish() -> void:
@@ -179,16 +140,11 @@ func finish() -> void:
 		_nameplate.hide()
 		_nameplate.position.y = _plate_y
 	if is_instance_valid(actor):
+		actor.end_talk()
 		actor.process_mode = _actor_process
-	if is_instance_valid(_previous) and _previous.is_inside_tree():
-		_previous.make_current()
-	if is_instance_valid(_camera):
-		_camera.queue_free()
+	if is_instance_valid(_frame): _frame.release()
+	_frame = null
 	_camera = null
-	for node in _hidden:
-		if is_instance_valid(node):
-			node.show()
-	_hidden.clear()
 	actor = null
 
 
@@ -198,12 +154,16 @@ func _process(_dt: float) -> void:
 
 
 func _draw() -> void:
-	for i in 48:
-		var t := float(i)/48.0
-		draw_rect(Rect2(-500,489+i*7,2440,7.05),Color(0.014,0.022,0.024,.89*t*t))
-		draw_rect(Rect2(650+i*17,-390,17.05,1600),Color(0.012,0.017,0.019,.68*smoothstep(.0,.72,t)))
-	draw_rect(Rect2(-500,825,2440,550),Color("080d0ecf"))
-	draw_rect(Rect2(1465,-390,600,1600),Color("080d0eb0"))
+	# 顶点间连续渐变，避免天空和亮墙上出现一条条色带。
+	var clear := Color(.014,.022,.024,0.)
+	var shade := Color(.014,.022,.024,.72)
+	draw_polygon(PackedVector2Array([Vector2(-800,500),Vector2(2240,500),Vector2(2240,854),Vector2(-800,854)]),
+			PackedColorArray([clear,clear,shade,shade]))
+	draw_rect(Rect2(-800,854,3040,600),shade)
+	shade.a = .51
+	draw_polygon(PackedVector2Array([Vector2(665,-620),Vector2(1430,-620),Vector2(1430,1430),Vector2(665,1430)]),
+			PackedColorArray([clear,shade,shade,clear]))
+	draw_rect(Rect2(1430,-620,810,2050),shade)
 	var mid := Vector2(720,651)
 	Ink.diamond(self,mid,3.1,Ink.GOLD)
 	for side: float in [-1.,1.]:

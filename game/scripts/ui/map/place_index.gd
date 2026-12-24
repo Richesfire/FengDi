@@ -10,6 +10,8 @@ var rows: Array = []
 var by_name := {}
 var _by_id := {}
 var _owners := {}
+var _search := {}
+var _native := {}
 var _mtime: int = -1
 var SETTLE_CFG: String = GP.d("generated/settlements.json")
 var visibility_zoom := {}
@@ -94,10 +96,18 @@ func refresh() -> void:
 	rows = js.settlements
 	by_name.clear()
 	_by_id.clear()
+	_native.clear()
+	_search.clear()
 	for row in rows:
 		var id := str(row.get("id",""))
 		if id != "":
 			_by_id[id] = row
+			_native[id] = row.get("faction")
+			var fields := PackedStringArray()
+			for field in ["id","name","name_orig","parent","region","kind"]:
+				if row.get(field) != null: fields.append(str(row[field]))
+			if row.name=="雒阳": fields.append("洛阳")
+			_search[id] = " ".join(fields).to_lower()
 			if _owners.has(id):
 				row.faction = _owners[id]
 		by_name[String(row.get("name", ""))] = row
@@ -119,6 +129,11 @@ func refresh() -> void:
 ## 只覆盖已改变的据点，地图、搜索结果、拾取和出行详情持有同一条记录。
 func apply_owners(posts: Dictionary) -> void:
 	var changed := false
+	for id: String in _owners.keys():
+		if not posts.has(id):
+			if _by_id.has(id): _by_id[id].faction = _native[id]
+			_owners.erase(id)
+			changed = true
 	for id: String in posts:
 		var g: Dictionary = posts[id]
 		if g.owner == g.home:
@@ -130,3 +145,28 @@ func apply_owners(posts: Dictionary) -> void:
 			changed = true
 	if changed:
 		refreshed.emit()
+
+func by_id(id: String) -> Dictionary:
+	return _by_id.get(id,{})
+
+func search(term: String, here: Vector2, nation := "") -> Array:
+	var terms := term.to_lower().strip_edges().replace("　"," ").split(" ",false)
+	var hits: Array = []
+	for row: Dictionary in rows:
+		var owner := str(row.get("faction","")) if row.get("faction")!=null else ""
+		if nation!="" and nation!=owner: continue
+		var hay := str(_search.get(row.id,""))+" "+owner
+		var match_all := true
+		for token in terms:
+			if not hay.contains(token):
+				match_all = false
+				break
+		if not match_all: continue
+		var p := Vector2(row.lon,row.lat)
+		var rank := 0 if term==str(row.name) else 1 if not term.is_empty() and str(row.name).begins_with(term) else 2
+		hits.append([rank,TG.distance_m(here.x,here.y,p.x,p.y),row])
+	hits.sort_custom(func(a,b):
+		if a[0]!=b[0]: return a[0]<b[0]
+		if a[1]!=b[1]: return a[1]<b[1]
+		return a[2].id<b[2].id)
+	return hits

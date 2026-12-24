@@ -35,7 +35,6 @@ var _overlay: Control
 var _reticle := preload("res://scripts/ui/common/ranged_reticle.gd").new()
 var _notice := ""
 var _notice_time := 0.0
-var _old_hp := 0.0
 var _prior_mouse := Input.MOUSE_MODE_VISIBLE
 var _suspended := false
 var _interact_target := ""
@@ -141,13 +140,14 @@ func _round() -> void:
 		distance = 12.0
 	opponent = Fighter.new()
 	_stage.add_child(opponent)
+	stance["name"] = ["校场陪练","对练剑士","持矛骑手","校场射手"][mode]
 	opponent.setup("yard", "partner", 0, stance, true)
 	opponent.in_battle = true
 	opponent.released.connect(_volley.fire)
 	opponent.guard_contact.connect(_notify.bind("对手挡下了这一击"))
 	opponent.global_position = Vector3(0, 0, hero.position.z - distance)
 	opponent.face(Vector2.DOWN, 1.0)
-	_old_hp = opponent.health
+	hero.focus_hud.bottom_pad = 56.0
 	if _suspended:
 		_stage.process_mode = Node.PROCESS_MODE_DISABLED
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -319,15 +319,19 @@ func _physics_process(dt: float) -> void:
 		return
 	if not _pieces.is_empty():
 		_nearby = _drops.nearest(_pieces)
+	if _nearby and _pieces.has(_nearby):
+		hero.world_interact_hint = "捡回"
+		hero.world_subject = Profile.title(_pieces[_nearby].id)
+		hero.world_prop = _drops.models.get(_nearby)
+	elif not hero.world_interact_hint.is_empty():
+		hero.world_interact_hint = ""
+		hero.world_prop = null
 	if hero.riding != _previously_mounted:
 		_previously_mounted = hero.riding
 		if hero.riding and gear.drawn != "empty" and not Profile.mounted(gear.primary()):
 			gear.draw("empty")
 			_apply(false)
 			_notify("已收起限步战兵器")
-	if _old_hp > opponent.health:
-		_notify("命中　−%d" % roundi(_old_hp - opponent.health))
-		_old_hp = opponent.health
 	_volley.step(dt)
 	if hero.is_defeated() or opponent.is_dead():
 		return
@@ -518,8 +522,6 @@ func _hud() -> void:
 		hint += "　　骑马加速 + "+Keys.caption("technique")+" 压枪"
 	if size.x < 960 and hint.length() > 39:
 		hint = hint.replace("左键蓄势，松开出招　　右键锁向格挡","左攻　右防")
-	if _nearby != 0 and _pieces.has(_nearby):
-		_text(Keys.caption("interact")+" · 捡回 " + Profile.title(_pieces[_nearby].id),Vector2(center.x,size.y-98*k),mid,Ink.GOLD,0.5)
 	var second := Keys.caption("wait")+" 切换对手　　Home 重练　　Esc 返回演武"
 	if size.x >= 820:
 		second = "滚轮 换兵器 / 盾　　%s 收拔　　%s 放下　　%s 拾取 / 上下马　　" % [Keys.caption("stow"),Keys.caption("drop"),Keys.caption("interact")] + second

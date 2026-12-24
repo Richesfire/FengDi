@@ -1,5 +1,4 @@
 extends "res://scripts/items/ground_props.gd"
-const Keys := preload("res://scripts/input/bindings.gd")
 ## 只有附近的实物占用场景节点。原地存双精度经纬度，回到此地时重新投向当前地表。
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const VISIBLE_RANGE := 16.0
@@ -66,6 +65,8 @@ func release(id: String, on_body: bool, slot := "") -> Dictionary:
 func clear_prompt() -> void:
 	if _hint != "" and is_instance_valid(_hero) and _hero.world_interact_hint == _hint:
 		_hero.world_interact_hint = ""
+		_hero.world_prop = null
+		_hero.world_subject = ""
 	_hint = ""
 
 
@@ -108,7 +109,9 @@ func tick(delta: float, allow: bool) -> void:
 	var title: String = _game.gear.table.get_item(row.id).name
 	if Rig.Profile.capacity(row.id) > 0:
 		title = "%s（余 %d 支）" % [_game.gear.display_name(row.id), row.left]
-	_hint = Keys.caption("interact")+" · 捡回 " + title
+	_hint = "捡回"
+	_hero.world_subject = title
+	_hero.world_prop = models.get(key)
 	_hero.world_interact_hint = _hint
 
 

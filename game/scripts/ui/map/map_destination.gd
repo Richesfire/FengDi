@@ -9,8 +9,15 @@ const Palace := preload("res://scripts/ui/common/palace_ui.gd")
 const Field := preload("res://scripts/ui/common/field_ink.gd")
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const PlaceIndex := preload("res://scripts/ui/map/place_index.gd")
-var _last_panel := ""      # 上一次点开的聚落名（持久化到 user://）
-const LAST_PANEL_CFG := "user://last_panel.cfg"
+const Marks := preload("res://scripts/ui/map/march_marks.gd")
+const Travel := preload("res://scripts/world/world_travel.gd")
+var marks := Marks.new()
+var war
+var march_speed := -1.0
+var selected: Dictionary = {}
+var _free := false
+var _route_blocked := false
+var _in_battle := false
 var places: PlaceIndex
 var ui_layer: CanvasLayer
 var city_panel: Control
@@ -54,13 +61,23 @@ func build(layer: CanvasLayer, index: PlaceIndex, fresh: bool) -> void:
 	var yamen := Field.action(city_panel,"前往府衙",false)
 	yamen.name = "Opt1"
 	yamen.pressed.connect(_city_go.bind("yamen"))
+	_caption("War",17,Palace.GOLD,"serif")
+	_caption("Time",16,Palace.TEXT,"body")
+	var star := Field.action(city_panel,"收藏",false)
+	star.name = "Save"
+	star.pressed.connect(_bookmark)
+	var mark := Field.action(city_panel,"导航",false)
+	mark.name = "Guide"
+	mark.pressed.connect(_navigate)
 	var fold := Palace.button(city_panel,"收起  ›",17,"body")
 	fold.name = "Fold"
 	fold.pressed.connect(_fold)
 
 
 func _fold() -> void:
+	Palace.cancel(city_panel)
 	city_panel.hide()
+	selected = {}
 	changed.emit()
 
 
@@ -76,6 +93,7 @@ func _caption(id: String, px: int, tint: Color, font: String) -> Label:
 func position_panel(vs: Vector2) -> void:
 	if city_panel == null or not city_panel.visible or vs == _last_size or vs.y <= 1:
 		return
+	Palace.cancel(city_panel)
 	_last_size = vs
 	# 固定阅读宽度，按视口等比缩放。4:3、宽屏和小窗口都为底图留出空间。
 	var k := minf(vs.x / 1320.0, vs.y / 810.0)
@@ -84,14 +102,18 @@ func position_panel(vs: Vector2) -> void:
 	city_panel.scale = Vector2.ONE*k
 	city_panel.position = Vector2(vs.x-362*k,0).round()
 	Palace.at(city_panel.get_node("Fold"),258,23,84,38)
-	Palace.at(city_panel.get_node("Title"),31,84,302,62)
-	Palace.at(city_panel.get_node("Sub"),33,149,302,32)
-	Palace.at(city_panel.get_node("Pic"),32,203,300,175)
-	Palace.at(city_panel.get_node("Desc"),33,408,298,97)
-	Palace.at(city_panel.get_node("Distance"),33,h-269,300,41)
-	Palace.at(city_panel.get_node("Coordinates"),33,h-221,300,30)
-	Palace.at(city_panel.get_node("Opt0"),32,h-149,300,54)
-	Palace.at(city_panel.get_node("Opt1"),32,h-81,300,50)
+	Palace.at(city_panel.get_node("Title"),30,74,302,56)
+	Palace.at(city_panel.get_node("Sub"),32,132,300,30)
+	Palace.at(city_panel.get_node("Pic"),32,179,298,155)
+	Palace.at(city_panel.get_node("War"),32,352,300,28)
+	Palace.at(city_panel.get_node("Desc"),32,390,300,86)
+	Palace.at(city_panel.get_node("Distance"),32,h-315,300,37)
+	Palace.at(city_panel.get_node("Coordinates"),32,h-276,300,27)
+	Palace.at(city_panel.get_node("Time"),32,h-243,300,28)
+	Palace.at(city_panel.get_node("Guide"),32,h-202,145,45)
+	Palace.at(city_panel.get_node("Save"),187,h-202,145,45)
+	Palace.at(city_panel.get_node("Opt0"),32,h-140,300,50)
+	Palace.at(city_panel.get_node("Opt1"),32,h-78,300,48)
 	city_panel.queue_redraw()
 
 
@@ -102,9 +124,9 @@ func _paint() -> void:
 	city_panel.draw_line(Vector2(1,0),Vector2(1,h),Palace.BRASS,1.5)
 	Field.seal(city_panel,Vector2(33,20),"地志",.94)
 	Palace.rule(city_panel,Vector2(78,43),Vector2(248,43),.72,false)
-	Palace.rule(city_panel,Vector2(33,h-291),Vector2(331,h-291),.7)
-	city_panel.draw_rect(Rect2(29,200,306,181),Color(Palace.BRASS,.64),false,1)
-	Palace.rule(city_panel,Vector2(32,h-170),Vector2(331,h-170),.54,false)
+	Palace.rule(city_panel,Vector2(33,h-326),Vector2(331,h-326),.7)
+	city_panel.draw_rect(Rect2(29,176,304,161),Color(Palace.BRASS,.64),false,1)
+	Palace.rule(city_panel,Vector2(32,h-147),Vector2(331,h-147),.54,false)
 
 
 func _set_text(id: String, value: String) -> void:
@@ -125,8 +147,18 @@ static func coordinates(point: Vector2) -> String:
 			"南纬" if point.y<0 else "北纬",absf(point.y)]
 
 
-func _select(title: String, point: Vector2, action: String, subtitle := "", radius := -1.0) -> void:
+func _select(title: String, point: Vector2, action: String, subtitle := "", radius := -1.0, free := false) -> void:
+	var opening := not city_panel.visible
+	selected = Marks.entry(point,title)
+	_free = free
 	_name = title
+	_set_text("War","")
+	_route_blocked = false
+	if march_speed>=0.0 and origin.is_finite(): _estimate(point,not free)
+	else:
+		_set_text("Time","")
+		(city_panel.get_node("Opt0") as Button).disabled = false
+	_update_actions()
 	_point = point
 	_city_radius = radius
 	_set_text("Title",title)
@@ -142,14 +174,14 @@ func _select(title: String, point: Vector2, action: String, subtitle := "", radi
 	ui_layer.move_child(city_panel, ui_layer.get_child_count() - 1)
 	city_panel.show()
 	position_panel(ui_layer.get_viewport().get_visible_rect().size)
-	Palace.show_in(pic)
+	if opening: Palace.show_in(city_panel,Vector2(95,0),.25)
+	else: Palace.show_in(pic)
 	changed.emit()
 
 
 func open_city(c: Dictionary) -> void:
 	var nm := str(c["name"])
 	_select(nm, Vector2(float(c["lon"]), float(c["lat"])), "前往街道", "城", float(c["radius"]))
-	_save_last_panel(nm)
 	places.refresh()
 	_settle_fill_panel_row(places.by_name.get(nm, {}))
 
@@ -160,41 +192,34 @@ func open_village(v: Dictionary) -> void:
 
 func open_place(title: String, subtitle: String, ll: Vector2) -> void:
 	_select(title, ll, "前往", subtitle)
-	_save_last_panel(title)
 
 
-## 重开舆图时先找上次查看的城市，未找到时显示咸阳。
-func open_default() -> void:
-	var nm := _load_last_panel()
-	if nm != "":
-		for c in TG.cities():
-			if String(c["name"]) == nm:
-				open_city(c)
-				return
-	for c in TG.cities():
-		if String(c["name"]) == "咸阳":
-			open_city(c)
-			return
+func _estimate(ll: Vector2, from_place: bool) -> void:
+	var plan := Travel.new(origin,ll,march_speed,from_place)
+	_route_blocked = not plan.error.is_empty() or _in_battle
+	var days := "%.1f 日"%plan.days if plan.days>=1 else "%d 小时"%ceili(plan.days*24)
+	var detail := "%d 公里/日　·　约 %s"%[roundi(plan.speed),days]
+	if not plan.error.is_empty(): detail = "超载，需先减重" if plan.overloaded else plan.error
+	_set_text("Time","交战中无法旅行" if _in_battle else detail)
+	(city_panel.get_node("Opt0") as Button).disabled = _route_blocked
 
-func _save_last_panel(nm: String) -> void:
-	_last_panel = nm
-	if _debug_fresh:
-		return
-	var f := FileAccess.open(LAST_PANEL_CFG, FileAccess.WRITE)
-	if f != null:
-		f.store_line(nm)
-		f.close()
+func _update_actions() -> void:
+	(city_panel.get_node("Save") as Button).text = "取消收藏" if marks.find(selected)>=0 else "收藏"
+	(city_panel.get_node("Guide") as Button).text = "取消导航" if Marks.same(selected,marks.active) else "设为导航"
 
+func _bookmark() -> void:
+	if not marks.toggle(selected): _set_text("Time","地标已满，请先移除一处")
+	_update_actions()
 
-func _load_last_panel() -> String:
-	if _debug_fresh or _last_panel != "":
-		return _last_panel
-	var f := FileAccess.open(LAST_PANEL_CFG, FileAccess.READ)
-	if f == null:
-		return ""
-	_last_panel = f.get_line().strip_edges()
-	f.close()
-	return _last_panel
+func _navigate() -> void:
+	marks.guide({} if Marks.same(selected,marks.active) else selected)
+	_update_actions()
+
+func open_mark(mark: Dictionary) -> void:
+	_select(mark.name,mark.ll,"前往此地","自定地标",-1.0,true)
+	selected = mark.duplicate()
+	_set_text("Desc","设为导航后，可在野外罗盘和小地图查看方向及距离。")
+	_update_actions()
 
 
 ## 打开关城/邑/要地面板
@@ -217,6 +242,14 @@ func open_settle(r: Dictionary) -> void:
 	var nm := str(r.get("name", ""))
 	var ll := Vector2(float(r.get("lon", 0.0)), float(r.get("lat", 0.0)))
 	open_place(nm, "", ll)
+	selected = Marks.entry(ll,nm,str(r.id))
+	_update_actions()
+	var fac := str(r.faction) if r.get("faction") else ""
+	if war and war.states.has(fac):
+		var station: Dictionary = war.garrisons.get(r.id,{})
+		var notes := "%s　·　%s"%[fac,war.attitude(fac)]
+		if not station.is_empty(): notes += "　 驻军 %d / %d"%[station.men,station.cap]
+		_set_text("War",notes)
 	_settle_fill_panel_row(r)
 
 
@@ -276,4 +309,4 @@ func _city_go(what: String) -> void:
 			point.y += (_city_radius * 0.35) / 110.54
 		label += " · " + ("府衙" if what == "yamen" else "街道")
 	message_requested.emit("前往 %s" % label)
-	travel_requested.emit(point, true)
+	travel_requested.emit(point, not _free)

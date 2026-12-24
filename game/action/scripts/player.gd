@@ -16,6 +16,8 @@ var world_ui_blocked := false:
 	set(value):
 		if value and not world_ui_blocked and is_node_ready():
 			release_world_controls()
+			if is_instance_valid(focus_hud):
+				focus_hud.clear()
 		world_ui_blocked = value
 var enable_world_defeat := false
 var world_handles_interact := false
@@ -217,10 +219,16 @@ var _saved_layer: int = 1           # 骑乘时保存玩家的碰撞层/掩码�
 var _saved_mask: int = 1
 signal mount_chosen(horse: Node3D)
 var allow_horse_wheel := false
+var horse_wheel_pending := false
 var town_prompt := ""
-var _lower_prompt := false
+var town_subject := ""
+var field_subject := ""
+var world_subject := ""
+var world_prop: Node3D
+const FocusHUD := preload("res://scripts/ui/hud/focus_hud.gd")
+var focus_hud: FocusHUD
 var world_interact_hint := ""  # 主世界实体交互与上马共用同一条提示。独立动作场景保持为空。
-@export var mount_prompt: Label               # 屏幕提示（F · 上马）
+@export var mount_prompt: Label               # 交互动作文字，键帽和对象名由 FocusHUD 排版
 @export var ride_offset: Vector3 = Vector3.ZERO   # 骑乘落点相对鞍座的偏移（X左右 / Y高低 / Z前后，随马朝向旋转）
 @export var ride_twist_speed: float = 6.0         # 扭转过渡/回正速度
 @export var ride_combat_blend: float = 12.0       # 骑乘时攻击/非攻击混合速度（越小越慢）
@@ -345,6 +353,9 @@ func _ready():
 	_prepare_clang()
 	health = max_health
 	_build_health_bar()
+	if mount_prompt:
+		focus_hud = FocusHUD.new()
+		focus_hud.setup(self,mount_prompt)
 	if weapon_area:
 		_weapon_damage = weapon_area.damage
 		_base_damage = _weapon_damage
@@ -771,39 +782,37 @@ func dismount_score() -> float:
 
 
 func _update_mount_prompt() -> void:
-	if mount_prompt == null:
+	if not is_instance_valid(focus_hud):
 		return
-	if _defeated:
-		mount_prompt.visible = false
+	if _defeated or world_ui_blocked or not is_visible_in_tree() or not camera_3d or not camera_3d.current:
+		focus_hud.clear()
 		return
-	if _lower_prompt != (town_prompt!=""):
-		_lower_prompt = town_prompt!=""
-		mount_prompt.anchor_top = .74 if _lower_prompt else .5
-		mount_prompt.anchor_bottom = mount_prompt.anchor_top
-		mount_prompt.offset_top = -19 if _lower_prompt else 60
-		mount_prompt.offset_bottom = 21 if _lower_prompt else 100
-		mount_prompt.offset_left = -180 if _lower_prompt else -100
-		mount_prompt.offset_right = 180 if _lower_prompt else 100
 	if town_prompt != "":
-		mount_prompt.text = town_prompt
-		mount_prompt.visible = not world_ui_blocked
-		return
-	if riding:
-		var can_off: bool = _can_dismount()
-		mount_prompt.visible = can_off
-		if can_off:
-			mount_prompt.text = Keys.caption("interact")+" · 下马"
-		return
-	if world_interact_hint != "":
-		mount_prompt.visible = not world_ui_blocked
-		mount_prompt.text = world_interact_hint
-		return
-	var can_mount: bool = not is_mounting and not is_dismounting and health > 0
-	if can_mount:
-		can_mount = not _find_mount_target().is_empty()
-	if can_mount:
-		mount_prompt.text = Keys.caption("interact")+(" · 上马　长按换马甲" if allow_horse_wheel else " · 上马")
-	mount_prompt.visible = can_mount
+		focus_hud.prompt(town_prompt,town_subject)
+	elif world_interact_hint != "":
+		focus_hud.prompt(world_interact_hint,world_subject,world_prop if is_instance_valid(world_prop) else null)
+	elif field_subject != "":
+		focus_hud.prompt("交谈",field_subject)
+	elif riding:
+		if _can_dismount():
+			focus_hud.prompt("下马",mount_horse.get_meta("mount_title","坐骑"))
+		else:
+			focus_hud.prompt("")
+	else:
+		var horse: Node3D = null
+		if not is_mounting and not is_dismounting and health > 0:
+			horse = _find_mount_target().get("horse")
+		if horse:
+			var hold := allow_horse_wheel and horse_wheel_pending
+			focus_hud.prompt("长按换马甲" if hold else "上马",horse.get_meta("mount_title","坐骑"),horse)
+		else:
+			focus_hud.prompt("")
+
+
+func report_strike(title: String, amount: float, down: bool, stunned := false, mount := false) -> void:
+	if is_instance_valid(focus_hud):
+		focus_hud.record(title,amount,down,stunned,mount)
+
 
 func _mount_anim_for_side(side: int) -> StringName:
 	var ap: AnimationPlayer = null

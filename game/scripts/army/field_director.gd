@@ -1,5 +1,4 @@
 extends Node3D
-const Keys := preload("res://scripts/input/bindings.gd")
 ## 野外调度。稀疏地图格及城外道路提供驻点，只有玩家周围的小队运行追逃和战斗。
 const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const Cities := preload("res://scripts/settlements/city.gd")
@@ -547,8 +546,6 @@ func directory() -> Array:
 
 
 func _guide() -> String:
-	if _selected!="" and nearby.has(_selected):
-		return _field.label(nearby[_selected])+"　·　"+Keys.caption("interact")+" 交谈"
 	if _field.tracking == "" or not _field.groups.has(_field.tracking):
 		return ""
 	var row: Dictionary = _field.groups[_field.tracking]
@@ -589,6 +586,8 @@ func _gate_check(street) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_hero):
+		_hero.field_subject = ""
 	if _world == null or not is_instance_valid(_hero) or _world.state != _world.St.GAME \
 			or _world._traveling or _world.boot_layer != null or _world._soul:
 		if is_instance_valid(prompt):
@@ -661,6 +660,8 @@ func _physics_process(delta: float) -> void:
 			return
 	else:
 		_selected = ""
+	if _selected!="" and nearby.has(_selected):
+		_hero.field_subject = _field.label(nearby[_selected])
 	var guide := _guide()
 	if guide != "":
 		var below_column: bool = _world.field_column != null and _world.field_column.waiting_offset().length()>6.0

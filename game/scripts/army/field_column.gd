@@ -1,6 +1,5 @@
 extends Node3D
 
-const Keys := preload("res://scripts/input/bindings.gd")
 ## 世界中的玩家部队。坐标只管随行与驻留，军队、马车及货物仍由各自的存档管理。
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const Street := preload("res://scripts/settlements/recruit_street.gd")
@@ -36,8 +35,6 @@ var _car_count := -1
 var _window := -1
 var _anchor_age := 0.0
 var _shown := 0
-var _mount_top := 0.0
-var _mount_bottom := 0.0
 var _pace := 0.0
 
 
@@ -46,9 +43,6 @@ func setup(game: Campaign, hero: CharacterBody3D, street: Street, surface: Calla
 	_hero = hero
 	_street = street
 	_surface = surface
-	if _hero.mount_prompt != null:
-		_mount_top = _hero.mount_prompt.offset_top
-		_mount_bottom = _hero.mount_prompt.offset_bottom
 	add_child(escort)
 	escort.setup(game,street,hero,surface)
 	add_child(ranks)
@@ -79,9 +73,8 @@ func clear_prompt() -> void:
 	_shown = 0
 	if is_instance_valid(_hero):
 		_hero.world_interact_hint = ""
-		if _hero.mount_prompt != null:
-			_hero.mount_prompt.offset_top = _mount_top
-			_hero.mount_prompt.offset_bottom = _mount_bottom
+		_hero.world_prop = null
+		_hero.world_subject = ""
 
 
 func _position() -> Vector2:
@@ -159,11 +152,9 @@ func _prompt(allow: bool) -> void:
 		clear_prompt()
 		return
 	_shown = number
-	_hero.world_interact_hint = Keys.caption("interact")+" · 打开辎重" + ("  ·  %d 号车"%number if _game.carts>1 else "")
-	if _hero.mount_prompt != null:
-		# 上马和车厢使用同一标签，读车号时避开第三人称角色的头部。
-		_hero.mount_prompt.offset_top = -103.0
-		_hero.mount_prompt.offset_bottom = -63.0
+	_hero.world_interact_hint = "打开辎重"
+	_hero.world_subject = "%d 号车" % number if _game.carts>1 else "马车"
+	_hero.world_prop = cars.get(number)
 
 
 func _start(at: Vector2, heading: Vector2) -> void:

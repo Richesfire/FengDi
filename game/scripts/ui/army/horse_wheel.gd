@@ -46,6 +46,9 @@ func _valid() -> bool:
 
 
 func _process(delta: float) -> void:
+	if not is_instance_valid(_hero):
+		return
+	_hero.horse_wheel_pending = false
 	if visible or _horse==null:
 		return
 	if not _world._short_interact:
@@ -56,6 +59,7 @@ func _process(delta: float) -> void:
 		_world._short_interact = false
 		return
 	_time += minf(delta,.1)
+	_hero.horse_wheel_pending = _time>=.12 and _time<HOLD
 	if _time>=HOLD:
 		_open()
 

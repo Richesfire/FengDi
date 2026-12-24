@@ -34,8 +34,6 @@ var guide := ""
 var _labels_enabled := true
 var _label_due := 0.0
 var _show_names := false
-var _faded := {}
-var _fade := 0.0
 
 
 func setup(rules: Rules, hero: CharacterBody3D, ground: Callable) -> void:
@@ -46,7 +44,6 @@ func setup(rules: Rules, hero: CharacterBody3D, ground: Callable) -> void:
 
 func clear() -> void:
 	watch.clear()
-	_clear_view({},1.0)
 	for child in get_children():
 		child.visible = false
 		child.queue_free()
@@ -287,8 +284,6 @@ func focus() -> Dictionary:
 			_nearest = -1
 			_service = -1
 			return {}
-	if not focus_row.is_empty() and focus_row.actor is Actor:
-		focus_row.actor.face_toward(_hero.global_position-focus_row.actor.global_position)
 	return focus_row
 
 
@@ -346,8 +341,6 @@ func recruit_hint() -> String:
 
 func show_labels(enabled: bool) -> void:
 	_labels_enabled = enabled
-	if not enabled:
-		_clear_view({},1.0)
 	_label_due = 0.0
 	_show_names = false
 	_hero.town_prompt = ""
@@ -465,32 +458,6 @@ func departing() -> Dictionary:
 	return counts
 
 
-## 仅在贴近且本人挡住交谈对象时淡出外观，不移动游戏镜头，也不影响碰撞与瞄准。
-func _clear_view(focus_row: Dictionary, delta: float) -> void:
-	var target := 0.0
-	if not focus_row.is_empty():
-		var camera := get_viewport().get_camera_3d()
-		if camera!=null:
-			var head: Vector3 = focus_row.actor.global_position+Vector3.UP*1.48
-			var screen := camera.unproject_position(head)
-			var center := camera.unproject_position(_hero.global_position+Vector3.UP*1.26)
-			var zone := get_viewport().get_visible_rect().size.y
-			if absf(screen.x-center.x)<zone*.092 and absf(screen.y-center.y)<zone*.205:
-				target = .48
-	if _fade==0.0 and target==0.0:
-		return
-	if _faded.is_empty() and target>0:
-		for n in _hero.find_children("*","GeometryInstance3D",true,false):
-			if n.is_visible_in_tree():
-				_faded[n] = n.transparency
-	_fade = move_toward(_fade,target,delta*5.6)
-	for mesh in _faded:
-		if is_instance_valid(mesh):
-			mesh.transparency = lerpf(_faded[mesh],1.0,_fade)
-	if _fade==0:
-		_faded.clear()
-
-
 func tick(delta: float, allow: bool) -> void:
 	watch.tick(self,delta)
 	if place.is_empty():
@@ -499,11 +466,11 @@ func tick(delta: float, allow: bool) -> void:
 	if _elapsed >= 0.45 or _last_pos.distance_squared_to(_hero.global_position) > 16.0:
 		sync()
 	var picked := focus() if allow else {}
-	_clear_view(picked,delta)
 	_hero.town_prompt = ""
 	if not picked.is_empty():
-		var line: String = "进入 "+str(picked.shop.name) if picked.has("shop") and picked.shop.door else "交谈"
-		_hero.town_prompt = Keys.caption("interact")+"  ·  "+line
+		var door: bool = picked.has("shop") and picked.shop.door
+		_hero.town_prompt = "进入" if door else "交谈"
+		_hero.town_subject = picked.shop.name if door else picked.label.text
 	var names := _labels_enabled and inside() and Keys.held("names")
 	if names!=_show_names:
 		_show_names = names

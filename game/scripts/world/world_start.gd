@@ -161,6 +161,8 @@ func _restore_systems(sv: Dictionary) -> void:
 			world._save_read_only = true
 			push_warning("行囊或行军记录无法恢复，本次不覆盖存档。")
 			world.toast("行囊记录无法载入，本次游戏暂停保存。")
+	world.hud.hud_minimap.street = world.recruit_street
+	world.hud.wilds = world.wilds
 	world.hud.bind(world.player, world.terrain, world.field_column, world.campaign)
 	world._refresh_region(true, world.options.center.is_finite())
 
@@ -249,6 +251,8 @@ func _finish(sv: Dictionary) -> void:
 	# 开局直接接管鼠标，不用再点一下
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	world._restore_hero(sv)
+	world.atlas.marks.restore(sv.get("cartography",{}))
+	world.hud.refresh_minimap(true)
 	if world.sheet_open:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if world.journey != null and world.recruit_street != null and world.recruitment.origin.is_empty() and (not world.options.fresh or world._argv.has("--choose-origin")) \

@@ -18,6 +18,8 @@ static var _looks: Dictionary = {}
 var _animation: AnimationPlayer
 var _body: MeshInstance3D
 var _source: Mesh
+var _turn: Tween
+var _at_rest := Vector3.ZERO
 
 func setup(tier: int, variation: int) -> void:
 	if _animation == null:
@@ -43,17 +45,56 @@ func setup(tier: int, variation: int) -> void:
 	_animation.play(&"idle")
 	_animation.seek(BASE_MOTIONS.get_animation("idle_empty").length * posmod(variation, 97) / 97.0, true)
 
+## 交谈才启动这段动作。沿用人物步行动画的换重心拍点，短转一步，背身时交替两步。
+func turn_for_talk(direction: Vector3) -> void:
+	if direction.slide(Vector3.UP).length_squared()<.001: return
+	_stop_turn()
+	if _at_rest==Vector3.ZERO: _at_rest = global_basis.z.normalized()
+	var angle := wrapf(atan2(direction.x,direction.z)-global_rotation.y,-PI,PI)
+	if absf(angle)<.025: return
+	var length := clampf(.19+absf(angle)*.175,.23,.76)
+	if absf(angle)>.48 and _animation.has_animation(&"walk"):
+		var beats := 1 if absf(angle)<1.65 else 2
+		var half := _animation.get_animation(&"walk").length*.5
+		_animation.play(&"walk",.13,clampf(half*beats/length,.8,1.95))
+		_animation.seek(half if angle<0 else 0.,true)
+	_turn = create_tween()
+	_turn.tween_property(self,"rotation:y",rotation.y+angle,length).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_turn.tween_callback(_settle_turn)
+
+
+func end_talk() -> void:
+	if _at_rest==Vector3.ZERO: return
+	if _animation.current_animation!=&"run":
+		turn_for_talk(_at_rest)
+	_at_rest = Vector3.ZERO
+
+
+func _settle_turn() -> void:
+	if _animation.current_animation==&"walk": _animation.play(&"idle",.18)
+	_turn = null
+
+
+func _stop_turn() -> void:
+	if _turn:
+		_turn.kill()
+		_settle_turn()
+
+
 func face_toward(direction: Vector3) -> void:
+	_stop_turn()
 	var flat := Vector3(direction.x, 0.0, direction.z)
 	if flat.length_squared() > 0.000001:
 		look_at(global_position + flat.normalized(), Vector3.UP, true)
 
 func set_running(value: bool) -> void:
+	_stop_turn()
 	var clip := &"run" if value else &"idle"
 	if _animation != null and _animation.current_animation != clip:
 		_animation.play(clip, 0.14)
 
 func stride(speed: float) -> void:
+	if _turn and speed<.1: return
 	var clip := &"idle" if speed<.1 else &"walk" if speed<2.55 and _animation.has_animation(&"walk") else &"run"
 	if _animation.current_animation!=clip:
 		_animation.play(clip,.19)

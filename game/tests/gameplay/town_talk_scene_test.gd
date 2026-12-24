@@ -40,6 +40,7 @@ func _run() -> void:
 		quit(1)
 		return
 	check(not street.vendors[0].label.visible and _hero.town_prompt.contains("交谈") and _hero.mount_prompt.visible,"姓名默认隐藏，交谈位于画面下方")
+	check(_hero.mount_prompt.text=="交谈" and _hero.focus_hud.subject==street.vendors[0].label.text,"键帽、交谈动作、当前商人分开排版")
 	await _shot("Street")
 	await _key_state(KEY_ALT,true)
 	await _frames(9)
@@ -58,8 +59,10 @@ func _run() -> void:
 	if not check(is_instance_valid(_book.talk) and _book.page=="talk" and _book.trade==null and paused,"先交谈不直接进商铺"):
 		quit(1)
 		return
-	await _frames(13)
-	check(not _hero.visible and root.get_camera_3d()!=before,"交谈临时近景")
+	await create_timer(.68).timeout
+	check(_hero.visible and root.get_camera_3d()==before,"交谈保持第三人称，原镜头跟随")
+	var focus := before.unproject_position(_book.talk.actor.global_position+Vector3.UP*1.36)
+	check(absf(focus.x/root.size.x-.5)<.06,"商贩居中")
 	await _shot("Talk")
 	await _key_state(KEY_ALT,true)
 	await _shot("TalkName")
@@ -132,6 +135,8 @@ func _horse_steps(stable: Dictionary) -> void:
 	var wheel := _world.horse_wheel
 	if not check(_hero._find_mount_target().get("horse")==h and _hero.town_prompt=="","对准厩前马匹"):
 		return
+	check(_hero.mount_prompt.text=="上马" and _hero.focus_hud.subject==_game.market.animals.horse_riding.name and _hero.focus_hud._marked==h,"上马提示对应实际马种，轮廓只标记该马")
+	await _shot("Mount")
 	await _key_state(KEY_F,true)
 	await create_timer(.42).timeout
 	if not check(wheel.visible and wheel.entries.size()==2 and wheel.entries[0]=="" and armor in wheel.entries and cargo not in wheel.entries,"长按 F 仅列本马和行囊"):
@@ -254,6 +259,8 @@ func _horse_steps(stable: Dictionary) -> void:
 	_hero.camera_pivot.rotation.x = -1.25
 	await _frames(9)
 	check(street.focus().is_empty() and _hero._can_dismount(), "商人身边低头看马才切换为下马")
+	check(_hero.mount_prompt.text=="下马" and _hero.focus_hud.subject==_game.market.animals.horse_riding.name,"下马沿用坐骑名和底部键帽")
+	await _shot("Dismount")
 	await _key_state(KEY_F,false)
 	check(_hero.riding and not _hero.is_dismounting and not is_instance_valid(_book.talk), "按住 F 改看坐骑不误下马")
 	_hero.cam_pitch = -.39

@@ -42,6 +42,7 @@ func _save_snapshot() -> Dictionary:
 		"armies": armies.snapshot(),
 		"recruitment": recruitment.snapshot(),
 		"campaign": campaign.snapshot(),
+		"cartography": world.atlas.marks.snapshot() if "atlas" in world and world.atlas else {},
 		"hero_health": float(world.player.get("health")),
 		"defeated": bool(world.player.call("is_defeated")),
 		"x": local.x,
