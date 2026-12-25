@@ -3,6 +3,8 @@ game/.godot/
 game/.import/
 # 贴图导入元数据（Godot 会按 .godot/ 重新生成）
 *.import
+# 启动画面需要保留原始 PNG 供引擎和加载页读取
+!game/assets/ui/fengdi_boot.png.import
 
 # Python / 临时文件
 __pycache__/

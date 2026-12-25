@@ -221,7 +221,8 @@ func _ready() -> void:
 		_th()._probe()
 		get_tree().quit()
 		return
-	_show_boot("正在载入地形数据……")
+	var direct_start := _saves._selected or (not _returning and (_argv.has("--start") or _argv.has("--bugtest")))
+	_show_boot("正在载入地形数据……",not direct_start)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	for a in _argv:
@@ -241,7 +242,7 @@ func _ready() -> void:
 		_th()._preview_tile(float(options.preview_args[0]), float(options.preview_args[1]), float(options.preview_args[2]),
 				int(options.preview_args[3]), String(options.preview_args[4]))
 		return
-	if _saves._selected or (not _returning and (uargs.has("--start") or uargs.has("--bugtest"))):
+	if direct_start:
 		boot_layer.set_message("正在生成地形……")
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -267,6 +268,8 @@ func _ready() -> void:
 		if uargs.has("--mapbench"):
 			_th()._map_bench()
 	else:
+		if not _returning and options.shot=="" and options.shots.is_empty():
+			menu_box.play_intro(boot_layer.take_logo())
 		_hide_boot()
 		if options.shot != "":
 			_checks().take_shot(options.shot, options.shot_delay)
@@ -391,8 +394,6 @@ func _build_menus() -> void:
 	settings_menu.name = "SettingsMenu"
 	ui_layer.add_child(settings_menu)
 	settings_menu.setup(null)
-	if is_instance_valid(menu_box):
-		menu_box.refresh_keys()
 	settings_menu.closed.connect(func() -> void:
 		if is_instance_valid(journey):
 			journey.town_menu.queue_redraw()
@@ -1246,9 +1247,9 @@ func toast(s: String) -> void:
 	if hud != null:
 		hud.toast(s)
 
-func _show_boot(text: String) -> void:
+func _show_boot(text: String, logo_only := false) -> void:
 	if boot_layer == null:
-		boot_layer = LoadingScreen.new()
+		boot_layer = LoadingScreen.new(logo_only)
 		add_child(boot_layer)
 	boot_layer.set_message(text)
 

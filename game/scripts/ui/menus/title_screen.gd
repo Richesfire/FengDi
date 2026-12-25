@@ -1,8 +1,7 @@
 extends Control
-const Keys := preload("res://scripts/input/bindings.gd")
-## 四地风物。保留启动方式、设置共享路径和主创署名。
+## 实景主页。保留启动方式、设置共享路径和主创署名。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
-const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
+const Scape := preload("res://scripts/ui/menus/title_vistas.gd")
 const Choices := preload("res://scripts/ui/common/ink_choices.gd")
 signal start_requested
 signal load_requested
@@ -16,33 +15,41 @@ var _land: Scape
 var _views: Control
 var _modes: Array[Button] = []
 var _lettering: Control
-var _title: Label
-var _place: Label
+var _splash: Control
+var _intro: Tween
 var _by: Label
-var _keys: Label
 var _k := 1.0
-var _fade := 0.0
-var _entry: Tween
 var _gallery: Control
+var _shade: ShaderMaterial
+var _tab: Control
+var _drawer := 0.0
+var _keyboard := false
+var _edge := 0.0
 
 
 func _ready() -> void:
 	Ink.fill(self)
 	mouse_filter = MOUSE_FILTER_STOP
+	clip_contents = true
+	var base := ColorRect.new()
+	base.color = Color("151d1e")
+	base.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(base)
+	Ink.fill(base)
 	_land = Scape.new()
 	add_child(_land)
+	var shade := ColorRect.new()
+	_shade = ShaderMaterial.new()
+	_shade.shader = preload("res://scenes/showcase/letter_shade.gdshader")
+	shade.material = _shade
+	shade.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(shade)
+	Ink.fill(shade)
 	_lettering = Control.new()
 	_lettering.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_lettering)
-	_lettering.draw.connect(_ornament)
-	_title = Ink.label(_lettering, "锋镝", 156, Color("f4deb6"), "title", HORIZONTAL_ALIGNMENT_CENTER)
-	_title.add_theme_color_override("font_shadow_color",Color("090a08b5"))
-	_title.add_theme_constant_override("shadow_offset_x",2)
-	_title.add_theme_constant_override("shadow_offset_y",5)
-	_place = Ink.label(_lettering, "天下之兵　｜　关中咸阳渭水之北", 18, Color("d1b789"), "script", HORIZONTAL_ALIGNMENT_CENTER)
 	_build_nav()
-	_keys = Ink.label(self, "", 15, Color("baa989"))
-	_by = Ink.label(self, "该游戏由沙漠蝗虫牛闪闪倾情打造　｜　Godot 4.8", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)
+	_by = Ink.label(self, "沙漠蝗虫牛闪闪　制", 14, Color("a99b83"), "body", HORIZONTAL_ALIGNMENT_RIGHT)
 	_views = Control.new()
 	_views.name = "Landscapes"
 	_views.mouse_filter = MOUSE_FILTER_IGNORE
@@ -55,6 +62,12 @@ func _ready() -> void:
 		b.add_theme_constant_override("outline_size",4)
 		b.add_theme_color_override("font_hover_color",Ink.GOLD)
 		_modes.append(b)
+		b.focus_entered.connect(_side_focus.bind(i))
+	_tab = Control.new()
+	_tab.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_tab)
+	_tab.draw.connect(_draw_tab)
+	_land.glance.connect(_glance)
 	_set_scene(0)
 	for i in _modes.size():
 		var b := _modes[i]
@@ -69,17 +82,25 @@ func _ready() -> void:
 
 func _build_nav() -> void:
 	nav = Choices.new()
+	nav.title_style = true
 	_lettering.add_child(nav)
-	var captions := ["新游戏", "载入游戏", "设　　置", "演武预览", "退出游戏"]
+	var captions := ["新游戏", "载入游戏", "设置", "演武预览", "退出游戏"]
 	var callbacks := [start_requested.emit, load_requested.emit, _settings, _preview, quit_requested.emit]
 	if has_saves:
 		captions.push_front("继续游戏")
 		callbacks.push_front(continue_requested.emit)
 	nav.populate(captions, callbacks)
+	for button in nav.items:
+		button.focus_entered.connect(_main_focus)
+		button.add_theme_color_override("font_color",Color("e4dbc8"))
+		button.add_theme_color_override("font_focus_color",Color("ffe3a2"))
+		button.add_theme_color_override("font_hover_color",Color("ffe3a2"))
+		button.add_theme_constant_override("outline_size",0)
 
 
 func show_saves() -> void:
-	for part in [_views, _lettering, _keys, _by]:
+	_land.hold(true)
+	for part in [_views, _lettering, _by, _tab]:
 		part.hide()
 
 
@@ -99,11 +120,10 @@ func leave_saves(available: bool) -> void:
 func _set_scene(index: int) -> void:
 	_land.select_scene(index)
 	var selected := _land.scene_index
-	_place.text = "天下之兵　｜　" + str(Scape.VIEWS[selected][1])
 	for i in _modes.size():
 		var b := _modes[i]
 		b.text = ("◆  " if selected==i else "◇  ") + str(Scape.VIEWS[i][0])
-		b.add_theme_color_override("font_color",Ink.PAPER if selected==i else Color("d0c1a4"))
+		b.add_theme_color_override("font_color",Ink.GOLD if selected==i else Ink.TEXT)
 	for item in nav.items:
 		item.focus_neighbor_right = item.get_path_to(_modes[selected])
 
@@ -112,51 +132,35 @@ func _arrange() -> void:
 	Ink.cancel(_lettering)
 	_k = clampf(minf(size.x / 1280.0, size.y / 866.0), .48, 2.3)
 	var k := _k
-	var w := 452 * k
-	var cx := clampf(size.x * .216, w * .53, size.x * .39)
-	Ink.at(_lettering, cx - w * .5, size.y*.466 - 268*k, w, 565*k)
-	_title.add_theme_font_size_override("font_size", roundi(160*k))
-	Ink.at(_title, -10*k, -5*k, w, 178*k)
-	_place.add_theme_font_size_override("font_size", maxi(13,roundi(18*k)))
-	Ink.at(_place, 0, 166*k, w, 40*k)
-	Ink.at(nav, 42*k, 251*k, w-84*k, 248*k)
-	nav.layout((51 if has_saves else 56)*k, maxi(18,roundi(29*k)))
-	_lettering.queue_redraw()
-	var opt := clampf(k,.78,1.86)
-	var step := 43.0*opt
-	Ink.at(_views,size.x-147*opt,size.y*.48-step*_modes.size()*.5,122*opt,step*_modes.size())
+	# 五、六项菜单共用左下基线，增减继续游戏时末项不跳动。
+	var step_y := maxf(28.,57*k)
+	var height := step_y*nav.items.size()
+	var left := clampf(size.x*49./1600.,20*k,68*k)
+	var top := maxf(8.,size.y-height-clampf(size.y*.068,22.,84.*k))
+	Ink.at(_lettering,left,roundf(top),260*k,height)
+	Ink.at(nav,0,0,260*k,height)
+	nav.layout(step_y,maxi(17,roundi(29*k)))
+	var opt := clampf(k,.79,1.86)
+	var step := 47.*opt
+	Ink.at(_views,0.,size.y*.5-step*_modes.size()*.5,159*opt,step*_modes.size())
+	Ink.at(_tab,size.x-45*opt,size.y*.5-70*opt,43*opt,140*opt)
+	_tab.queue_redraw()
 	for i in _modes.size():
-		Ink.at(_modes[i],0,step*i,116*opt,step)
+		Ink.at(_modes[i],0,step*i,148*opt,step)
 		_modes[i].add_theme_font_size_override("font_size",maxi(15,roundi(19*opt)))
-	var small := size.x < 960
+	_drawer_pose()
 	var gap := maxf(18.0, size.x * .037)
 	var h := roundf(clampf(24*k, 23, 42))
-	_keys.add_theme_font_size_override("font_size", maxi(12,roundi(15*k)))
 	_by.add_theme_font_size_override("font_size", maxi(11,roundi(13*k)))
-	Ink.at(_keys, gap, size.y - gap * .58 - h * (2 if small else 1), size.x - 2*gap, h)
-	_by.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if small else HORIZONTAL_ALIGNMENT_RIGHT
 	Ink.at(_by, gap, size.y - gap * .58 - h, size.x - 2*gap, h)
 
 
-func refresh_keys() -> void:
-	if is_instance_valid(_keys):
-		_keys.text = "%s  互动　　　　长按 %s  轮盘　　　　城内短按 %s  城务" % [Keys.caption("interact"),Keys.caption("wheel"),Keys.caption("wheel")]
-
-
 func _wake() -> void:
-	refresh_keys()
 	if not is_visible_in_tree():
 		Ink.cancel(_lettering)
 		return
 	nav.restore_focus.call_deferred()
 	Ink.show_in(_lettering,Vector2(-25*_k,0),.43)
-	if _entry:
-		_entry.kill()
-	if Ink.reduced_motion:
-		_reveal(1.0)
-		return
-	_entry=create_tween()
-	_entry.tween_method(_reveal, 0.0, 1.0, .48).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _settings() -> void:
@@ -178,7 +182,7 @@ func _preview() -> void:
 
 func _cover(active: bool) -> void:
 	# 隔离菜单焦点，不在遮住的标题页继续刷新视差。
-	for pane in [_lettering, _land, _keys, _by, _views]:
+	for pane in [_lettering, _land, _by, _views, _tab]:
 		pane.visible = not active
 
 
@@ -191,31 +195,94 @@ func restore_focus() -> void:
 	if is_instance_valid(_gallery):
 		return
 	_cover(false)
-	refresh_keys()
 	nav.restore_focus()
-	_land._wake()
+	_land.hold(false)
 
 
-func _reveal(v: float) -> void:
-	_fade = v
-	_lettering.queue_redraw()
+func play_intro(cover: Control) -> void:
+	# 沿用加载时的原节点，只淡出一次，不重复播放或额外等待。
+	_splash = cover
+	add_child(_splash)
+	Ink.fill(_splash)
+	_enter_home()
 
 
-func _ornament() -> void:
-	var c := _lettering
-	var k := _k
-	var x := c.size.x * .5
-	var y := 226*k
-	for sg in [-1,1]:
-		var start := Vector2(x+sg*15*k,y)
-		var end := start + Vector2(sg*148*k*_fade,0)
-		c.draw_line(start,end, Color(Ink.BRASS,.69),1,true)
-		Ink.diamond(c,end,2.7*k,Ink.BRASS)
-	Ink.diamond(c,Vector2(x,y),8.2*k,Ink.GOLD,true)
-	Ink.diamond(c,Vector2(x,y),3.35*k,Ink.GOLD)
-	# 朱文小印
-	var seal := Vector2(x+157*k,62*k)
-	c.draw_rect(Rect2(seal,Vector2(27,51)*k), Color("a2422c"))
-	c.draw_rect(Rect2(seal+Vector2(2,2)*k,Vector2(23,47)*k), Color("f9d19d"), false, 1.0)
-	Ink.text(c,"秦",seal+Vector2(0,15*k),18*k,Color("ffe0ac"),"script",HORIZONTAL_ALIGNMENT_CENTER,27*k)
-	Ink.text(c,"末",seal+Vector2(0,35*k),18*k,Color("ffe0ac"),"script",HORIZONTAL_ALIGNMENT_CENTER,27*k)
+func _enter_home() -> void:
+	_lettering.show()
+	_views.show()
+	if Ink.reduced_motion:
+		_finish_intro()
+		return
+	Ink.show_in(_lettering,Vector2(-22*_k,0),.38)
+	var fade := create_tween()
+	_intro = fade
+	fade.tween_property(_splash,"modulate:a",0.,.44)
+	fade.tween_callback(_finish_intro)
+
+
+func _finish_intro() -> void:
+	if not is_instance_valid(_splash): return
+	_splash.hide()
+	_splash.queue_free()
+	_splash = null
+	_lettering.show()
+	_views.show()
+	nav.restore_focus()
+
+
+func _draw_tab() -> void:
+	var c := _tab
+	var k := c.size.x/43.
+	var mid := c.size*.5
+	for sign_ in [-1.,1.]:
+		c.draw_line(mid+Vector2(0,14*sign_)*k,mid+Vector2(0,56*sign_)*k,Color(Ink.GOLD,.7),1.,true)
+	Ink.diamond(c,mid,10*k,Color("181c1eaa"))
+	Ink.diamond(c,mid,10*k,Ink.GOLD,true)
+	Ink.diamond(c,mid,3*k,Ink.PAPER)
+
+
+func _glance(value:float) -> void:
+	_edge = value
+	_drawer_pose()
+
+
+func _side_focus(index: int) -> void:
+	_keyboard = true
+	_modes[index].focus_neighbor_left = _modes[index].get_path_to(nav.items[nav.current])
+	_drawer_pose()
+
+
+func _main_focus() -> void:
+	_keyboard = false
+	if _tab:
+		_drawer_pose()
+
+
+func _input(event:InputEvent) -> void:
+	if is_instance_valid(_splash) and is_visible_in_tree():
+		if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton):
+			if _intro: _intro.kill()
+			_finish_intro()
+		get_viewport().set_input_as_handled()
+		return
+	if not is_visible_in_tree() or not _views.visible:
+		return
+	if event is InputEventMouseMotion:
+		if _keyboard and event.position.x < size.x - _views.size.x - 26.:
+			nav.restore_focus()
+	elif event.is_action_pressed("ui_left") and _keyboard:
+		nav.restore_focus()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ui_right") and not _keyboard:
+		_modes[_land.scene_index].grab_focus()
+		get_viewport().set_input_as_handled()
+
+
+func _drawer_pose() -> void:
+	_drawer = 1. if _keyboard else smoothstep(.045,.42,_edge)
+	if Ink.reduced_motion:
+		_drawer = float(_keyboard or _edge > .1)
+	_views.position.x = roundf(size.x+6.-(_views.size.x+18.)*_drawer)
+	_views.modulate.a = _drawer
+	_tab.modulate.a = 1.-_drawer
+	_shade.set_shader_parameter("reveal",_drawer)

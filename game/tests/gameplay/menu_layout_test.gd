@@ -116,45 +116,7 @@ func _run() -> void:
 			title.restore_focus())
 	await frames(4)
 	await create_timer(.48).timeout
-	var land := title._land
-	land._aim(land.size * Vector2(.54, .99))
-	land._process(2.0)
-	check(land._pointer == 0.0 and not land.is_processing(), "左侧静区无自动漂移")
-	await snap("TitleNow")
-	land._aim(land.size * Vector2(1.0, .1))
-	land._process(.04)
-	check(land._pointer > 0.0 and land._pointer < 1.0, "右侧水平平滑跟随")
-	land._process(2.0)
-	var shifts := []
-	for layer in land._planes:
-		shifts.append(layer.material.get_shader_parameter("slide"))
-	check(shifts[2] < shifts[1] and shifts[1] < shifts[0] and shifts[0] < 0.0, "向右看时近景向左移最多，远天最少")
-	await snap("TitleRight")
-	for i in [1,2,3,0]:
-		var old := land._planes[2].texture
-		await click(title._modes[i])
-		check(land.scene_index==i and jumped==0 and title._modes[i].text.begins_with("◆"),"点击切换风物 "+str(i))
-		await create_timer(.48).timeout
-		check(land._next.is_empty() and land._planes[2].texture!=old,"分层过渡收尾 "+str(i))
-		for plane in land._planes:
-			check(plane.texture.get_size()==Vector2(2160,1080) and plane.size.x+plane.position.x-absf(plane.material.get_shader_parameter("slide"))*plane.size.x>=title.size.x-1,"视差右缘有原画")
-		land._aim(land.size * Vector2(.54,.2))
-		land._process(2.0)
-		if i>0:
-			await snap("TitleScene%d"%i)
-	title._set_scene(2)
-	title._set_scene(1)
-	title._set_scene(3)
-	Ink.reduced_motion = true
-	land._wake()
-	title._set_scene(0)
-	check(land.scene_index==0 and land._next.is_empty() and title._views.visible and not land.is_processing(),"快速切景和减弱动效")
-	Ink.reduced_motion = false
-	land._wake()
-	title.nav.restore_focus()
-	land._aim(land.size * Vector2(.29,.8))
-	land._process(2.0)
-	check(land._pointer == 0.0 and not land.is_processing(), "归位停止绘制")
+	await _vista_checks()
 	check(title.nav.items[0].text == "新游戏" and title.nav.items[1].text == "载入游戏", "新游戏和读档分开")
 	await key(KEY_DOWN)
 	await key(KEY_DOWN)
@@ -233,6 +195,8 @@ func _run() -> void:
 	check(not is_instance_valid(gallery) and title.nav.is_visible_in_tree(),"演武关闭即卸载")
 	check(jumped==0,"设置、演武不触发开局或退出")
 	title.hide()
+	await frames()
+	check(title._land.get_child_count()==0 and title._land._stage==null,"进入战役后释放主页场景")
 	pause_screen.open()
 	await frames(3)
 	check(pause_screen.nav.items[1].text == "保存游戏" and pause_screen.nav.items[2].text == "载入游戏", "暂停菜单存读入口")
@@ -438,8 +402,7 @@ func _binding_checks() -> void:
 	e.keycode = KEY_F
 	check(Keys.code(e)==KEY_NONE and not e.is_action("interact"),"旧键释放")
 	check(Keys.bind("wheel",KEY_Y),"城务键可重设")
-	title.refresh_keys()
-	check(title._keys.text.begins_with("H  互动") and title._keys.text.count("Y")==2 and not title._keys.text.contains("Tab"),"标题页的交互、轮盘、城务均使用实际按键")
+	check(Keys.caption("wheel")=="Y" and Keys.caption("interact")=="H","改键不依赖主菜单提示")
 	Keys.load_from(cfg)
 	cfg.set_value("keys","move_left",KEY_H)
 	Keys.load_from(cfg)
@@ -452,5 +415,94 @@ func _binding_checks() -> void:
 	Keys.bind("technique",KEY_O)
 	await click(menu._default)
 	check(Keys.owner(KEY_X)=="technique" and Keys.owner(KEY_Z)=="crouch","仅恢复按键")
-	title.refresh_keys()
-	check(title._keys.text.begins_with("F  互动") and title._keys.text.count("Tab")==2,"默认键同步恢复")
+	check(Keys.caption("wheel")=="Tab" and Keys.caption("interact")=="F","恢复默认操作键")
+
+func _wait_vista(which: int) -> bool:
+	var land := title._land
+	var limit := Time.get_ticks_msec()+30000
+	while land._revealing or land.shown != which or land._queued:
+		if Time.get_ticks_msec()>limit:
+			check(false,"等待风景 "+str(which))
+			return false
+		await process_frame
+	await frames()
+	return true
+
+
+func _vista_checks() -> void:
+	var land := title._land
+	if not await _wait_vista(0):
+		return
+	land._aim(land.size*Vector2(.54,.99))
+	land._process(2.)
+	check(land._pointer==0. and not land.is_processing() and title._drawer==0., "左侧静区无漂移，选景在屏外")
+	check(land._stage.scene_file_path.ends_with("central_plains.tscn") and land._stage.has_node("Cast/Guard"),"默认启动逐鹿中原和守卫")
+	check(land._stage.get_viewport().world_3d!=root.world_3d,"主页不向战役添加摄像机和角色")
+	var lens := land._stage.get_node("Lens") as Camera3D
+	var near_point := land._stage.get_node("Cast/Guard") as Node3D
+	var distant := land._stage.get_node("Focus") as Node3D
+	var start := lens.unproject_position(near_point.global_position)
+	var far_start := lens.unproject_position(distant.global_position)
+	check(title.nav.get_global_rect().end.y>title.size.y*.88 and title.nav.get_global_rect().end.y<title.size.y,"主页按钮靠下且完整可见")
+	for label in title.get_children():
+		if label is Label:
+			check(not label.text.contains("互动") and not label.text.contains("城务"),"主页不显示按键提示")
+	await snap("TitleNow")
+	land._aim(land.size*Vector2(1.,.1))
+	land._process(.04)
+	check(land._pointer>0. and land._pointer<1. and title._drawer>0. and title._drawer<1.,"右移时选景与镜头同步缓入")
+	land._process(2.)
+	var near_shift := lens.unproject_position(near_point.global_position).x-start.x
+	var far_shift := lens.unproject_position(distant.global_position).x-far_start.x
+	check(near_shift<far_shift and far_shift<0.,"近景向左移更多")
+	check(title._drawer==1. and title._views.get_global_rect().end.x<=title.size.x,"右侧选景完整展开")
+	await snap("TitleRight")
+	for i in [1,2,3,4,5,0]:
+		var old: WeakRef = weakref(land._stage)
+		await click(title._modes[i])
+		check(land.scene_index==i and jumped==0 and title._modes[i].text.begins_with("◆"),"点击切换风物 "+str(i))
+		check(land._previous!=null and land._revealing and land._viewport(land._previous).render_target_update_mode==SubViewport.UPDATE_DISABLED,"上景冻结留帧 "+str(i))
+		if not await _wait_vista(i):
+			return
+		check(not old.get_ref() and land.get_child_count()==1 and not land._previous,"转场结束释放上一景 "+str(i))
+		check(land._stage.get_viewport().get_camera_3d()==land._stage.get_node("Lens"),"每景有自己的三维镜头 "+str(i))
+		if i==3:
+			var rider := land._stage.get_node("Cast/Rider")
+			var start_pos: Vector3 = rider._pair.position
+			var count: int = rider.shots
+			await create_timer(1.73).timeout
+			var moved := start_pos.distance_to(rider._pair.position)>4.
+			if rider.shots == count:
+				await create_timer(1.78).timeout
+			check(rider.shots>count and moved,"骑手沿跑道换位并放箭")
+		if i>0:
+			await snap("TitleScene%d"%i)
+	await move_to(title.size*Vector2(.45,.36),Vector2(-60,3))
+	land._process(2.)
+	check(title._drawer==0. and title.nav.items[title.nav.current].has_focus(),"离开选景退回主菜单")
+	await key(KEY_RIGHT)
+	check(title._drawer==1. and title._modes[0].has_focus(),"键盘独立唤出选景")
+	await key(KEY_DOWN)
+	await key(KEY_ENTER)
+	await key(KEY_LEFT)
+	check(land.scene_index==1 and title.nav.items[0].has_focus(),"键盘切景后可回菜单")
+	title._set_scene(2)
+	title._set_scene(1)
+	title._set_scene(3)
+	await _wait_vista(3)
+	check(land.shown==3 and land.get_child_count()==1,"快速切景遵从最后一次选择")
+	Ink.reduced_motion = true
+	land._wake()
+	land._aim(land.size*Vector2(.997,.54))
+	title._set_scene(0)
+	await _wait_vista(0)
+	check(land._pointer==0. and not land._previous and title._drawer==1. and not land.is_processing(),"减少动效仍可选景，不平移或淡入")
+	title.show_saves()
+	check(not title._views.visible and land._viewport(land._screen).render_target_update_mode==SubViewport.UPDATE_DISABLED,"存档列表冻结背景")
+	title.leave_saves(false)
+	Ink.reduced_motion = false
+	land._wake()
+	title.nav.restore_focus()
+	land._aim(land.size*Vector2(.29,.8))
+	land._process(2.)
+	check(land._pointer==0. and not land.is_processing(),"回到静区停止移动镜头")

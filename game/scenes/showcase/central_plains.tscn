@@ -1,0 +1,1450 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/showcase/vista_camera.gd" id="camera"]
+[ext_resource type="Shader" path="res://scenes/showcase/qin_light.gdshader" id="qin_light"]
+[ext_resource type="Shader" path="res://scenes/showcase/qin_ridge.gdshader" id="qin_ridge"]
+[ext_resource type="Shader" path="res://scenes/showcase/valley.gdshader" id="valley"]
+[ext_resource type="Shader" path="res://scenes/showcase/sea.gdshader" id="sea"]
+[ext_resource type="Shader" path="res://scenes/showcase/qin_stone.gdshader" id="qin_stone"]
+[ext_resource type="PackedScene" path="res://assets/trees/rock_granite.glb" id="rock_granite"]
+[ext_resource type="PackedScene" path="res://assets/trees/pine_a.glb" id="pine_a"]
+[ext_resource type="PackedScene" path="res://assets/trees/pine_b.glb" id="pine_b"]
+[ext_resource type="PackedScene" path="res://assets/trees/env_reed_clump.glb" id="env_reed_clump"]
+[ext_resource type="Script" path="res://scenes/showcase/qin_watch.gd" id="watch"]
+[ext_resource type="Shader" path="res://scenes/showcase/qin_standard.gdshader" id="qin_standard"]
+[ext_resource type="PackedScene" path="res://assets/trees/poplar_a_lod2.glb" id="poplar_a_lod2"]
+[ext_resource type="PackedScene" path="res://assets/trees/elm_a_lod2.glb" id="elm_a_lod2"]
+[ext_resource type="PackedScene" path="res://assets/trees/willow_a_lod2.glb" id="willow_a_lod2"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_house_a_lod1.glb" id="cn_house_a_lod1"]
+[ext_resource type="PackedScene" path="res://assets/city/cn_drum_tower_lod1.glb" id="cn_drum_tower_lod1"]
+[ext_resource type="Script" path="res://scenes/showcase/wind_grass.gd" id="grass"]
+
+[ext_resource type="Shader" path="res://scenes/showcase/foreground_surface.gdshader" id="near_surface"]
+
+[sub_resource type="ShaderMaterial" id="Light"]
+shader = ExtResource("qin_light")
+shader_parameter/zenith = Color(0.223529, 0.407843, 0.509804, 1)
+shader_parameter/horizon = Color(1, 0.870588, 0.635294, 1)
+shader_parameter/disc = Vector3(-0.058, 0.075, -1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("Light")
+radiance_size = 1
+
+[sub_resource type="Environment" id="Air"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.709804, 0.756863, 0.815686, 1)
+ambient_light_energy = 0.46
+tonemap_mode = 2
+tonemap_exposure = 1.07
+tonemap_white = 4.5
+ssao_enabled = true
+ssao_radius = 1.45
+ssao_intensity = 2.12
+glow_enabled = true
+glow_intensity = 0.37
+glow_strength = 0.76
+fog_enabled = true
+fog_light_color = Color(0.756863, 0.72549, 0.682353, 1)
+fog_light_energy = 0.95
+fog_sun_scatter = 0.14
+fog_density = 0.0014
+fog_sky_affect = 0.03
+adjustment_enabled = true
+adjustment_contrast = 1.13
+adjustment_saturation = 1.094
+
+[sub_resource type="StandardMaterial3D" id="Bone"]
+albedo_color = Color(0.858824, 0.74902, 0.552941, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Wood"]
+albedo_color = Color(0.337255, 0.231373, 0.141176, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Stone"]
+albedo_color = Color(0.533333, 0.501961, 0.47451, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Red"]
+albedo_color = Color(0.568627, 0.243137, 0.141176, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Copper"]
+albedo_color = Color(0.741176, 0.52549, 0.262745, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Ink"]
+albedo_color = Color(0.152941, 0.14902, 0.152941, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Cream"]
+albedo_color = Color(1, 0.94902, 0.843137, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="White"]
+albedo_color = Color(0.901961, 0.835294, 0.713725, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Dark"]
+albedo_color = Color(0.176471, 0.145098, 0.109804, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Moss"]
+albedo_color = Color(0.372549, 0.411765, 0.172549, 1)
+roughness = 0.84
+
+[sub_resource type="StandardMaterial3D" id="Clay"]
+albedo_color = Color(0.74902, 0.470588, 0.317647, 1)
+roughness = 0.84
+
+[sub_resource type="ShaderMaterial" id="Land014"]
+shader = ExtResource("qin_ridge")
+shader_parameter/seed = 19.8
+shader_parameter/amplitude = 179
+shader_parameter/tint = Color(0.411765, 0.505882, 0.533333, 1)
+shader_parameter/frequency = 9
+
+[sub_resource type="PlaneMesh" id="Land014Plane"]
+material = SubResource("Land014")
+size = Vector2(3328, 540.8)
+subdivide_width = 288
+subdivide_depth = 76
+
+[sub_resource type="ShaderMaterial" id="Land016"]
+shader = ExtResource("qin_ridge")
+shader_parameter/seed = 18.46
+shader_parameter/amplitude = 94
+shader_parameter/tint = Color(0.266667, 0.392157, 0.458824, 1)
+shader_parameter/frequency = 8
+
+[sub_resource type="PlaneMesh" id="Land016Plane"]
+material = SubResource("Land016")
+size = Vector2(2393.6, 388.96)
+subdivide_width = 288
+subdivide_depth = 76
+
+[sub_resource type="ShaderMaterial" id="Land018"]
+shader = ExtResource("qin_ridge")
+shader_parameter/seed = 8.8
+shader_parameter/amplitude = 51
+shader_parameter/tint = Color(0.235294, 0.333333, 0.317647, 1)
+shader_parameter/frequency = 7
+
+[sub_resource type="PlaneMesh" id="Land018Plane"]
+material = SubResource("Land018")
+size = Vector2(1680, 273)
+subdivide_width = 288
+subdivide_depth = 76
+
+[sub_resource type="ShaderMaterial" id="Land020"]
+shader = ExtResource("qin_ridge")
+shader_parameter/seed = 43.7
+shader_parameter/amplitude = 32
+shader_parameter/tint = Color(0.215686, 0.313725, 0.27451, 1)
+shader_parameter/frequency = 10
+
+[sub_resource type="PlaneMesh" id="Land020Plane"]
+material = SubResource("Land020")
+size = Vector2(1334.4, 216.84)
+subdivide_width = 288
+subdivide_depth = 76
+
+[sub_resource type="ShaderMaterial" id="Soil"]
+shader = ExtResource("valley")
+shader_parameter/landscape = 0
+shader_parameter/tint = Color(0.466667, 0.482353, 0.27451, 1)
+shader_parameter/relief = 0.84
+
+[sub_resource type="PlaneMesh" id="Field"]
+material = SubResource("Soil")
+size = Vector2(1220, 875)
+subdivide_width = 580
+subdivide_depth = 425
+
+[sub_resource type="ShaderMaterial" id="Wave"]
+shader = ExtResource("sea")
+shader_parameter/deep = Color(0.309804, 0.521569, 0.537255, 1)
+shader_parameter/shine = Color(1, 0.839216, 0.607843, 1)
+shader_parameter/scale = 0.27
+
+[sub_resource type="PlaneMesh" id="Wave_0"]
+material = SubResource("Wave")
+size = Vector2(2300, 2000)
+
+[sub_resource type="ShaderMaterial" id="Ledge"]
+shader = ExtResource("qin_stone")
+shader_parameter/cell = Vector2(2, 1)
+shader_parameter/size_m = 1.7
+shader_parameter/tint = Color(0.854902, 0.792157, 0.705882, 1)
+
+[sub_resource type="CylinderMesh" id="Ledge_1"]
+material = SubResource("Ledge")
+height = 2.42
+bottom_radius = 3.89
+top_radius = 3.01
+radial_segments = 10
+
+[sub_resource type="CylinderMesh" id="Wood_2"]
+material = SubResource("Wood")
+height = 4.65
+bottom_radius = 0.048
+top_radius = 0.039
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="Copper_3"]
+material = SubResource("Copper")
+height = 0.39
+bottom_radius = 0.083
+top_radius = 0.001
+radial_segments = 20
+
+[sub_resource type="ShaderMaterial" id="Silk"]
+shader = ExtResource("qin_standard")
+
+[sub_resource type="QuadMesh" id="Silk_4"]
+material = SubResource("Silk")
+size = Vector2(2.4, 1.86)
+subdivide_width = 39
+subdivide_depth = 21
+
+[sub_resource type="ShaderMaterial" id="Slate"]
+shader = ExtResource("near_surface")
+shader_parameter/pigment = Color(0.3216, 0.349, 0.3529, 1)
+shader_parameter/finish = 0
+
+[sub_resource type="ShaderMaterial" id="Shale"]
+shader = ExtResource("near_surface")
+shader_parameter/pigment = Color(0.251, 0.2784, 0.2784, 1)
+shader_parameter/finish = 0
+
+[node name="CentralPlains" type="Node3D"]
+script = ExtResource("camera")
+travel = 0.49
+look = 1.45
+retreat = 3.9
+
+[node name="Atmosphere" type="WorldEnvironment" parent="."]
+environment = SubResource("Air")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.23, -2.38, 0)
+light_color = Color(1, 0.811765, 0.564706, 1)
+light_energy = 3.08
+shadow_enabled = true
+shadow_bias = 0.036
+directional_shadow_max_distance = 92
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.59, 0.25, 0)
+light_color = Color(0.678431, 0.811765, 1, 1)
+light_energy = 0.19
+
+[node name="Lens" type="Camera3D" parent="."]
+position = Vector3(0, 2.72, 4.86)
+current = true
+fov = 49
+near = 0.06
+far = 2800
+
+[node name="Focus" type="Marker3D" parent="."]
+position = Vector3(-0.86, -7.9, -34)
+
+[node name="Terrain" type="Node3D" parent="."]
+
+[node name="Distance" type="Node3D" parent="."]
+
+[node name="Village" type="Node3D" parent="."]
+
+[node name="Cast" type="Node3D" parent="."]
+
+[node name="Grove" type="Node3D" parent="."]
+
+[node name="Details" type="Node3D" parent="."]
+
+[node name="Ridge" type="MeshInstance3D" parent="Distance"]
+position = Vector3(0, -101, -1040)
+mesh = SubResource("Land014Plane")
+extra_cull_margin = 181
+
+[node name="Ridge2" type="MeshInstance3D" parent="Distance"]
+position = Vector3(0, -94, -748)
+mesh = SubResource("Land016Plane")
+extra_cull_margin = 96
+
+[node name="Ridge3" type="MeshInstance3D" parent="Distance"]
+position = Vector3(0, -98, -525)
+mesh = SubResource("Land018Plane")
+extra_cull_margin = 53
+
+[node name="Ridge4" type="MeshInstance3D" parent="Distance"]
+position = Vector3(0, -94, -417)
+mesh = SubResource("Land020Plane")
+extra_cull_margin = 34
+
+[node name="Ground" type="MeshInstance3D" parent="Terrain"]
+position = Vector3(0, -79, -328)
+mesh = SubResource("Field")
+extra_cull_margin = 45
+
+[node name="Water" type="MeshInstance3D" parent="Terrain"]
+position = Vector3(0, -79.45, -312)
+mesh = SubResource("Wave_0")
+
+[node name="Shelf" type="MeshInstance3D" parent="Terrain"]
+position = Vector3(0.45, -1.21, 1.38)
+rotation = Vector3(0, 0.6, 0)
+mesh = SubResource("Ledge_1")
+
+[node name="Stone" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(-3.42, -1.14, 0.24)
+scale = Vector3(1.4672, 1.31, 1.31)
+
+[node name="Stone2" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(-1.38, -0.65, -1.34)
+rotation = Vector3(0, 1.76, 0)
+scale = Vector3(0.7728, 0.69, 0.69)
+
+[node name="Stone3" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(0.35, -0.98, -1.4)
+rotation = Vector3(0, 3.52, 0)
+scale = Vector3(0.8848, 0.79, 0.79)
+
+[node name="Stone4" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(1.8, -0.98, -1.3)
+rotation = Vector3(0, 5.28, 0)
+scale = Vector3(0.9184, 0.82, 0.82)
+
+[node name="Stone5" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(3.2, -1.51, -0.5)
+rotation = Vector3(0, 7.04, 0)
+scale = Vector3(1.68, 1.5, 1.5)
+
+[node name="Stone6" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(-1.1, -0.39, 2.8)
+rotation = Vector3(0, 8.8, 0)
+scale = Vector3(0.4704, 0.42, 0.42)
+
+[node name="Stone7" parent="Grove" instance=ExtResource("rock_granite")]
+position = Vector3(2.5, -0.4, 1)
+rotation = Vector3(0, 10.56, 0)
+scale = Vector3(0.616, 0.55, 0.55)
+
+[node name="OldPine" parent="Grove" instance=ExtResource("pine_a")]
+position = Vector3(4.48, -1.5, -0.77)
+rotation = Vector3(0.04, 0.7, 0.16)
+scale = Vector3(0.43, 0.43, 0.43)
+
+[node name="Bough" parent="Grove" instance=ExtResource("pine_b")]
+position = Vector3(-4.46, -2.56, -0.83)
+rotation = Vector3(0.04, 1.9, -0.15)
+scale = Vector3(0.58, 0.63, 0.6)
+
+[node name="Herbs" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.35113, -0.14, -0.84714)
+rotation = Vector3(0, -1.35113, 0)
+scale = Vector3(0.211785, 0.211785, 0.211785)
+
+[node name="Herbs2" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-0.318848, -0.14, 0.433447)
+rotation = Vector3(0, -0.318848, 0)
+scale = Vector3(0.165715, 0.165715, 0.165715)
+
+[node name="Herbs3" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-0.924544, -0.14, 1.72231)
+rotation = Vector3(0, -0.924544, 0)
+scale = Vector3(0.178025, 0.178025, 0.178025)
+
+[node name="Herbs4" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-2.20634, -0.14, -0.624398)
+rotation = Vector3(0, -2.20634, 0)
+scale = Vector3(0.233496, 0.233496, 0.233496)
+
+[node name="Herbs5" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-2.30362, -0.14, 1.16325)
+rotation = Vector3(0, -2.30362, 0)
+scale = Vector3(0.148606, 0.148606, 0.148606)
+
+[node name="Herbs6" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-0.102668, -0.14, 1.47503)
+rotation = Vector3(0, -0.102668, 0)
+scale = Vector3(0.16264, 0.16264, 0.16264)
+
+[node name="Herbs7" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-2.32339, -0.14, 1.80472)
+rotation = Vector3(0, -2.32339, 0)
+scale = Vector3(0.213648, 0.213648, 0.213648)
+
+[node name="Herbs8" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(2.90541, -0.14, 1.29961)
+rotation = Vector3(0, 2.90541, 0)
+scale = Vector3(0.232018, 0.232018, 0.232018)
+
+[node name="Herbs9" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(2.40056, -0.14, 1.83246)
+rotation = Vector3(0, 2.40056, 0)
+scale = Vector3(0.197415, 0.197415, 0.197415)
+
+[node name="Herbs10" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-0.0201566, -0.14, 0.289344)
+rotation = Vector3(0, -0.0201566, 0)
+scale = Vector3(0.167536, 0.167536, 0.167536)
+
+[node name="Herbs11" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(2.36794, -0.14, 1.09532)
+rotation = Vector3(0, 2.36794, 0)
+scale = Vector3(0.127996, 0.127996, 0.127996)
+
+[node name="Herbs12" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-2.6267, -0.14, -0.972667)
+rotation = Vector3(0, -2.6267, 0)
+scale = Vector3(0.137956, 0.137956, 0.137956)
+
+[node name="Herbs13" parent="Grove" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.76439, -0.14, -0.102448)
+rotation = Vector3(0, -1.76439, 0)
+scale = Vector3(0.190155, 0.190155, 0.190155)
+
+[node name="Guard" type="Node3D" parent="Cast"]
+position = Vector3(1.47, 0.006, -0.77)
+rotation = Vector3(0, 3.39, 0)
+scale = Vector3(1, 1, 1)
+script = ExtResource("watch")
+rank = 6
+weapon = 3
+offset = 0
+
+[node name="Standard" type="Node3D" parent="Details"]
+position = Vector3(2.64, 0, -0.98)
+rotation = Vector3(0, 0.28, 0)
+scale = Vector3(0.756, 0.756, 0.756)
+
+[node name="Pole" type="MeshInstance3D" parent="Details/Standard"]
+position = Vector3(0, 2.325, 0)
+mesh = SubResource("Wood_2")
+
+[node name="Tip" type="MeshInstance3D" parent="Details/Standard"]
+position = Vector3(0, 4.82, 0)
+mesh = SubResource("Copper_3")
+
+[node name="Pennant" type="MeshInstance3D" parent="Details/Standard"]
+position = Vector3(1.21, 3.603, 0)
+mesh = SubResource("Silk_4")
+
+[node name="RiverTree" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-127.33, -79.5, -102.173)
+rotation = Vector3(0, 1.44077, 0)
+scale = Vector3(0.445875, 0.445875, 0.445875)
+
+[node name="RiverTree2" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-134.069, -79.5, -99.0486)
+rotation = Vector3(0, 2.31925, 0)
+scale = Vector3(0.668171, 0.668171, 0.668171)
+
+[node name="RiverTree3" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-96.164, -79.5, -102.694)
+rotation = Vector3(0, 1.63258, 0)
+scale = Vector3(0.64418, 0.64418, 0.64418)
+
+[node name="RiverTree4" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-91.3473, -79.5, -98.5332)
+rotation = Vector3(0, 0.638754, 0)
+scale = Vector3(0.507718, 0.507718, 0.507718)
+
+[node name="RiverTree5" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-135.218, -79.5, -109.676)
+rotation = Vector3(0, 2.24548, 0)
+scale = Vector3(0.461002, 0.461002, 0.461002)
+
+[node name="RiverTree6" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-131.722, -79.5, -110.818)
+rotation = Vector3(0, 1.79007, 0)
+scale = Vector3(0.58548, 0.58548, 0.58548)
+
+[node name="RiverTree7" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-92.8865, -79.5, -112.163)
+rotation = Vector3(0, 2.06788, 0)
+scale = Vector3(0.429432, 0.429432, 0.429432)
+
+[node name="RiverTree8" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-101.876, -79.5, -112.888)
+rotation = Vector3(0, 1.79473, 0)
+scale = Vector3(0.908913, 0.908913, 0.908913)
+
+[node name="RiverTree9" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-134.361, -79.5, -120.595)
+rotation = Vector3(0, 1.53291, 0)
+scale = Vector3(0.811302, 0.811302, 0.811302)
+
+[node name="RiverTree10" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-124.48, -79.5, -126.461)
+rotation = Vector3(0, 3.05014, 0)
+scale = Vector3(0.786642, 0.786642, 0.786642)
+
+[node name="RiverTree11" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-92.8203, -79.5, -119.212)
+rotation = Vector3(0, 2.53764, 0)
+scale = Vector3(0.676556, 0.676556, 0.676556)
+
+[node name="RiverTree12" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-92.4095, -79.5, -123.451)
+rotation = Vector3(0, 3.01146, 0)
+scale = Vector3(0.715443, 0.715443, 0.715443)
+
+[node name="RiverTree13" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-115.345, -79.5, -135.313)
+rotation = Vector3(0, 1.71276, 0)
+scale = Vector3(0.497362, 0.497362, 0.497362)
+
+[node name="RiverTree14" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-108.506, -79.5, -137.135)
+rotation = Vector3(0, 1.08062, 0)
+scale = Vector3(0.485733, 0.485733, 0.485733)
+
+[node name="RiverTree15" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-70.6786, -79.5, -137.911)
+rotation = Vector3(0, 0.698897, 0)
+scale = Vector3(0.833678, 0.833678, 0.833678)
+
+[node name="RiverTree16" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-73.0878, -79.5, -136.775)
+rotation = Vector3(0, 2.95736, 0)
+scale = Vector3(0.554877, 0.554877, 0.554877)
+
+[node name="RiverTree17" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-94.6801, -79.5, -142.732)
+rotation = Vector3(0, 2.51664, 0)
+scale = Vector3(0.628166, 0.628166, 0.628166)
+
+[node name="RiverTree18" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-95.8889, -79.5, -149.204)
+rotation = Vector3(0, 2.05827, 0)
+scale = Vector3(0.900701, 0.900701, 0.900701)
+
+[node name="RiverTree19" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-51.7532, -79.5, -145.82)
+rotation = Vector3(0, 1.9104, 0)
+scale = Vector3(0.739107, 0.739107, 0.739107)
+
+[node name="RiverTree20" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-53.9717, -79.5, -143.639)
+rotation = Vector3(0, 0.71654, 0)
+scale = Vector3(0.426022, 0.426022, 0.426022)
+
+[node name="RiverTree21" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-75.7914, -79.5, -157.264)
+rotation = Vector3(0, 2.23338, 0)
+scale = Vector3(0.643606, 0.643606, 0.643606)
+
+[node name="RiverTree22" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-71.6542, -79.5, -158.704)
+rotation = Vector3(0, 3.08655, 0)
+scale = Vector3(0.848616, 0.848616, 0.848616)
+
+[node name="RiverTree23" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-36.1304, -79.5, -154.819)
+rotation = Vector3(0, 1.0883, 0)
+scale = Vector3(0.425674, 0.425674, 0.425674)
+
+[node name="RiverTree24" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-34.372, -79.5, -155.564)
+rotation = Vector3(0, 2.59783, 0)
+scale = Vector3(0.509716, 0.509716, 0.509716)
+
+[node name="RiverTree25" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-57.4362, -79.5, -168.712)
+rotation = Vector3(0, 0.063938, 0)
+scale = Vector3(0.469588, 0.469588, 0.469588)
+
+[node name="RiverTree26" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-60.2811, -79.5, -169.584)
+rotation = Vector3(0, 1.33695, 0)
+scale = Vector3(0.664265, 0.664265, 0.664265)
+
+[node name="RiverTree27" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-16.3362, -79.5, -172.212)
+rotation = Vector3(0, 0.705626, 0)
+scale = Vector3(0.69729, 0.69729, 0.69729)
+
+[node name="RiverTree28" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-13.3688, -79.5, -167.883)
+rotation = Vector3(0, 0.0837435, 0)
+scale = Vector3(0.455069, 0.455069, 0.455069)
+
+[node name="RiverTree29" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-43.9705, -79.5, -184.238)
+rotation = Vector3(0, 1.59149, 0)
+scale = Vector3(0.706431, 0.706431, 0.706431)
+
+[node name="RiverTree30" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-50.6106, -79.5, -183.431)
+rotation = Vector3(0, 0.219703, 0)
+scale = Vector3(0.652063, 0.652063, 0.652063)
+
+[node name="RiverTree31" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-8.99228, -79.5, -178.69)
+rotation = Vector3(0, 2.31957, 0)
+scale = Vector3(0.426692, 0.426692, 0.426692)
+
+[node name="RiverTree32" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-2.89028, -79.5, -184.307)
+rotation = Vector3(0, 0.0959519, 0)
+scale = Vector3(0.491287, 0.491287, 0.491287)
+
+[node name="RiverTree33" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-36.8424, -79.5, -195.279)
+rotation = Vector3(0, 1.84645, 0)
+scale = Vector3(0.9058, 0.9058, 0.9058)
+
+[node name="RiverTree34" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-43.5378, -79.5, -194.614)
+rotation = Vector3(0, 2.01869, 0)
+scale = Vector3(0.809844, 0.809844, 0.809844)
+
+[node name="RiverTree35" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(4.86446, -79.5, -192.811)
+rotation = Vector3(0, 3.07401, 0)
+scale = Vector3(0.656822, 0.656822, 0.656822)
+
+[node name="RiverTree36" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(3.70167, -79.5, -194.893)
+rotation = Vector3(0, 1.48188, 0)
+scale = Vector3(0.397432, 0.397432, 0.397432)
+
+[node name="RiverTree37" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-30.5859, -79.5, -199.922)
+rotation = Vector3(0, 3.07597, 0)
+scale = Vector3(0.800724, 0.800724, 0.800724)
+
+[node name="RiverTree38" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-40.1183, -79.5, -203.812)
+rotation = Vector3(0, 1.57529, 0)
+scale = Vector3(0.703016, 0.703016, 0.703016)
+
+[node name="RiverTree39" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(6.91522, -79.5, -201.127)
+rotation = Vector3(0, 2.55046, 0)
+scale = Vector3(0.819242, 0.819242, 0.819242)
+
+[node name="RiverTree40" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-1.64506, -79.5, -204.415)
+rotation = Vector3(0, 2.43907, 0)
+scale = Vector3(0.830909, 0.830909, 0.830909)
+
+[node name="RiverTree41" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-33.8179, -79.5, -217.061)
+rotation = Vector3(0, 0.286955, 0)
+scale = Vector3(0.72973, 0.72973, 0.72973)
+
+[node name="RiverTree42" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-36.615, -79.5, -215.305)
+rotation = Vector3(0, 0.95065, 0)
+scale = Vector3(0.726715, 0.726715, 0.726715)
+
+[node name="RiverTree43" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(2.41148, -79.5, -218.212)
+rotation = Vector3(0, 2.49192, 0)
+scale = Vector3(0.812096, 0.812096, 0.812096)
+
+[node name="RiverTree44" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(6.91717, -79.5, -216.837)
+rotation = Vector3(0, 2.78961, 0)
+scale = Vector3(0.853994, 0.853994, 0.853994)
+
+[node name="RiverTree45" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-36.8977, -79.5, -222.625)
+rotation = Vector3(0, 2.60312, 0)
+scale = Vector3(0.880401, 0.880401, 0.880401)
+
+[node name="RiverTree46" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-33.4746, -79.5, -226.882)
+rotation = Vector3(0, 2.21466, 0)
+scale = Vector3(0.612605, 0.612605, 0.612605)
+
+[node name="RiverTree47" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(5.98363, -79.5, -223.707)
+rotation = Vector3(0, 1.44351, 0)
+scale = Vector3(0.718076, 0.718076, 0.718076)
+
+[node name="RiverTree48" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-3.63851, -79.5, -227.237)
+rotation = Vector3(0, 1.91022, 0)
+scale = Vector3(0.707891, 0.707891, 0.707891)
+
+[node name="RiverTree49" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-41.3888, -79.5, -235.135)
+rotation = Vector3(0, 0.108601, 0)
+scale = Vector3(0.906957, 0.906957, 0.906957)
+
+[node name="RiverTree50" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-46.656, -79.5, -241.911)
+rotation = Vector3(0, 2.09479, 0)
+scale = Vector3(0.567522, 0.567522, 0.567522)
+
+[node name="RiverTree51" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-3.72472, -79.5, -238.411)
+rotation = Vector3(0, 1.1121, 0)
+scale = Vector3(0.560772, 0.560772, 0.560772)
+
+[node name="RiverTree52" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-4.41132, -79.5, -234.954)
+rotation = Vector3(0, 0.260588, 0)
+scale = Vector3(0.746041, 0.746041, 0.746041)
+
+[node name="RiverTree53" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-54.0756, -79.5, -248.818)
+rotation = Vector3(0, 1.47503, 0)
+scale = Vector3(0.587697, 0.587697, 0.587697)
+
+[node name="RiverTree54" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-45.8696, -79.5, -250.863)
+rotation = Vector3(0, 2.45229, 0)
+scale = Vector3(0.699281, 0.699281, 0.699281)
+
+[node name="RiverTree55" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-7.87072, -79.5, -253.144)
+rotation = Vector3(0, 3.1147, 0)
+scale = Vector3(0.814684, 0.814684, 0.814684)
+
+[node name="RiverTree56" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-8.33621, -79.5, -250.738)
+rotation = Vector3(0, 0.080127, 0)
+scale = Vector3(0.606835, 0.606835, 0.606835)
+
+[node name="RiverTree57" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-60.8053, -79.5, -258.855)
+rotation = Vector3(0, 1.1289, 0)
+scale = Vector3(0.404035, 0.404035, 0.404035)
+
+[node name="RiverTree58" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-58.4457, -79.5, -261.941)
+rotation = Vector3(0, 0.0144066, 0)
+scale = Vector3(0.57758, 0.57758, 0.57758)
+
+[node name="RiverTree59" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-22.3283, -79.5, -257.608)
+rotation = Vector3(0, 0.127524, 0)
+scale = Vector3(0.594295, 0.594295, 0.594295)
+
+[node name="RiverTree60" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-24.947, -79.5, -257.449)
+rotation = Vector3(0, 1.13438, 0)
+scale = Vector3(0.813762, 0.813762, 0.813762)
+
+[node name="RiverTree61" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-75.2832, -79.5, -269.858)
+rotation = Vector3(0, 2.57553, 0)
+scale = Vector3(0.602812, 0.602812, 0.602812)
+
+[node name="RiverTree62" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-77.7715, -79.5, -270.887)
+rotation = Vector3(0, 0.411659, 0)
+scale = Vector3(0.497921, 0.497921, 0.497921)
+
+[node name="RiverTree63" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-32.1311, -79.5, -273.816)
+rotation = Vector3(0, 1.53265, 0)
+scale = Vector3(0.516247, 0.516247, 0.516247)
+
+[node name="RiverTree64" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-28.5886, -79.5, -268.75)
+rotation = Vector3(0, 1.66125, 0)
+scale = Vector3(0.694867, 0.694867, 0.694867)
+
+[node name="RiverTree65" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-75.1553, -79.5, -281.244)
+rotation = Vector3(0, 1.62319, 0)
+scale = Vector3(0.605866, 0.605866, 0.605866)
+
+[node name="RiverTree66" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-86.1284, -79.5, -285.495)
+rotation = Vector3(0, 0.744062, 0)
+scale = Vector3(0.417464, 0.417464, 0.417464)
+
+[node name="RiverTree67" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-46.6494, -79.5, -284.399)
+rotation = Vector3(0, 0.926276, 0)
+scale = Vector3(0.785894, 0.785894, 0.785894)
+
+[node name="RiverTree68" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-41.7612, -79.5, -281.35)
+rotation = Vector3(0, 0.235116, 0)
+scale = Vector3(0.693593, 0.693593, 0.693593)
+
+[node name="RiverTree69" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-86.2753, -79.5, -293.486)
+rotation = Vector3(0, 0.452574, 0)
+scale = Vector3(0.768241, 0.768241, 0.768241)
+
+[node name="RiverTree70" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-76.8816, -79.5, -296.245)
+rotation = Vector3(0, 2.55156, 0)
+scale = Vector3(0.686254, 0.686254, 0.686254)
+
+[node name="RiverTree71" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-44.591, -79.5, -295.553)
+rotation = Vector3(0, 2.80178, 0)
+scale = Vector3(0.640233, 0.640233, 0.640233)
+
+[node name="RiverTree72" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-42.561, -79.5, -298.741)
+rotation = Vector3(0, 0.641786, 0)
+scale = Vector3(0.545842, 0.545842, 0.545842)
+
+[node name="RiverTree73" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-69.1887, -79.5, -303.072)
+rotation = Vector3(0, 1.99617, 0)
+scale = Vector3(0.815365, 0.815365, 0.815365)
+
+[node name="RiverTree74" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-70.6305, -79.5, -305.743)
+rotation = Vector3(0, 1.08183, 0)
+scale = Vector3(0.867464, 0.867464, 0.867464)
+
+[node name="RiverTree75" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-34.7361, -79.5, -310.618)
+rotation = Vector3(0, 2.56397, 0)
+scale = Vector3(0.643934, 0.643934, 0.643934)
+
+[node name="RiverTree76" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-31.7457, -79.5, -306.854)
+rotation = Vector3(0, 2.62823, 0)
+scale = Vector3(0.716253, 0.716253, 0.716253)
+
+[node name="RiverTree77" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-53.4734, -79.5, -318.271)
+rotation = Vector3(0, 2.17287, 0)
+scale = Vector3(0.42225, 0.42225, 0.42225)
+
+[node name="RiverTree78" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-52.3765, -79.5, -316.024)
+rotation = Vector3(0, 2.7108, 0)
+scale = Vector3(0.523421, 0.523421, 0.523421)
+
+[node name="RiverTree79" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-20.2964, -79.5, -317.275)
+rotation = Vector3(0, 0.510623, 0)
+scale = Vector3(0.692629, 0.692629, 0.692629)
+
+[node name="RiverTree80" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-18.8511, -79.5, -319.392)
+rotation = Vector3(0, 1.52589, 0)
+scale = Vector3(0.8563, 0.8563, 0.8563)
+
+[node name="RiverTree81" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-29.9133, -79.5, -333.891)
+rotation = Vector3(0, 2.82997, 0)
+scale = Vector3(0.82063, 0.82063, 0.82063)
+
+[node name="RiverTree82" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(-28.5997, -79.5, -331.496)
+rotation = Vector3(0, 2.5326, 0)
+scale = Vector3(0.468272, 0.468272, 0.468272)
+
+[node name="RiverTree83" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(7.44997, -79.5, -333.311)
+rotation = Vector3(0, 1.87636, 0)
+scale = Vector3(0.71965, 0.71965, 0.71965)
+
+[node name="RiverTree84" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(8.45636, -79.5, -328.552)
+rotation = Vector3(0, 2.89232, 0)
+scale = Vector3(0.759192, 0.759192, 0.759192)
+
+[node name="RiverTree85" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(-12.481, -79.5, -341.622)
+rotation = Vector3(0, 1.65982, 0)
+scale = Vector3(0.835815, 0.835815, 0.835815)
+
+[node name="RiverTree86" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(-8.049, -79.5, -343.378)
+rotation = Vector3(0, 3.08625, 0)
+scale = Vector3(0.74187, 0.74187, 0.74187)
+
+[node name="RiverTree87" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(27.4685, -79.5, -338.656)
+rotation = Vector3(0, 1.20112, 0)
+scale = Vector3(0.8269, 0.8269, 0.8269)
+
+[node name="RiverTree88" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(30.6154, -79.5, -344.636)
+rotation = Vector3(0, 1.84986, 0)
+scale = Vector3(0.534917, 0.534917, 0.534917)
+
+[node name="RiverTree89" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(9.57411, -79.5, -353.894)
+rotation = Vector3(0, 0.157257, 0)
+scale = Vector3(0.522886, 0.522886, 0.522886)
+
+[node name="RiverTree90" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(13.5442, -79.5, -349.4)
+rotation = Vector3(0, 3.04157, 0)
+scale = Vector3(0.432719, 0.432719, 0.432719)
+
+[node name="RiverTree91" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(53.267, -79.5, -353.209)
+rotation = Vector3(0, 0.0717455, 0)
+scale = Vector3(0.436677, 0.436677, 0.436677)
+
+[node name="RiverTree92" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(50.8525, -79.5, -356.633)
+rotation = Vector3(0, 1.59131, 0)
+scale = Vector3(0.697099, 0.697099, 0.697099)
+
+[node name="RiverTree93" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(36.3478, -79.5, -364.685)
+rotation = Vector3(0, 0.358378, 0)
+scale = Vector3(0.596865, 0.596865, 0.596865)
+
+[node name="RiverTree94" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(36.8494, -79.5, -361.518)
+rotation = Vector3(0, 0.50333, 0)
+scale = Vector3(0.762037, 0.762037, 0.762037)
+
+[node name="RiverTree95" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(69.7219, -79.5, -361.918)
+rotation = Vector3(0, 2.88196, 0)
+scale = Vector3(0.829279, 0.829279, 0.829279)
+
+[node name="RiverTree96" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(67.5868, -79.5, -361.6)
+rotation = Vector3(0, 2.1577, 0)
+scale = Vector3(0.445031, 0.445031, 0.445031)
+
+[node name="RiverTree97" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(46.6331, -79.5, -378.626)
+rotation = Vector3(0, 0.0347614, 0)
+scale = Vector3(0.692461, 0.692461, 0.692461)
+
+[node name="RiverTree98" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(50.5613, -79.5, -375.364)
+rotation = Vector3(0, 0.207574, 0)
+scale = Vector3(0.644493, 0.644493, 0.644493)
+
+[node name="RiverTree99" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(78.954, -79.5, -374.894)
+rotation = Vector3(0, 0.903332, 0)
+scale = Vector3(0.848244, 0.848244, 0.848244)
+
+[node name="RiverTree100" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(87.647, -79.5, -377.129)
+rotation = Vector3(0, 0.337709, 0)
+scale = Vector3(0.543161, 0.543161, 0.543161)
+
+[node name="RiverTree101" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(49.2212, -79.5, -390.193)
+rotation = Vector3(0, 2.00845, 0)
+scale = Vector3(0.892263, 0.892263, 0.892263)
+
+[node name="RiverTree102" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(50.0223, -79.5, -385.07)
+rotation = Vector3(0, 1.52306, 0)
+scale = Vector3(0.820212, 0.820212, 0.820212)
+
+[node name="RiverTree103" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(96.0773, -79.5, -386.731)
+rotation = Vector3(0, 1.19103, 0)
+scale = Vector3(0.572508, 0.572508, 0.572508)
+
+[node name="RiverTree104" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(88.5053, -79.5, -387.4)
+rotation = Vector3(0, 2.71292, 0)
+scale = Vector3(0.761352, 0.761352, 0.761352)
+
+[node name="RiverTree105" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(63.4094, -79.5, -401.829)
+rotation = Vector3(0, 1.45077, 0)
+scale = Vector3(0.466798, 0.466798, 0.466798)
+
+[node name="RiverTree106" parent="Village" instance=ExtResource("poplar_a_lod2")]
+position = Vector3(59.5898, -79.5, -398.885)
+rotation = Vector3(0, 1.52752, 0)
+scale = Vector3(0.441743, 0.441743, 0.441743)
+
+[node name="RiverTree107" parent="Village" instance=ExtResource("willow_a_lod2")]
+position = Vector3(101.59, -79.5, -395.661)
+rotation = Vector3(0, 0.449177, 0)
+scale = Vector3(0.651711, 0.651711, 0.651711)
+
+[node name="RiverTree108" parent="Village" instance=ExtResource("elm_a_lod2")]
+position = Vector3(97.8327, -79.5, -395.875)
+rotation = Vector3(0, 2.09472, 0)
+scale = Vector3(0.442182, 0.442182, 0.442182)
+
+[node name="Village" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(0, -79, -240)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village2" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(7, -79, -240)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village3" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(14, -79, -240)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village4" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(21, -79, -240)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village5" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(0, -79, -234)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village6" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(7, -79, -234)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village7" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(14, -79, -234)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village8" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(21, -79, -234)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village9" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(0, -79, -228)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village10" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(7, -79, -228)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village11" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(14, -79, -228)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village12" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(21, -79, -228)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Tower" parent="Village" instance=ExtResource("cn_drum_tower_lod1")]
+position = Vector3(-4, -79, -238)
+scale = Vector3(0.62, 0.62, 0.62)
+
+[node name="Village13" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-68, -79, -185)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village14" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-61, -79, -185)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village15" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-54, -79, -185)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village16" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-47, -79, -185)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village17" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-68, -79, -179)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village18" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-61, -79, -179)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village19" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-54, -79, -179)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village20" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-47, -79, -179)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village21" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-68, -79, -173)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village22" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-61, -79, -173)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village23" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-54, -79, -173)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village24" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-47, -79, -173)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Tower2" parent="Village" instance=ExtResource("cn_drum_tower_lod1")]
+position = Vector3(-72, -79, -183)
+scale = Vector3(0.62, 0.62, 0.62)
+
+[node name="Village25" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-51, -79, -359)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village26" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-44, -79, -359)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village27" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-37, -79, -359)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village28" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-30, -79, -359)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village29" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-51, -79, -353)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village30" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-44, -79, -353)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village31" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-37, -79, -353)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village32" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-30, -79, -353)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village33" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-51, -79, -347)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village34" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-44, -79, -347)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village35" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-37, -79, -347)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village36" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-30, -79, -347)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Tower3" parent="Village" instance=ExtResource("cn_drum_tower_lod1")]
+position = Vector3(-55, -79, -357)
+scale = Vector3(0.62, 0.62, 0.62)
+
+[node name="Village37" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-114, -79, -327)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village38" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-107, -79, -327)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village39" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-100, -79, -327)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village40" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-93, -79, -327)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village41" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-114, -79, -321)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village42" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-107, -79, -321)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village43" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-100, -79, -321)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village44" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-93, -79, -321)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village45" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-114, -79, -315)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village46" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-107, -79, -315)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village47" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-100, -79, -315)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village48" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(-93, -79, -315)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Tower4" parent="Village" instance=ExtResource("cn_drum_tower_lod1")]
+position = Vector3(-118, -79, -325)
+scale = Vector3(0.62, 0.62, 0.62)
+
+[node name="Village49" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(70, -79, -146)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village50" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(77, -79, -146)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village51" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(84, -79, -146)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village52" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(91, -79, -146)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village53" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(70, -79, -140)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village54" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(77, -79, -140)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village55" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(84, -79, -140)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village56" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(91, -79, -140)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village57" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(70, -79, -134)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village58" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(77, -79, -134)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village59" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(84, -79, -134)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village60" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(91, -79, -134)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Tower5" parent="Village" instance=ExtResource("cn_drum_tower_lod1")]
+position = Vector3(66, -79, -144)
+scale = Vector3(0.62, 0.62, 0.62)
+
+[node name="Village61" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(113, -79, -187)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village62" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(120, -79, -187)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village63" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(127, -79, -187)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village64" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(134, -79, -187)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village65" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(113, -79, -181)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village66" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(120, -79, -181)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village67" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(127, -79, -181)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village68" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(134, -79, -181)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village69" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(113, -79, -175)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village70" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(120, -79, -175)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village71" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(127, -79, -175)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Village72" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(134, -79, -175)
+scale = Vector3(0.59, 0.59, 0.59)
+
+[node name="Tower6" parent="Village" instance=ExtResource("cn_drum_tower_lod1")]
+position = Vector3(109, -79, -185)
+scale = Vector3(0.62, 0.62, 0.62)
+
+[node name="Farms" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(45, -79, -95)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms2" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(54, -79, -95)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms3" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(63, -79, -95)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms4" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(72, -79, -95)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms5" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(81, -79, -95)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms6" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(90, -79, -95)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms7" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(45, -79, -112)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms8" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(54, -79, -112)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms9" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(63, -79, -112)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms10" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(72, -79, -112)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms11" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(81, -79, -112)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms12" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(90, -79, -112)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms13" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(45, -79, -132)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms14" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(54, -79, -132)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms15" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(63, -79, -132)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms16" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(72, -79, -132)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms17" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(81, -79, -132)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="Farms18" parent="Village" instance=ExtResource("cn_house_a_lod1")]
+position = Vector3(90, -79, -132)
+scale = Vector3(0.75, 0.75, 0.75)
+
+[node name="WindGrass" type="MultiMeshInstance3D" parent="Grove"]
+position = Vector3(-1.11, 0, 0.68)
+script = ExtResource("grass")
+extent = Vector2(1.47, 2.61)
+count = 111
+height = 0.56
+species = 1
+dry = 0.56
+seed_value = 351
+
+[node name="WindGrass2" type="MultiMeshInstance3D" parent="Grove"]
+position = Vector3(2.47, 0, 0.66)
+script = ExtResource("grass")
+extent = Vector2(1, 1.85)
+count = 90
+height = 0.49
+species = 0
+dry = 0.43
+seed_value = 352
+
+[node name="WindGrass3" type="MultiMeshInstance3D" parent="Grove"]
+position = Vector3(0.19, 0, 1.52)
+script = ExtResource("grass")
+extent = Vector2(2.13, 0.73)
+count = 58
+height = 0.42
+species = 2
+dry = 0.7
+seed_value = 353
+
+[node name="WindGrass4" type="MultiMeshInstance3D" parent="Grove"]
+position = Vector3(0.16, 0, -0.95)
+script = ExtResource("grass")
+extent = Vector2(1.24, 0.68)
+count = 66
+height = 0.35
+species = 1
+dry = 0.4
+seed_value = 354
+
+[node name="Near" type="Node3D" parent="."]
+position = Vector3(0, 0, 0)
+rotation = Vector3(0, 0, 0)
+
+[node name="Spur" parent="Near" instance=ExtResource("rock_granite")]
+position = Vector3(-3.32, -0.445, 0.97)
+scale = Vector3(1.32, 1.68, 1.25)
+rotation = Vector3(0.2, -0.37, -0.21)
+metadata/surface = SubResource("Slate")
+
+[node name="Outcrop" parent="Near" instance=ExtResource("rock_granite")]
+position = Vector3(-2.56, -0.31, 1.64)
+scale = Vector3(1.08, 1.17, 1.05)
+rotation = Vector3(-0.07, 0.53, -0.16)
+metadata/surface = SubResource("Shale")
+
+[node name="Rift" parent="Near" instance=ExtResource("rock_granite")]
+position = Vector3(-2.1, -0.43, 2.27)
+scale = Vector3(0.8, 0.8, 0.94)
+rotation = Vector3(0.22, 1.39, -0.19)
+metadata/surface = SubResource("Slate")
+
+[node name="LowPine" parent="Near" instance=ExtResource("pine_b")]
+position = Vector3(-4.79, -2.39, -0.55)
+scale = Vector3(0.45, 0.5, 0.52)
+rotation = Vector3(0.04, 1.2, -0.28)
+
+[node name="Tuft0" parent="Near" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.69, 0.12, 0.94)
+scale = Vector3(0.088, 0.14, 0.083)
+rotation = Vector3(0.05, 0.0, 0.28)
+
+[node name="Tuft1" parent="Near" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.601, 0.078, 1.141)
+scale = Vector3(0.088, 0.14, 0.083)
+rotation = Vector3(0.05, 1.71, 0.28)
+
+[node name="Tuft2" parent="Near" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.512, 0.036, 1.342)
+scale = Vector3(0.088, 0.14, 0.083)
+rotation = Vector3(0.05, 3.42, 0.28)
+
+[node name="Tuft3" parent="Near" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.423, -0.006, 1.543)
+scale = Vector3(0.088, 0.14, 0.083)
+rotation = Vector3(0.05, 5.13, 0.28)
+
+[node name="Tuft4" parent="Near" instance=ExtResource("env_reed_clump")]
+position = Vector3(-1.334, -0.048, 1.744)
+scale = Vector3(0.088, 0.14, 0.083)
+rotation = Vector3(0.05, 6.84, 0.28)

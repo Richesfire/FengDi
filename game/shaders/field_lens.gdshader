@@ -19,32 +19,20 @@ float wash(vec2 p){
 	return mix(mix(seed(a),seed(a+vec2(1.,0.)),f.x),
 		mix(seed(a+vec2(0.,1.)),seed(a+1.),f.x),f.y);
 }
-// 三道宽窄不同的斜笔，留出中心和图记的读图区。笔尾按纤维方向断开。
-float stroke(vec2 p, vec2 center, vec2 radius, float slant) {
-	vec2 d = p-center;
-	d.y += slant*d.x;
-	d /= radius;
-	return length(d);
-}
-float ink_mask(vec2 p) {
-	vec2 grain = vec2(p.x,p.y+.265*p.x+.00085*p.x*p.x);
-	float soak = wash(p*.074+vec2(2.,5.));
-	float split = wash(grain*vec2(.031,.46)+vec2(2.,.14*soak));
-	float rag = wash(grain*vec2(.15,.23)+vec2(3.,6.));
-	float tooth = seed(floor(p));
-	float brush = (soak-.5)*.15 + (rag-.5)*.13 + (split-.5)*.24 + (tooth-.5)*.065;
-	float wide = stroke(p,vec2(2.,0.),vec2(124.,64.),.14);
-	float crown = stroke(p,vec2(-5.,-29.),vec2(112.,42.),.27);
-	float tail = stroke(p,vec2(6.,31.),vec2(113.,39.),.32);
-	float body = min(wide,min(crown,tail));
-	float edge = body+brush;
-	float wet = (1.-smoothstep(.49,1.15,edge))*.69+(1.-smoothstep(.76,1.,edge))*.31;
-	float streak = min(stroke(p,vec2(-23.,-47.),vec2(108.,21.),.30),
-	                   stroke(p,vec2(8.,52.),vec2(115.,16.),.29));
-	float dry = (1.-smoothstep(.42,1.15,streak+brush))*smoothstep(.36,.78,split)*.55;
-	float drops = smoothstep(.76,.97,rag+.115*tooth)*smoothstep(.94,1.09,body)*.39;
-	vec2 border = smoothstep(vec2(115.,75.),vec2(139.,95.),abs(p));
-	return max(max(wet,dry),drops)*(1.-max(border.x,border.y));
+// 团墨边缘以纸面为中心，玩家略偏下。
+float ink_mask(vec2 p, inout vec3 rgb){
+	float grain=wash(p*.115)-.5;
+	float fibers=wash(p*vec2(.057,.72))-.5;
+	float fleck=seed(floor(p))-.5;
+	float rag=grain*.075+fibers*.048+fleck*.022;
+	vec2 uv=p/vec2(130.,86.);
+	float angle=atan(uv.y,uv.x);
+	float r=length(uv);
+	float d=r+rag+.018*sin(angle*5.);
+	float arc=sin(angle-.38)*.5+.5;
+	float border=(1.-smoothstep(.008,.046,abs(r-.92+rag*.42)))*smoothstep(.09,.62,arc+grain*.26);
+	rgb=mix(rgb,vec3(.10,.15,.13),border*.81);
+	return (1.-smoothstep(.79,1.045,d))*.98+border*.12;
 }
 void fragment(){
 	vec2 q=UV*frame_size-shape.xy;
@@ -56,12 +44,15 @@ void fragment(){
 		vec2 grid = (x + scroll + grid_origin) / grid_step;
 		vec2 dist = abs(fract(grid + .5) - .5) / max(fwidth(grid),vec2(.001));
 		float line = 1. - smoothstep(.12,.85,min(dist.x,dist.y));
-		base = mix(base,vec3(.055,.115,.108),.38);
-		base = mix(base,vec3(.94,.80,.51),line*.19);
+		base = mix(base,vec3(.91,.80,.59),.14);
+		base = mix(base,vec3(.27,.21,.14),line*.105);
 	}
-	float edge=ink_mask(q)*(1.-smoothstep(201.,215.,length(x)));
+	vec2 paper=UV*frame_size-.5*frame_size;
+	float edge=min(1.,ink_mask(paper,base))*(1.-smoothstep(237.,254.,length(x)));
+	float fiber=wash(paper*vec2(.055,.56))-.5;
+	base+=.033*fiber+.044*(wash(paper*.073)-.5);
 	float dust=fract(52.982*fract(dot(floor(q*1.3),vec2(.06711056,.00583715))));
 	float far_side=1.-smoothstep(-.90,.0,q.y/shape.w);
-	base=mix(base,vec3(.84,.77,.61),far_side*.26)+.042*(dust-.5);
+	base=mix(base,vec3(.84,.77,.61),far_side*.32)+.042*(dust-.5);
 	COLOR=vec4(base,edge*(.99-.14*far_side));
 }

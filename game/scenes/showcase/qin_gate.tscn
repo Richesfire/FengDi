@@ -4,8 +4,6 @@
 [ext_resource type="Shader" path="res://scenes/showcase/qin_light.gdshader" id="light"]
 [ext_resource type="Shader" path="res://scenes/showcase/qin_ridge.gdshader" id="ridge"]
 [ext_resource type="Shader" path="res://scenes/showcase/qin_water.gdshader" id="water"]
-[ext_resource type="Texture2D" path="res://data/textures/ground_atlas.png" id="strata"]
-[ext_resource type="Texture2D" path="res://data/textures/ground_normal.png" id="grain"]
 [ext_resource type="Shader" path="res://scenes/showcase/qin_stone.gdshader" id="stone"]
 [ext_resource type="PackedScene" path="res://assets/city/cn_bridge.glb" id="bridge"]
 [ext_resource type="PackedScene" path="res://assets/city/cn_gate.glb" id="gate"]
@@ -37,6 +35,8 @@
 [ext_resource type="ArrayMesh" path="res://assets/march/guest1.res" id="visitor1"]
 [ext_resource type="ArrayMesh" path="res://assets/march/guest2.res" id="visitor2"]
 
+[ext_resource type="Shader" path="res://scenes/showcase/foreground_surface.gdshader" id="near_surface"]
+
 [sub_resource type="ShaderMaterial" id="Day"]
 shader = ExtResource("light")
 shader_parameter/disc = Vector3(-0.247, 0.223, -0.92)
@@ -50,7 +50,7 @@ background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
 ambient_light_color = Color(0.63, 0.718, 0.825, 1)
-ambient_light_energy = 0.51
+ambient_light_energy = 0.44
 tonemap_mode = 2
 tonemap_exposure = 1.05
 tonemap_white = 4.5
@@ -127,16 +127,12 @@ material = SubResource("Water")
 
 [sub_resource type="ShaderMaterial" id="Loess"]
 shader = ExtResource("stone")
-shader_parameter/strata = ExtResource("strata")
-shader_parameter/grain = ExtResource("grain")
 shader_parameter/cell = Vector2(3, 0)
 shader_parameter/size_m = 6
 shader_parameter/tint = Color(1, 0.86, 0.72,1)
 
 [sub_resource type="ShaderMaterial" id="Paving"]
 shader = ExtResource("stone")
-shader_parameter/strata = ExtResource("strata")
-shader_parameter/grain = ExtResource("grain")
 shader_parameter/cell = Vector2(1, 1)
 shader_parameter/size_m = 2.3
 shader_parameter/tint = Color(0.86, 0.84, 0.78,1)
@@ -153,16 +149,12 @@ metallic = 0.67
 
 [sub_resource type="ShaderMaterial" id="Stone"]
 shader = ExtResource("stone")
-shader_parameter/strata = ExtResource("strata")
-shader_parameter/grain = ExtResource("grain")
 shader_parameter/cell = Vector2(2, 1)
 shader_parameter/size_m = 1.64
 shader_parameter/tint = Color(0.75, 0.72, 0.68,1)
 
 [sub_resource type="ShaderMaterial" id="Road"]
 shader = ExtResource("stone")
-shader_parameter/strata = ExtResource("strata")
-shader_parameter/grain = ExtResource("grain")
 shader_parameter/cell = Vector2(1, 2)
 shader_parameter/size_m = 5.5
 shader_parameter/tint = Color(1, 0.92, 0.78,1)
@@ -347,6 +339,57 @@ transform_format = 1
 use_custom_data = true
 mesh = ExtResource("visitor2")
 
+[sub_resource type="ShaderMaterial" id="Brick"]
+shader = ExtResource("near_surface")
+shader_parameter/pigment = Color(0.3412, 0.3333, 0.3176, 1)
+shader_parameter/finish = 0
+
+[sub_resource type="ShaderMaterial" id="RidgeCap"]
+shader = ExtResource("near_surface")
+shader_parameter/pigment = Color(0.4745, 0.4078, 0.3451, 1)
+shader_parameter/finish = 0
+
+[sub_resource type="ShaderMaterial" id="Course"]
+shader = ExtResource("near_surface")
+shader_parameter/pigment = Color(0.3176, 0.3137, 0.3059, 1)
+shader_parameter/finish = 0
+
+[sub_resource type="ShaderMaterial" id="Tile"]
+shader = ExtResource("near_surface")
+shader_parameter/pigment = Color(0.2549, 0.2549, 0.2549, 1)
+shader_parameter/finish = 0
+
+[sub_resource type="BoxMesh" id="NearCourse0"]
+material = SubResource("Course")
+size = Vector3(2.42, 0.46, 1.49)
+
+[sub_resource type="BoxMesh" id="NearCourse1"]
+material = SubResource("Brick")
+size = Vector3(2.42, 0.46, 1.49)
+
+[sub_resource type="BoxMesh" id="NearBlock0_0"]
+material = SubResource("Brick")
+size = Vector3(0.779, 0.457, 0.025)
+
+[sub_resource type="BoxMesh" id="NearBlock0_1"]
+material = SubResource("Course")
+size = Vector3(0.779, 0.457, 0.025)
+
+[sub_resource type="BoxMesh" id="NearSlab"]
+material = SubResource("RidgeCap")
+size = Vector3(2.52, 0.105, 1.56)
+
+[sub_resource type="BoxMesh" id="NearBeam"]
+material = SubResource("Tile")
+size = Vector3(2.62, 0.085, 1.62)
+
+[sub_resource type="CylinderMesh" id="NearRoll0"]
+material = SubResource("Tile")
+top_radius = 0.085
+bottom_radius = 0.085
+height = 1.66
+radial_segments = 32
+
 [node name="QinGate" type="Node3D" ]
 script = ExtResource("gate_scene")
 
@@ -354,9 +397,9 @@ script = ExtResource("gate_scene")
 environment = SubResource("Air")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.37, -2.16, 0)
+rotation = Vector3(-0.32, -2.32, 0)
 light_color = Color(1, 0.805, 0.581, 1)
-light_energy = 3.48
+light_energy = 3.25
 light_angular_distance = 0.85
 shadow_enabled = true
 shadow_bias = 0.04
@@ -365,10 +408,10 @@ directional_shadow_max_distance = 160.0
 [node name="EdgeLight" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-0.74, 0.6, 0.0)
 light_color = Color(0.61,0.735,1,1)
-light_energy = 0.38
+light_energy = 0.22
 
 [node name="Focus" type="Marker3D" parent="."]
-position = Vector3(-5, 6.75, -57)
+position = Vector3(-4.25, 6.85, -57)
 
 [node name="Lens" type="Camera3D" parent="."]
 position = Vector3(-0.3, 11.15, 1.26)
@@ -1154,7 +1197,7 @@ position = Vector3(1.21, 3.603, 0)
 mesh = SubResource("Silk")
 
 [node name="Guard" type="Node3D" parent="Banners"]
-position = Vector3(-4.4, 9, -3.05)
+position = Vector3(-5.26, 9, -3.05)
 rotation = Vector3(0, -0.4, 0)
 scale = Vector3(0.66, 0.66, 0.66)
 
@@ -1461,8 +1504,8 @@ rank = 6
 weapon = 3
 
 [node name="Sentry2" type="Node3D" parent="Watch"]
-position = Vector3(-3.42, 9, -2.97)
-rotation = Vector3(0, 3.38, 0)
+position = Vector3(-1.81, 9, -3.03)
+rotation = Vector3(0, 3.03, 0)
 script = ExtResource("watch")
 rank = 4
 weapon = 3
@@ -1478,3 +1521,149 @@ multimesh = SubResource("Visitors1")
 [node name="Visitors2" type="MultiMeshInstance3D" parent="Market"]
 material_override = SubResource("MarketPeople2")
 multimesh = SubResource("Visitors2")
+
+[node name="Near" type="Node3D" parent="."]
+position = Vector3(-2.95, 9, -2.19)
+rotation = Vector3(0, 0.24, 0)
+
+[node name="Course0" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.49, 0.236, 0)
+mesh = SubResource("NearCourse0")
+
+[node name="Course1" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.49, 0.705, 0)
+mesh = SubResource("NearCourse1")
+
+[node name="Course2" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.49, 1.174, 0)
+mesh = SubResource("NearCourse0")
+
+[node name="Course3" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.49, 1.643, 0)
+mesh = SubResource("NearCourse1")
+
+[node name="Block0_0" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.27, 0.236, 0.745)
+mesh = SubResource("NearBlock0_0")
+
+[node name="Block0_1" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.48, 0.236, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block0_2" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.31, 0.236, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block1_0" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.27, 0.705, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block1_1" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.48, 0.705, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block1_2" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.31, 0.705, 0.745)
+mesh = SubResource("NearBlock0_0")
+
+[node name="Block2_0" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.27, 1.174, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block2_1" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.48, 1.174, 0.745)
+mesh = SubResource("NearBlock0_0")
+
+[node name="Block2_2" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.31, 1.174, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block3_0" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.27, 1.643, 0.745)
+mesh = SubResource("NearBlock0_0")
+
+[node name="Block3_1" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.48, 1.643, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Block3_2" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.31, 1.643, 0.745)
+mesh = SubResource("NearBlock0_1")
+
+[node name="Slab" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.49, 1.92, 0)
+mesh = SubResource("NearSlab")
+
+[node name="Beam" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.49, 2.015, 0)
+mesh = SubResource("NearBeam")
+
+[node name="Roll0" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.74, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll1" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.55, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll2" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.36, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll3" type="MeshInstance3D" parent="Near"]
+position = Vector3(-1.17, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll4" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.98, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll5" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.79, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll6" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.6, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll7" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.41, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll8" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.22, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll9" type="MeshInstance3D" parent="Near"]
+position = Vector3(-0.03, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll10" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.16, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll11" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.35, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll12" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.54, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")
+
+[node name="Roll13" type="MeshInstance3D" parent="Near"]
+position = Vector3(0.73, 2.065, 0)
+rotation = Vector3(1.5708, 0, 0)
+mesh = SubResource("NearRoll0")

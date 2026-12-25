@@ -6,10 +6,10 @@ const TG := preload("res://scripts/terrain/terrain_gen.gd")
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Field := preload("res://scripts/ui/common/field_ink.gd")
 const FRAME := Vector2(280,192)
-const CENTER := Vector2(140,96)
+const CENTER := Vector2(140,110)
 const RADII := Vector2(132,84)
-# 最远可见点的反投影半径约 197 像素，旋转时仍留出滤波边距。
-const PIVOT := Vector2(216,216)
+# 前方多留 14 像素视野，扩大反投影缓存，旋转时仍留出滤波边距。
+const PIVOT := Vector2(256,256)
 const FLAT := .68
 const TILT := .36
 const SCALE := 123.0
@@ -33,7 +33,7 @@ var _ppm := SCALE / 1200.0
 var _ward := TextureRect.new()
 var _services: Array = []
 var _street_id := ""
-const GRID := 56
+const GRID := 68
 const VIEW := Rect2(Vector2.ZERO,PIVOT*2)
 var _pitch := PIVOT.x*2*1200.0/(SCALE*GRID)
 var goal := Vector2.ZERO
@@ -95,9 +95,9 @@ shader_type canvas_item;
 render_mode unshaded;
 void fragment(){
 	vec3 m = texture(TEXTURE, UV).rgb;
-	vec3 ink = mix(vec3(.10,.18,.17),vec3(.51,.48,.35),m.r);
-	ink=mix(ink,vec3(.105,.17,.16),smoothstep(.1,.42,m.g));
-	ink=mix(ink,vec3(1.,.86,.55),m.b*.91);
+	vec3 ink = mix(vec3(.51,.46,.34),vec3(.82,.73,.54),m.r);
+	ink=mix(ink,vec3(.19,.235,.21),smoothstep(.1,.42,m.g));
+	ink=mix(ink,vec3(1.,.91,.68),m.b*.97);
 	COLOR=vec4(ink,.96*smoothstep(.0,.10,m.r));
 }
 """
@@ -222,7 +222,7 @@ func _shade() -> void:
 			var i := x+1+(y+1)*n
 			var slope := (heights[i+1]-heights[i-1]+heights[i+n]-heights[i-n])/(4*_pitch)
 			var light := clampf(.5+slope*1.8,.04,.96)
-			var col := Color("1b3532").lerp(Color("c3ac79"),light).lerp(tones[i],.11)
+			var col := Color("34473e").lerp(Color("fae2ad"),light).lerp(tones[i],.065)
 			if heights[i] < -8.0:
 				col = Color("305560")
 			img.set_pixel(x,y,col)
@@ -252,7 +252,7 @@ void fragment() {
 	vec2 d = fwidth(UV)*0.24;
 	float m = texture(TEXTURE, UV+vec2(d.x,d.y)).r + texture(TEXTURE, UV-vec2(d.x,d.y)).r
 	        + texture(TEXTURE, UV+vec2(d.x,-d.y)).r + texture(TEXTURE, UV+vec2(-d.x,d.y)).r;
-	COLOR = vec4(1.0,0.855,0.545,COLOR.a*0.90*m*0.25);
+	COLOR = vec4(.205,.155,.105,COLOR.a*min(1.,m*.48));
 }
 """
 		var paper := ShaderMaterial.new()
@@ -261,7 +261,7 @@ void fragment() {
 
 
 func _draw_surface() -> void:
-	_surface.draw_rect(VIEW,Color("475248"))
+	_surface.draw_rect(VIEW,Color("998b69"))
 	if local_view or _base == null:
 		return
 	var uv := Vector2.ONE+(_local-_sample_center)/_pitch
@@ -283,7 +283,7 @@ func _draw_rivers() -> void:
 		if not VIEW.intersects(Rect2(a,b-a).abs().grow(width)):
 			continue
 		_surface.draw_line(a,b,Color("264f55"),width+1.6,true)
-		_surface.draw_line(a,b,Color("80b4b5"),width,true)
+		_surface.draw_line(a,b,Color("699fa0"),width,true)
 
 
 func _draw_streets() -> void:
@@ -311,7 +311,7 @@ func _draw_streets() -> void:
 			continue
 		var ring: Vector4 = rings[i]
 		var r := ring.x*_ppm
-		var tint := Color("ffdb92e8")
+		var tint := Color("503d2be8")
 		_surface.draw_rect(Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),tint,false,maxf(1.1,ring.y*_ppm),true)
 		for axis: Vector2 in [Vector2.RIGHT,Vector2.DOWN]:
 			var delta := axis*(radius+ring.z*_ppm)

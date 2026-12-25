@@ -13,8 +13,26 @@ var _travel := false
 var _k := 1.0
 
 
-func _init() -> void:
+func _init(logo_only := false) -> void:
 	layer = 200
+	if logo_only:
+		# 引擎启动图和启动后的首帧共用同一 PNG，按原比例居中。
+		var background := ColorRect.new()
+		background.color = ProjectSettings.get_setting("application/boot_splash/bg_color")
+		_page = background
+		add_child(_page)
+		Ink.fill(_page)
+		var image := Image.new()
+		var file: String = ProjectSettings.get_setting("application/boot_splash/image")
+		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(file)) == OK:
+			var logo := TextureRect.new()
+			logo.texture = ImageTexture.create_from_image(image)
+			logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_page.add_child(logo)
+			Ink.fill(logo)
+		return
 	_page = Control.new()
 	add_child(_page)
 	Ink.fill(_page)
@@ -36,7 +54,17 @@ func _init() -> void:
 	_page.resized.connect(_layout)
 
 
+func take_logo() -> Control:
+	# 仅交接初次启动的画面，行旅和存档的进度页仍由本层管理。
+	assert(boot_bar == null)
+	remove_child(_page)
+	return _page
+
+
 func _ready() -> void:
+	if boot_bar == null:
+		set_process(false)
+		return
 	_layout()
 	set_process(not Ink.reduced_motion)
 
@@ -90,6 +118,7 @@ func _progress() -> void:
 
 
 func set_message(text: String) -> void:
+	if boot_label == null: return
 	if text.begins_with("正在前往") and not _travel:
 		_travel = true
 		_veil.queue_redraw()
@@ -97,5 +126,6 @@ func set_message(text: String) -> void:
 
 
 func set_progress(value: float) -> void:
+	if boot_bar == null: return
 	_boot_progress = clampf(value,0,1)
 	boot_bar.queue_redraw()
