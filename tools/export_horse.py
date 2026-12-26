@@ -14,8 +14,10 @@ REQUIRED = (
     "turn_in_place_left", "turn_in_place_right", "turn_left", "turn_right",
     "jump", "land", "land_run", "rear", "kick", "stop",
     "fd_horse_watch", "fd_horse_shake", "fd_horse_rest", "fd_horse_breathe",
+    "walk_start", "quick_start", "quick_stop", "rein_halt", "canter_right", "gallop_right",
 )
-LOOPS = set(REQUIRED) - {"turn_left", "turn_right", "jump", "land", "land_run", "rear", "kick", "stop"}
+LOOPS = set(REQUIRED) - {"turn_left", "turn_right", "jump", "land", "land_run", "rear", "kick", "stop",
+                         "walk_start", "quick_start", "quick_stop", "rein_halt"}
 TO_Y_UP = Matrix.Rotation(-math.pi / 2, 4, "X")
 
 

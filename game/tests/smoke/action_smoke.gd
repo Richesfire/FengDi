@@ -112,7 +112,10 @@ func _smoke() -> void:
 		var moved: float = Vector2(player.global_position.x - p0.x, player.global_position.z - p0.z).length()
 		print("[冒烟] ④ 骑乘移动: ", ("PASS" if moved > 2.0 else "FAIL"), "  1 秒位移 ", "%.2f" % moved, " m")
 
+		# 松开前进会保速。以真实收缰输入停马，留在目标附近练习骑乘挥击。
+		Input.action_press("move_back")
 		await get_tree().create_timer(1.2).timeout
+		Input.action_release("move_back")
 		var hit := false
 		if riding:
 			hit = await _mounted_attack_hits(player, enemy)

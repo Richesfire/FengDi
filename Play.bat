@@ -8,6 +8,7 @@ for %%G in ("%~dp0godot.exe" "%~dp0Godot_v4*.exe" "%~dp0godot.windows*.exe") do 
 for %%G in (godot.exe godot4.exe godot.windows.opt.tools.64.exe) do if not defined GODOT_EXE if not "%%~$PATH:G"=="" set "GODOT_EXE=%%~$PATH:G"
 call :try "%ProgramFiles(x86)%\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe"
 call :try "%ProgramFiles%\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe"
+call :try "%~d0\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe"
 call :try "%ProgramFiles%\Godot\godot.exe"
 call :try "%ProgramFiles(x86)%\Godot\godot.exe"
 if not defined GODOT_EXE goto missing
@@ -22,7 +23,7 @@ echo [Play] Preparing offline world data...
 if errorlevel 1 goto failed
 :cache
 if /i "%~1"=="--prepare" goto import
-if not exist "%GAME%\.godot\fengdi-actors-v2.ready" goto import
+if not exist "%GAME%\.godot\fengdi-actors-v4.ready" goto import
 if not exist "%GAME%\.godot\global_script_class_cache.cfg" goto import
 if not exist "%GAME%\.godot\imported\character.glb-*.scn" goto import
 if not exist "%GAME%\.godot\imported\horse.glb-*.scn" goto import
@@ -33,7 +34,7 @@ echo [Play] Importing game assets on first run...
 if errorlevel 1 goto failed
 if not exist "%GAME%\.godot\imported\character.glb-*.scn" goto failed
 if not exist "%GAME%\.godot\imported\horse.glb-*.scn" goto failed
->"%GAME%\.godot\fengdi-actors-v2.ready" echo imported
+>"%GAME%\.godot\fengdi-actors-v4.ready" echo imported
 if /i "%~1"=="--prepare" exit /b 0
 :launch
 start "" "%GODOT_EXE%" --path "%GAME%" --resolution 1600x900 -- %*

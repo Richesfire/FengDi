@@ -33,6 +33,8 @@ var _first := {}
 var fetched: Node3D
 var _seats := {}
 var _grip_targets := {}
+var free_hands := Vector2.ONE
+var _reins := Vector2.ZERO
 var _body: MeshInstance3D
 var _place := "waist"
 var _off := ""
@@ -449,8 +451,11 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 			_guard_changed(_owner.melee.phase == "guard")
 	var kind := Profile.kind(main)
 	var both := Profile.style(main, off != "") in ["back", "polearm", "lance", "crossbow"]
-	_set_grip("GripLeft", both or kind == "bow" or off != "", smooth)
-	_set_grip("GripRight", main != "" and kind != "bow", smooth)
+	free_hands.x = 0.0 if both or kind == "bow" or off != "" else 1.0
+	free_hands.y = 0.0 if main != "" and kind != "bow" else 1.0
+	_reins = Vector2.ZERO
+	_set_grip("GripLeft", free_hands.x == 0.0, smooth)
+	_set_grip("GripRight", free_hands.y == 0.0, smooth)
 	if kind != "bow":
 		fetched.visible = false
 
@@ -493,6 +498,21 @@ func _align_sword() -> void:
 	_sword.transform = grip
 	if is_instance_valid(_blade_root):
 		_blade_root.transform = grip * _blade_rest
+
+
+func hold_reins(weight: Vector2) -> void:
+	# 武器、盾和取箭始终优先。仅合拢牵缰的空手，放缰后还原对应手型。
+	var goal := free_hands * weight
+	if goal == _reins or not _body:
+		return
+	for i in 2:
+		if goal[i] == _reins[i] or free_hands[i] == 0.0:
+			continue
+		var idx := _body.find_blend_shape_by_name("GripLeft" if i == 0 else "GripRight")
+		if idx >= 0:
+			_grip_targets.erase(idx)
+			_body.set_blend_shape_value(idx, goal[i] * .91)
+	_reins = goal
 
 
 func _set_grip(key: StringName, closed: bool, smooth: bool) -> void:

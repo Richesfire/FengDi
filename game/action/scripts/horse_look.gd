@@ -41,7 +41,7 @@ func bind(rig: Skeleton3D, ap: AnimationPlayer) -> void:
 
 
 func steer(turn: float, delta: float, release: float) -> void:
-	var duration := 0.31 if absf(turn) > absf(_amount) else release
+	var duration := 0.17 if absf(turn) > absf(_amount) else release
 	_amount = move_toward(_amount, clampf(turn, -1.0, 1.0), delta / maxf(duration, 0.01))
 	active = not is_zero_approx(_amount)
 

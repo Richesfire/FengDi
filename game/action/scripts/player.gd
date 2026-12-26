@@ -41,6 +41,7 @@ const DISMOUNT_PITCH := -0.92
 const Technique := preload("res://action/scripts/combat_technique.gd")
 @onready var technique := Technique.new()
 @onready var _aim_modifier := preload("res://action/scripts/combat_aim.gd").new()
+@onready var _seat_modifier := preload("res://action/scripts/rider_seat.gd").new()
 var crouching := false
 var _knock := Vector3.ZERO
 var _stand_height := 0.0
@@ -213,6 +214,7 @@ var mount_horse: Node3D = null      # 当前骑的马（group "horse"）
 var _mount_base_anim: StringName = &"mount"   # 本次使用的上马动画（mount_left/mount_right，旧资源回退 mount）
 var _ride_side: int = 1             # 当前鞍座侧：+1 Seat / -1 SeatRight
 var _ride_state_nodes: Dictionary = {}   # 右侧骑乘切到镜像 Hips 的 ride_*
+const RIDE_STATES := ["ride_walk", "ride_trot", "ride_canter", "ride_gallop"]
 var is_mounting: bool = false       # 正播上马动画（全身）
 var is_dismounting: bool = false    # 正播下马动画（倒放，此期间人物不受控）
 var _saved_layer: int = 1           # 骑乘时保存玩家的碰撞层/掩码，下马还原
@@ -256,6 +258,7 @@ var _ride_twist: float = 0.0                      # 平滑后的扭转量(-1..1)
 var _ride_aim_yaw: float = 0.0                    # 平滑后的骑乘攻击水平角（相对马正前）
 var _ride_aim_side: int = 1                       # 当前攻击侧：+1 左 / -1 右（越过中线即切）
 var _ride_aim_pitch := 0.0
+var _ride_camera_height := INF
 # 弹簧骨骼（布娃娃式次级运动）参数
 @export var spring_stiffness: float = 200.0
 @export var spring_drag: float = 2.0
@@ -273,6 +276,8 @@ var _rv_n := 0
 # ============================================================
 ## 焦点交给地图、名册或暂停页前，主动松开持续输入。挥击一旦开始仍正常收势。
 func release_world_controls() -> void:
+	if riding and is_instance_valid(mount_horse):
+		mount_horse.halt()
 	crouching = false
 	technique.stop(true)
 	melee.clear_input()
@@ -327,6 +332,7 @@ func enable_loadout() -> void:
 	loadout = Loadout.new()
 	loadout.setup(self, skeleton, animation_tree, combo_mid_start_ratio)
 	skeleton.move_child(_aim_modifier, -1)
+	skeleton.move_child(_seat_modifier, -1)
 
 
 func apply_equipment(incoming: float, outgoing: float, stride: float) -> void:
@@ -410,6 +416,7 @@ func _ready():
 	spine_bone_idx = skeleton.find_bone(spine_bone_name)
 	chest_bone_idx = skeleton.find_bone(chest_bone_name)
 	_aim_modifier.setup(skeleton, spine_bone_idx, chest_bone_idx)
+	_seat_modifier.bind(skeleton)
 
 # ============================================================
 func _process(delta: float):
@@ -767,7 +774,7 @@ func _can_dismount() -> bool:
 func dismount_score() -> float:
 	if not riding or is_mounting or is_dismounting or not is_instance_valid(mount_horse):
 		return INF
-	if cam_pitch > DISMOUNT_PITCH or mount_horse.is_rearing():
+	if cam_pitch > DISMOUNT_PITCH or mount_horse.is_rearing() or not mount_horse.is_on_floor():
 		return INF
 	# 只在停稳或慢步、明确低头时下马。
 	if mount_horse._gait_tier > 1 or absf(mount_horse.speed) > mount_horse.walk_speed + 0.05:
@@ -778,7 +785,9 @@ func dismount_score() -> float:
 	for point: Vector3 in [Vector3(0,0,-0.88), Vector3.ZERO, Vector3(0,0,0.78),
 			Vector3(0.42,0,0), Vector3(-0.42,0,0)]:
 		score = minf(score, interaction_score(mount_horse.to_global(point), 1.70, 0.22))
-	return score
+	# 侧视深俯时镜头支点偏向鞍翼，附近行人的脚可能比鞍座更靠近画面中心。
+	# 仅为已进入瞄准范围的坐骑加权，平视时仍然优先和行人交谈。
+	return score * lerpf(1.0, 0.45, smoothstep(1.0, 1.23, -cam_pitch))
 
 
 func _update_mount_prompt() -> void:
@@ -954,8 +963,9 @@ func _dismount():
 		skeleton.clear_bones_global_pose_override()
 	is_dismounting = false
 
-func _update_riding(_delta: float = 0.0):
+func _update_riding(delta: float = 0.0):
 	if mount_horse == null:
+		_seat_modifier.active = false
 		riding = false
 		return
 	var anchor: Transform3D = mount_horse.global_transform
@@ -964,6 +974,7 @@ func _update_riding(_delta: float = 0.0):
 	# 完整跟随 Seat 骨骼（位置 + 旋转），人物真正绑在马的鞍座骨骼上
 	_ride_anchor = anchor * Transform3D(Basis(), ride_offset)
 	global_transform = _ride_anchor            # 刚性贴锚点；拖尾交给骨骼/动画
+	_seat_modifier.follow(mount_horse, not is_mounting and not is_dismounting, delta)
 	if is_mounting:
 		# 上马动画期间也跟马走；只暂停步态切换
 		if not is_holding_cam:
@@ -974,12 +985,10 @@ func _update_riding(_delta: float = 0.0):
 		return
 	# 骑手跟随马匹实际步态的回差，停下时从前倾姿势回到轻骑姿。
 	if riding and not is_mounting and not is_dismounting and move_sm:
-		var tier := 4 if mount_horse.brace_rider() else int(mount_horse.get("_gait_tier"))
-		var gait := "gallop" if tier >= 4 else ("trot" if tier >= 2 else "walk")
-		# 只在状态真的变了才 travel：以前每物理帧都 travel 到同一个状态，
-		# 状态机会被反复重入/重启过渡，表现就是骑乘时周期性闪一下（步态姿势被拍回）
-		var want_state := "ride_" + gait
-		if (tier > 0 or last_anim_state.begins_with("ride_")) and last_anim_state != want_state:
+		var tier: int = mount_horse.rider_gait()
+		# 驻足也进入轻骑姿。只在步态改变时发出一次状态切换。
+		var want_state: String = RIDE_STATES[clampi(tier - 1, 0, 3)]
+		if last_anim_state != want_state:
 			move_sm.travel(StringName(want_state))
 			last_anim_state = want_state
 	# 按住 ~ 时不要每帧覆盖机位（否则 ~ 的悬停机位会被立刻刷回骑乘机位 → 按了没反应）
@@ -1036,14 +1045,14 @@ func _apply_ride_twist(delta: float) -> void:
 		return
 	# 攻击/格挡时：不跟马转向、身体朝镜头（交给 _update_head_rotation）
 	var aiming: bool = is_charging or is_attacking or is_blocking or is_recovering or _ranged_aiming()
-	var turn: float = 0.0 if aiming else Input.get_axis("move_left", "move_right")
+	var turn: float = 0.0 if aiming else mount_horse.rein_direction()
 	_ride_twist = move_toward(_ride_twist, turn, ride_twist_speed * delta)
 	if not aiming:
 		# 收势结束后平滑交还骑姿，避免单帧从侧身跳回马头方向。
 		_ride_aim_yaw = move_toward(_ride_aim_yaw, 0.0, ride_aim_turn_speed * delta)
 		# 鞍座仰起时髋部仍贴鞍，腰背向前抵消俯仰。攻击、格挡和瞄准继续由战斗系统接管。
 		var saddle_pitch := asin(clampf(_ride_anchor.basis.z.normalized().y, -1.0, 1.0))
-		var balance := clampf(saddle_pitch * 0.88, -0.66, 0.16)
+		var balance := clampf(saddle_pitch * 0.88 + mount_horse.rider_pitch() + _seat_modifier.pitch, -0.82, 0.45)
 		_ride_aim_pitch = move_toward(_ride_aim_pitch, balance, ride_aim_turn_speed * delta)
 		_aim_modifier.turn = Vector2(_ride_aim_yaw - deg_to_rad(9.0) * _ride_twist, _ride_aim_pitch)
 
@@ -1150,14 +1159,14 @@ func _ensure_mount_states(machine, library: AnimationLibrary) -> void:
 			var n := AnimationNodeAnimation.new()
 			n.animation = StringName(s)
 			machine.add_node(s, n)
-	for s in [["ride_walk", "ride_walk"], ["ride_trot", "ride_trot"],
-			["ride_gallop", "ride_gallop"]]:
-		if not machine.has_node(s[0]):
+	CharacterMotion.prepare_ride(library)
+	for s in RIDE_STATES:
+		if not machine.has_node(s):
 			var n := AnimationNodeAnimation.new()
-			n.animation = StringName(s[1])
-			machine.add_node(s[0], n)
+			n.animation = StringName(s)
+			machine.add_node(s, n)
 	_ride_state_nodes.clear()
-	for s in ["ride_walk", "ride_trot", "ride_gallop"]:
+	for s in RIDE_STATES:
 		if machine.has_node(s):
 			var node := machine.get_node(s) as AnimationNodeAnimation
 			if node:
@@ -1165,15 +1174,14 @@ func _ensure_mount_states(machine, library: AnimationLibrary) -> void:
 		var right_name := StringName(s + "_right")
 		if library.has_animation(s) and not library.has_animation(right_name):
 			library.add_animation(right_name, CharacterMotion.right_ride(library.get_animation(s)))
-	# 4 个骑乘态之间加交叉淡化转场（0.3s）→ travel 切换时渐变
-	var ride_states := ["ride_walk", "ride_trot", "ride_gallop"]
-	for from_name in ride_states:
-		for to_name in ride_states:
+	# 收缰时提前坐回鞍中，避免急停时仍保持疾驰前倾。
+	for from_name in RIDE_STATES:
+		for to_name in RIDE_STATES:
 			if from_name == to_name:
 				continue
 			if not machine.has_transition(from_name, to_name):
 				var trans := AnimationNodeStateMachineTransition.new()
-				trans.xfade_time = 0.3
+				trans.xfade_time = 0.18 if to_name == "ride_walk" else 0.25
 				trans.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
 				machine.add_transition(from_name, to_name, trans)
 	# 上马状态 -> 骑乘步态：也加交叉淡化，避免上马结束后姿势瞬移
@@ -1181,7 +1189,7 @@ func _ensure_mount_states(machine, library: AnimationLibrary) -> void:
 		var from_name: String = String(base)
 		if not machine.has_node(from_name):
 			continue
-		for to_name in ride_states:
+		for to_name in RIDE_STATES:
 			if not machine.has_transition(from_name, to_name):
 				var t2 := AnimationNodeStateMachineTransition.new()
 				t2.xfade_time = 0.3
@@ -1219,7 +1227,7 @@ func _physics_process(delta: float):
 		else:
 			velocity.y = -0.2 if is_on_floor() else velocity.y - 9.8 * delta
 			move_and_slide()
-		_update_camera_follow()
+		_update_camera_follow(delta)
 		return
 	_tick_technique(delta)
 	_tick_melee(delta)
@@ -1247,14 +1255,14 @@ func _physics_process(delta: float):
 			_held_attack_during_stun = false
 	if riding:
 		_update_riding(delta)
-		_update_camera_follow()
+		_update_camera_follow(delta)
 		_update_camera(delta)
 		return
 	_update_movement(delta)
 	_update_body_facing(delta)
 	move_and_slide()
 	# 跟随放在移动之后，避免镜头落后一帧（表现为朝移动反方向偏）
-	_update_camera_follow()
+	_update_camera_follow(delta)
 	_update_camera(delta)
 
 # ============================================================
@@ -1474,16 +1482,25 @@ func _update_camera(delta: float):
 		camera_3d.h_offset = 0.0
 		camera_3d.v_offset = 0.0
 
-func _update_camera_follow():
+func _update_camera_follow(delta := 0.0):
 	var base: Vector3 = global_position
 	if riding:
 		base = _ride_anchor.origin
+		# 仅滤掉马背相对马体的短促颠簸，上坡、起跳和水平位移仍逐帧跟随。
+		var ground: float = mount_horse.global_position.y
+		var height := base.y - ground
+		if delta > 0.0 and is_finite(_ride_camera_height):
+			height = lerpf(_ride_camera_height, height, 1.0 - exp(-9.0 * delta))
+		_ride_camera_height = height
+		base.y = ground + height
 		if skeleton:
 			var hips: int = skeleton.find_bone("Hips")
 			if hips >= 0:
 				var hips_world: Vector3 = skeleton.global_transform * skeleton.get_bone_global_pose(hips).origin
 				base.x = hips_world.x
 				base.z = hips_world.z
+	else:
+		_ride_camera_height = INF
 	camera_pivot.global_position = base + Vector3(0, 1.6 - 0.37 * technique.crouch, 0)
 
 func _update_body_facing(delta: float):
@@ -2203,10 +2220,7 @@ func _die():
 	velocity = Vector3.ZERO
 	if riding and is_instance_valid(mount_horse):
 		# 维持上下马动画和双方绑定，碰撞层仍由下马流程还原。
-		mount_horse.set("speed", 0.0)
-		if mount_horse is CharacterBody3D:
-			mount_horse.velocity.x = 0.0
-			mount_horse.velocity.z = 0.0
+		mount_horse.halt()
 	if mount_prompt:
 		mount_prompt.visible = false
 	defeated.emit()

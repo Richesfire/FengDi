@@ -1,9 +1,11 @@
 extends RefCounted
 
 ## 单位为每个完整步态循环的米数，转步为弧度。与栗马源文件的触地标记对应。
-const STRIDE := {&"walk": 1.78, &"walk_back": 1.32, &"trot": 2.84, &"canter": 3.94, &"gallop": 5.36,
+const STRIDE := {&"walk": 1.78, &"walk_back": 1.32, &"trot": 2.84,
+	&"canter": 3.94, &"gallop": 5.36, &"canter_right": 3.94, &"gallop_right": 5.36,
 	&"turn_in_place_left": 1.10, &"turn_in_place_right": 1.10}
 const FORWARD := [&"idle", &"walk", &"trot", &"canter", &"gallop"]
+const RIGHT_LEAD := [&"canter_right", &"gallop_right"]
 const RESTS := [&"fd_horse_breathe", &"fd_horse_watch", &"fd_horse_shake", &"fd_horse_rest"]
 var player: AnimationPlayer
 var tier := 0
@@ -32,7 +34,7 @@ func bind(ap: AnimationPlayer) -> void:
 	player.advance(0.0)
 
 
-func _select(speed: float, turn_rate: float) -> StringName:
+func select_gait(speed: float, turn_rate: float) -> StringName:
 	if speed < 0.075:
 		tier = 0
 		if speed < -0.075:
@@ -49,9 +51,24 @@ func _select(speed: float, turn_rate: float) -> StringName:
 	return FORWARD[tier]
 
 
+func blend_time() -> float:
+	return minf(fade, 0.105) if tier >= 3 else fade
+
+
 func move(speed: float, turn_rate := 0.0, free_time := 0.0) -> StringName:
-	var key := _select(speed, turn_rate)
+	var key := select_gait(speed, turn_rate)
 	var old := StringName(player.current_animation)
+	var carry := tier > 0 and old != &"idle" and (FORWARD.has(old) or RIGHT_LEAD.has(old))
+	var phase := player.current_animation_position / player.current_animation_length if carry else 0.0
+	if tier >= 3:
+		# 跑步和疾驰各有两条领腿。已在跑动时等前蹄离地、后蹄尚未落地再换腿。
+		# 回正后沿用原来的领腿，微调方向时不来回跳步。
+		var right := RIGHT_LEAD.has(old)
+		var running := right or old == &"canter" or old == &"gallop"
+		if absf(turn_rate) >= 0.23 and (not running or (phase >= 0.79 and phase < 0.95)):
+			right = turn_rate > 0.0
+		if right:
+			key = RIGHT_LEAD[tier - 3]
 	if key == &"idle" and free_time > 0.0:
 		_rest_time += free_time
 		if _rest_time >= _rest_delay:
@@ -70,11 +87,8 @@ func move(speed: float, turn_rate := 0.0, free_time := 0.0) -> StringName:
 		var travel := absf(turn_rate) if rotation else absf(speed)
 		rate = clampf(travel * clip.length / float(STRIDE[key]), slowest, fastest)
 	if key != old or not player.is_playing():
-		# 同向换挡延续右后蹄所在的步相，倒退与转步从独立的起步姿势进入。
-		var carry := tier > 0 and FORWARD.has(old) and old != &"idle"
-		var phase := player.current_animation_position / player.current_animation_length if carry else 0.0
-		var blend := minf(fade, 0.105) if tier >= 3 else fade
-		player.play(key, blend)
+		# 换步延续同一动作周期，倒退与转步从独立起步姿势进入。
+		player.play(key, blend_time())
 		if carry:
 			player.seek(phase * clip.length, false)
 	player.speed_scale = rate

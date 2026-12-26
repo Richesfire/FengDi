@@ -18,6 +18,8 @@ var guidance: RefCounted
 var hud_minimap: Mini
 var compass: Control
 var _compass_yaw := 1e9
+var _health: ProgressBar
+var _pace_label := ""
 
 var toast_label: Label
 var region_name := ""
@@ -93,6 +95,7 @@ func _style_health() -> void:
 	var bar := player.get_node_or_null("PlayerHUD/PlayerHealthBar") as ProgressBar
 	if bar == null or bar.draw.is_connected(_health_text):
 		return
+	_health = bar
 	bar.show_percentage = false
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.offset_left = -260
@@ -115,6 +118,9 @@ func _health_text(bar: ProgressBar) -> void:
 	var f := Ink.font("serif")
 	bar.draw_string_outline(f,Vector2(0,-10),title,HORIZONTAL_ALIGNMENT_RIGHT,end,16,4,Field.NIGHT)
 	bar.draw_string(f,Vector2(0,-10),title,HORIZONTAL_ALIGNMENT_RIGHT,end,16,Ink.PAPER)
+	if not _pace_label.is_empty():
+		bar.draw_string_outline(f,Vector2(0,-10),_pace_label,HORIZONTAL_ALIGNMENT_LEFT,end-96,16,4,Field.NIGHT)
+		bar.draw_string(f,Vector2(0,-10),_pace_label,HORIZONTAL_ALIGNMENT_LEFT,end-96,16,Ink.GOLD)
 	for x: float in [0.0,end]:
 		Ink.diamond(bar,Vector2(x,bar.size.y*.5),4.2,Ink.GOLD)
 
@@ -137,6 +143,13 @@ func hide_for_map() -> Array:
 func update_heading(map_open: bool, observing: bool, force := false) -> void:
 	if player == null:
 		return
+	if is_instance_valid(_health):
+		var label := ""
+		if not observing and player.riding and is_instance_valid(player.mount_horse):
+			label = player.mount_horse.gait_label()
+		if _pace_label != label:
+			_pace_label = label
+			_health.queue_redraw()
 	compass.visible = not map_open
 	if toast_label.visible and "focus_hud" in player and is_instance_valid(player.focus_hud):
 		# 临时消息让出底部键位、名称和连续命中记录的位置。

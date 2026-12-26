@@ -87,5 +87,6 @@ func arrive(terrain: Node3D, tiles: Node3D, player: Node3D, lift: float) -> void
 	player.global_position = point + Vector3.UP * lift
 	# 旧区域的下落速度不能带到新落点。
 	if is_instance_valid(mount):
+		mount.halt()
 		mount.velocity = Vector3.ZERO
 	player.velocity = Vector3.ZERO

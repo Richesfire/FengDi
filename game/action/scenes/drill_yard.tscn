@@ -36,7 +36,7 @@ size = Vector3(1.25, 5, 73.25)
 [sub_resource type="BoxShape3D" id="NorthWall"]
 size = Vector3(48, 5, 1.25)
 
-[node name="DrillYard" type="StaticBody3D"]
+[node name="DrillYard" type="StaticBody3D" groups=["earthen_ground"]]
 editor_description = "主菜单演武校场。使用正式玩家、战马和野战兵。没有战役存档、旧练习场或调试陪练依赖。"
 
 [node name="FloorMesh" type="MeshInstance3D" parent="."]

@@ -108,6 +108,39 @@ static func right_ride(src: Animation) -> Animation:
 			out.track_set_key_value(t, k, v)
 	return out
 
+
+## IAS 的三条骑姿是定姿。只在当前骑手的动画库中生成四档基础姿势，
+## 对角起坐、随背送髋、腾跃离鞍由 RiderSeat 按马的实际步相叠加。
+static func prepare_ride(library: AnimationLibrary) -> void:
+	if library.has_animation(&"ride_canter"):
+		return
+	var upright := library.get_animation(&"ride_walk")
+	var forward := library.get_animation(&"ride_trot")
+	var crouch := library.get_animation(&"ride_gallop")
+	if not upright or not forward or not crouch:
+		return
+	library.remove_animation(&"ride_trot")
+	library.remove_animation(&"ride_gallop")
+	library.add_animation(&"ride_trot", _ride_pose(upright, forward, 0.32))
+	library.add_animation(&"ride_canter", _ride_pose(upright, forward, 0.68))
+	library.add_animation(&"ride_gallop", _ride_pose(forward, crouch, 0.21))
+
+
+static func _ride_pose(low: Animation, high: Animation, amount: float) -> Animation:
+	var pose := low.duplicate(true) as Animation
+	for i in pose.get_track_count():
+		if pose.track_get_type(i) != Animation.TYPE_ROTATION_3D:
+			continue
+		var j := high.find_track(pose.track_get_path(i), Animation.TYPE_ROTATION_3D)
+		if j < 0:
+			continue
+		for k in pose.track_get_key_count(i):
+			var q: Quaternion = pose.track_get_key_value(i, k)
+			var other := high.rotation_track_interpolate(j, pose.track_get_key_time(i, k))
+			pose.track_set_key_value(i, k, q.slerp(other, amount).normalized())
+	return pose
+
+
 # Keep the original flinch, then match the equipped idle pose before layer release.
 static func _blend_back_to_guard(anim: Animation, idle: Animation) -> void:
 	for track in anim.get_track_count():

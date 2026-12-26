@@ -15,13 +15,13 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35405624, 1.7939901)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.51061106, 1.5176685)
 
 [node name="RideCam" type="Marker3D" parent="." unique_id=112140596]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 1, 2.6302733)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 1, 3.45)
 
 [node name="RideCamHold" type="Marker3D" parent="." unique_id=423802298]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.505, 0.2, 2.2)
 
 [node name="RideCamRight" type="Marker3D" parent="." unique_id=1086408711]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 1, 2.6302733)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 1, 3.45)
 
 [node name="RideCamHoldRight" type="Marker3D" parent="." unique_id=1877704692]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.505, 0.2, 2.2)

@@ -480,6 +480,9 @@ func _status() -> String:
 		var direction: String = DIR.get(hero.current_attack,"")
 		var verb := "拳" if _kit.unarmed() else ("刺" if _kit.thrust_only() or direction == "下" else "劈")
 		return direction + verb + ("　蓄势" if hero.is_charging else "")
+	if hero.riding and is_instance_valid(hero.mount_horse):
+		var horse = hero.mount_horse
+		return "%s　%.1f 米/秒" % [horse.gait_label(), absf(horse.speed)]
 	return ""
 
 
@@ -523,7 +526,13 @@ func _hud() -> void:
 	if size.x < 960 and hint.length() > 39:
 		hint = hint.replace("左键蓄势，松开出招　　右键锁向格挡","左攻　右防")
 	var second := Keys.caption("wait")+" 切换对手　　Home 重练　　Esc 返回演武"
-	if size.x >= 820:
+	if hero.riding:
+		var forward := Keys.caption("move_forward")
+		var back := Keys.caption("move_back")
+		second = "点按 %s / %s 换档，松键巡航　　双击 %s 催马　　双击 %s 勒停" % [forward,back,forward,back]
+		if size.x >= 820:
+			second += "　　%s / %s 转向　　慢步低头 %s 下马　　Esc 返回" % [Keys.caption("move_left"),Keys.caption("move_right"),Keys.caption("interact")]
+	elif size.x >= 820:
 		second = "滚轮 换兵器 / 盾　　%s 收拔　　%s 放下　　%s 拾取 / 上下马　　" % [Keys.caption("stow"),Keys.caption("drop"),Keys.caption("interact")] + second
 	_text(hint,Vector2(center.x,size.y-52*k),small,Ink.PAPER,0.5)
 	_text(second,Vector2(center.x,size.y-23*k),small,Ink.GOLD,0.5)

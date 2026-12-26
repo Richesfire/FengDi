@@ -60,6 +60,7 @@ GROUPS = {
         ("extra_motion_test", FRESH, "弓投空手"),
         ("combat_scene_test", FRESH, "战斗实测"),
         ("horse_guard_test", FRESH, "格挡骑乘"),
+        ("horse_control_test", FRESH, "控马"),
         ("combat_cycle_test", FRESH, "战斗规则"),
         ("combat_contact_test", FRESH, "实物交锋"),
         ("shield_contact_test", FRESH, "盾面"),
@@ -221,7 +222,10 @@ def isolated(game: Path, base=None, *, bake_landform=False):
 
         def ignore(path, names):
             skip = {".godot", ".import", ".git", "__pycache__"}
-            skip.update(name for name in names if name.endswith(".import"))
+            # 保留版本库中的导入设置。栗马的 60 Hz 屈腕和触地关键帧依赖此配置。
+            keep = {"action/assets/models/horse.glb.import", "assets/ui/fengdi_boot.png.import"}
+            skip.update(name for name in names if name.endswith(".import")
+                        and (Path(path) / name).relative_to(game).as_posix() not in keep)
             if Path(path) == game:
                 skip.update(("data", "world_data"))
             return skip.intersection(names)

@@ -2,8 +2,8 @@ extends RefCounted
 ## 只把实际键位换成游戏动作。文本框、窗口导航和本地化文字仍接收原事件。
 const GROUPS := ["行走与互动", "武器与战斗", "界面与城务"]
 const ACTIONS := {
-	"move_forward":[KEY_W,"前进",0], "move_back":[KEY_S,"后退",0],
-	"move_left":[KEY_A,"左移",0], "move_right":[KEY_D,"右移",0],
+	"move_forward":[KEY_W,"前进 / 双击催马",0], "move_back":[KEY_S,"后退 / 双击勒停",0],
+	"move_left":[KEY_A,"左移 / 骑马左转",0], "move_right":[KEY_D,"右移 / 骑马右转",0],
 	"jump":[KEY_SPACE,"跳跃 / 马匹腾跃",0], "sprint":[KEY_SHIFT,"加速 / 望远",0],
 	"crouch":[KEY_Z,"按住下蹲",0], "interact":[KEY_F,"交谈 / 拾取 / 上下马",0],
 	"names":[KEY_ALT,"按住查看城内姓名",0], "walk":[KEY_CAPSLOCK,"切换步行 / 跑步",0],

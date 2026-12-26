@@ -1090,6 +1090,7 @@ func _rescue() -> void:
 	var riding_horse: Node3D = player.get("mount_horse")
 	if riding_horse != null:
 		riding_horse.global_position = p
+		riding_horse.halt()
 		riding_horse.velocity = Vector3.ZERO
 	print("[救回] 原地回到地面 ", p)
 
