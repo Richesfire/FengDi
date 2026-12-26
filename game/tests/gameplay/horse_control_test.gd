@@ -88,12 +88,15 @@ func _check_assets() -> void:
 func _check_tack() -> void:
 	var tack = _horse._tack
 	_check(tack.visible and tack._bridle.visible and tack._pad.visible, "上马后显示辔头、鞍垫与缰绳")
-	for id in ["ma_bard_t2","ma_bard_t4"]:
+	for tier in range(1,7):
+		var id := "ma_bard_t%d" % tier
 		_horse.apply_barding(id)
 		await _frame(3)
 		_check(tack.visible and not tack._bridle.visible and not tack._pad.visible, "披甲复用自带笼头 " + id)
+		_check(_horse._barding_id == id and tack._ribbon.get_surface_count() == 2, "保留左右两道缰绳 " + id)
+		_check((tack._collar > 0.0) == (tier > 1), "缰绳给辟领留空 " + id)
 	_horse.apply_barding("")
-	_check(tack._bridle.visible and tack._pad.visible, "卸甲恢复马具")
+	_check(tack._bridle.visible and tack._pad.visible and is_zero_approx(tack._collar), "卸甲恢复马具")
 	var left: int = _kit.rig._body.find_blend_shape_by_name("GripLeft")
 	var right: int = _kit.rig._body.find_blend_shape_by_name("GripRight")
 	for setup in [["","",Vector2.ONE],[SWORD,"",Vector2(1,0)],[SWORD,OFF,Vector2.ZERO],[BACK,"",Vector2.ZERO],["","",Vector2.ONE]]:

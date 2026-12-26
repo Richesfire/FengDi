@@ -14,6 +14,7 @@ const ROW := 52
 var _sort := "type"
 var _asc := true
 var _display: Display
+var _marked: Button
 const ARMOR := {"头":"SlotHead", "肩":"SlotShoulders", "身":"SlotBody", "内衬":"SlotLining", "手":"SlotArms", "腿":"SlotFeet"}
 const SLOT_NAMES := {"头":"头盔", "肩":"披膊", "身":"身甲", "内衬":"内衬", "手":"护臂", "腿":"足部", "马甲":"马甲"}
 var book
@@ -71,8 +72,10 @@ func build(owner, width: float) -> void:
 		_bind(button,"bag")
 	var entries := rows + stores.keys()
 	var values := {}
+	var items := {}
 	for id: String in entries:
 		var data := _data(id,"",stores.get(id,0))
+		items[id] = data
 		match _sort:
 			"name": values[id] = data.title
 			"quantity": values[id] = data.count
@@ -86,7 +89,7 @@ func build(owner, width: float) -> void:
 	_bind(book._list, "bag")
 	for i in entries.size():
 		var id: String = entries[i]
-		_entry(list,i,id,stores.get(id,0))
+		_entry(list,i,id,stores.get(id,0),items[id])
 	rows = entries.filter(func(id): return not stores.has(id))
 	if rows.is_empty() and stores.is_empty():
 		book._label(list, _empty_hint(), 0, 115, 307, 39, 21, Ink.PAPER, MID)
@@ -159,7 +162,7 @@ func _sort_by(key: String) -> void:
 
 func _data(id: String, slot := "", train := 0) -> Dictionary:
 	var game = book._game
-	var data := {"gear":gear,"id":id,"left":-1,"note":"","origin":"行囊","worn":slot!=""}
+	var data := {"gear":gear,"id":id,"left":-1,"note":"","origin":"行囊","worn":slot!="","slot":slot}
 	if id.begins_with("horse_ticket_"):
 		var ticket: Dictionary = game.stables.records[id.trim_prefix("horse_ticket_")]
 		var animal: Dictionary = game.market.animals[ticket.item]
@@ -182,8 +185,7 @@ func _data(id: String, slot := "", train := 0) -> Dictionary:
 	return data
 
 
-func _entry(list: Control, i: int, id: String, train: int) -> void:
-	var data := _data(id,"",train)
+func _entry(list: Control, i: int, id: String, train: int, data: Dictionary) -> void:
 	if train:
 		var supply: Label = book._label(list,"",0,ROW*i,307,ROW-1)
 		supply.name = "Train_"+id
@@ -213,20 +215,31 @@ func _entry(list: Control, i: int, id: String, train: int) -> void:
 		Display.icon(book,b,id,data.title,9,5,41)
 		sub = "凭券提领"
 	else:
-		book._icon(b,id,9,5,41)
+		Display.icon(book,b,id,data.title,9,5,41)
 		_bind(b,"bag",id)
 		if Profile.capacity(id)>0:
 			sub = "共 %d 支" % gear.loose_arrows(id)
 	_cells(b,data,sub)
 
 
+## 行囊可能同时装下数百种散件。每行保留原按钮和拖放，仅在绘制时绘制三列文字。
 func _cells(b: Control, data: Dictionary, sub: String) -> void:
 	var edges := Display.columns(307)
-	book._label(b,data.title,edges[1],0,edges[2]-edges[1],ROW if sub=="" else 30,16,Ink.PAPER)
-	if sub!="":
-		book._label(b,sub,edges[1],27,edges[2]-edges[1],22,13,Ink.MUTED)
-	book._label(b,str(data.count),edges[2],0,52,ROW,16,Ink.TEXT,MID)
-	book._label(b,str(data.price),edges[3],0,68,ROW,16,Ink.GOLD,MID)
+	var space := int(edges[2]) - int(edges[1]) - 3
+	var title := str(data.title)
+	var count := str(data.count)
+	var price := str(data.price)
+	var px := Display.fitted_size(title, space, 16)
+	var num_px := Display.fitted_size(count, 50, 16)
+	var price_px := Display.fitted_size(price, 68, 16)
+	var sub_px := Display.fitted_size(sub, space, 13)
+	b.accessibility_description = "数量 %s，价值 %s 钱" % [count,price] + ("，" + sub if sub != "" else "")
+	b.draw.connect(func():
+		Ink.text(b,title,Vector2(edges[1],26 if sub=="" else 15),px,Ink.PAPER,"body",HORIZONTAL_ALIGNMENT_LEFT,space)
+		if sub!="":
+			Ink.text(b,sub,Vector2(edges[1],38),sub_px,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_LEFT,space)
+		Ink.text(b,count,Vector2(edges[2],26),num_px,Ink.TEXT,"body",MID,52)
+		Ink.text(b,price,Vector2(edges[3],26),price_px,Ink.GOLD,"body",MID,68))
 
 
 func _setup_figure() -> void:
@@ -402,7 +415,7 @@ func _drag(_pos: Vector2, source: Control, id: String, worn: bool, zone: String)
 	var ghost := Control.new()
 	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	book._rect(ghost, -31, -31, 62, 62, Color("101411df"))
-	book._icon(ghost, id, -29, -29, 58)
+	Display.icon(book,ghost,id,gear.display_name(id),-29,-29,58)
 	var title := gear.display_name(id)
 	if Profile.capacity(id)>0:
 		title += " · 余 %d 支" % (gear.slot_count(zone) if worn else gear.arrow_count(id, false))
@@ -492,8 +505,11 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	_loose = extra
 	book.selected = id
 	_hint.text = _turn_hint()
-	for k in book._items:
-		UI.mark(book._items[k], id == k and (not gear.worn(k) or extra))
+	if is_instance_valid(_marked):
+		UI.mark(_marked,false)
+	_marked = book._items.get(id) if extra or not gear.worn(id) else null
+	if _marked:
+		UI.mark(_marked,true)
 	var preview := gear.bag.equipped_by("player")
 	var detail: Control = book._detail
 	book._erase(detail)
@@ -525,9 +541,9 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	if item.kind=="misc":
 		_show_outfit(preview)
 		book._label(detail, gear.display_name(id), 0, 0, 205, 38, 24, Ink.GOLD)
-		book._label(detail, "随身杂物", 196, 2, 101, 37, 15, Ink.MUTED, RIGHT)
+		book._label(detail, Categories.NAMES[Categories.of(gear,id)], 196, 2, 101, 37, 15, Ink.MUTED, RIGHT)
 		book._label(detail, "数量  %d　　 负重  %.2f" % [gear.bag.count(id),item.weight], 0, 43, 295, 27, 16, Ink.TEXT)
-		book._note(detail,item.description,0,83,294,66,16,Ink.TEXT)
+		book._note(detail,item.description,0,80,294,72,16,Ink.TEXT).add_theme_constant_override("line_spacing",2)
 		book._label(detail,"市价  %d 钱" % gear.price(id),0,157,295,33,17,Ink.GOLD)
 		_current_stats(detail)
 		return
@@ -544,21 +560,22 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 	if swap:
 		act = "换用这袋箭" if Profile.kind(id)=="arrows" else "换用这袋标枪"
 	var power := int(gear.hero.strength)
-	var title: Label = book._label(detail, gear.display_name(id), 0, 0, 191, 38, 24, Ink.GOLD)
+	var name_ := gear.display_name(id)
+	var title: Label = book._label(detail,name_,0,0,184,38,Display.fitted_size(name_,184,24,"serif"),Ink.GOLD)
 	title.add_theme_font_override("font", Ink.font("serif"))
 	book._label(detail, "%s · %s" % [Gear.LABELS[slot], book.TIER[item.tier]], 187, 2, 110, 37, 15, Ink.MUTED, RIGHT)
 	var cap := "备用  %d 件" % gear.bag.count(id) if wearing else "数量  %d 件" % gear.bag.count(id)
 	if Profile.capacity(id)>0:
 		cap = gear.ammo_caption(id,dest) if wearing else "下一袋  %d / %d 支" % [left,Profile.capacity(id)]
-	book._label(detail, cap, 0, 43, 187, 27, 15, Ink.TEXT).name = "PieceQuantity"
+	book._label(detail,cap,0,43,181,27,Display.fitted_size(cap,181,15),Ink.TEXT).name = "PieceQuantity"
 	book._label(detail, "负重  %.2f" % gear.piece_weight(id,left), 183, 43, 114, 27, 15, Ink.TEXT, RIGHT)
-	var stats := gear.effect_text(id) if weapon else protection(item)
+	var stats := Profile.summary(id) if weapon else protection(item)
 	var lines: Label = book._note(detail, stats, 0, 78, 298, 48, 15, Ink.TEXT)
 	lines.name = "PieceStats"
 	lines.max_lines_visible = 2
 	lines.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	lines.mouse_filter = Control.MOUSE_FILTER_PASS
-	lines.tooltip_text = stats
+	lines.tooltip_text = gear.detail_text(id)
 	lines.add_theme_constant_override("line_spacing", 2)
 	var sub := "装备中" if wearing else "行囊备用"
 	if slot == Gear.Equip.MOUNT_SLOT:
@@ -571,7 +588,7 @@ func select(id: String, keep_slot := false, extra := false, selected_slot := "")
 		sub = "现用 " + gear.display_name(worn_name)
 	if extra:
 		sub = ("身上余 %d 支" % gear.arrow_count(id)) if Profile.kind(id) == "arrows" else ("可分格携带" if Profile.kind(id)=="throw" else "行囊备用")
-	book._label(detail, sub, 0, 122, 164, 29, 15, Ink.MUTED)
+	book._label(detail,sub,0,124,153,29,Display.fitted_size(sub,152,15),Ink.MUTED)
 	if slot == Gear.Equip.MOUNT_SLOT:
 		book._label(detail, "由坐骑负担" if wearing else "穿上后由马负担", 155, 122, 142, 29, 15, Ink.MUTED, RIGHT)
 	else:

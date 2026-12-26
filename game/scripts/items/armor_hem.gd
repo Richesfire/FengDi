@@ -94,7 +94,8 @@ func wear(mesh: Mesh, shoulder: Mesh, live: bool) -> void:
 			for pin: Vector3 in _pivots:
 				_belt_center += pin
 			_belt_center /= COUNT
-			_stiffness = 68.0 if mesh.resource_name == "qin_body_t1_skirt" else 112.0
+			var fallback := 68.0 if mesh.resource_name == "qin_body_t1_skirt" else 112.0
+			_stiffness = clampf(float(mesh.get_meta("stiffness", fallback)), 40.0, 180.0)
 			_speeds.fill(0.0)
 			_angles.fill(0.0)
 	refresh_pose()

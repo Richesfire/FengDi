@@ -3,6 +3,7 @@ extends Node3D
 const Rig := preload("res://action/scripts/carry_rig.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Barding := preload("res://action/scripts/horse_barding.gd")
+const Goods := preload("res://assets/carry/qin_goods.res")
 const REACH := 2.3
 var models := {}
 var _hero: CharacterBody3D
@@ -128,7 +129,8 @@ static func _make(id: String, left := -1) -> Node3D:
 		view = barding
 	elif id.begins_with("misc_"):
 		var parcel := MeshInstance3D.new()
-		parcel.mesh = preload("res://assets/carry/parcel_linen.res")
+		var index := Goods.find_item_by_name(id)
+		parcel.mesh = Goods.get_item_mesh(index) if index >= 0 else preload("res://assets/carry/parcel_linen.res")
 		view = parcel
 	else:
 		var mesh := Outfit._fitted_piece(id)
@@ -143,7 +145,10 @@ static func _make(id: String, left := -1) -> Node3D:
 		var bounds := child.transform * child.mesh.get_aabb()
 		box = box.merge(bounds) if box.has_volume() else bounds
 	var rot := Basis.IDENTITY
-	if box.size.z < box.size.y and box.size.z < box.size.x:
+	if id.begins_with("misc_"):
+		# 货物有预先摆好的底面，漆罐、水瓠不按最薄轴旋倒。
+		rot = Basis.IDENTITY
+	elif box.size.z < box.size.y and box.size.z < box.size.x:
 		rot = Basis(Vector3.RIGHT, -PI * .5)
 	elif box.size.x < box.size.y:
 		rot = Basis(Vector3.BACK, PI * .5)

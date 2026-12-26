@@ -1,4 +1,4 @@
-"""在 Blender 后台把两个马甲集合各合并为一个可蒙皮网格，保留裸马及源文件。"""
+"""在 Blender 后台把六个马甲集合各合并为一个可蒙皮网格，保留裸马及源文件。"""
 from pathlib import Path
 import math
 import sys
@@ -6,7 +6,7 @@ import sys
 import bpy
 import bmesh
 
-EXPECTED = {"ma_bard_t2", "ma_bard_t4"}
+EXPECTED = {f"ma_bard_t{tier}" for tier in range(1, 7)}
 
 
 def export(source: Path, output: Path):
@@ -48,8 +48,8 @@ def export(source: Path, output: Path):
                 raise ValueError(f"{obj.name} 不可导出或未绑定到 ma")
             if len(obj.data.materials) != 1 or not obj.data.materials[0].name.startswith("FD_Qin_Lacquer"):
                 raise ValueError(f"{obj.name} 需保留共用的秦甲图集")
-            if not obj.data.uv_layers:
-                raise ValueError(f"{obj.name} 缺少图集坐标")
+            if len(obj.data.uv_layers) != 2 or obj.data.uv_layers[1].name != "FD_Drape":
+                raise ValueError(f"{obj.name} 需要图集坐标和第二组 FD_Drape 挂甲坐标")
             for vertex in obj.data.vertices:
                 weights = [g.weight for g in vertex.groups
                            if g.weight > 0 and obj.vertex_groups[g.group].name in arm.data.bones]
@@ -83,7 +83,7 @@ def export(source: Path, output: Path):
         export_cameras=False, export_lights=False)
     if 'FINISHED' not in status:
         raise RuntimeError("马甲 GLB 导出失败")
-    print("[马甲] 已导出两套", output.name)
+    print("[马甲] 已导出六套", output.name)
 
 
 if __name__ == "__main__":

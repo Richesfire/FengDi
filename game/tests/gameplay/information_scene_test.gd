@@ -124,6 +124,13 @@ func _party(sheet: Sheet) -> void:
 	await _click("Talk_qin_t1_01",sheet)
 	await _click("ViewKit",sheet)
 	check(sheet.atlas._member.mode=="gear" and sheet.atlas._camera != null,"士兵代表装备和队列视口")
+	check(sheet.atlas._issued_preview and sheet.atlas._fallback.visible and not sheet.atlas._lens.visible,"查军装按实际配发试穿")
+	var kit_a: Array = sheet.atlas._kit.duplicate()
+	await _click("OtherKit",sheet)
+	check(sheet.atlas._member.serial == 1 and sheet.atlas._kit != kit_a
+			and sheet.atlas._fallback._equipped["身"] == sheet.atlas._uniform["身"],"切换乙式配发与试穿一致")
+	await _click("OtherKit",sheet)
+	check(sheet.atlas._kit == kit_a,"甲式配发可切回")
 	await _shot("TalkKit")
 	await _click("ViewSkills",sheet)
 	await _click("EndTalk",sheet)

@@ -1,8 +1,9 @@
 extends MeshInstance3D
 ## 辔头和鞍垫使用马体的蒙皮。两根缰绳取骨骼修改后的扣位和握点，随控缰动作张弛。
 const TACK := preload("res://assets/actors/ma_tack.res")
+const Surface := preload("res://scripts/world/actor_surface.gd")
 const SEGMENTS := 14
-# 两套马甲共用坐骑 12 的笼头。下列两点位于 head 骨局部空间的左右鼻革扣。
+# 六套马甲共用坐骑 12 的笼头。下列两点位于 head 骨局部空间的左右鼻革扣。
 const ARMORED_BIT := [Vector3(.112,.46,-.045), Vector3(-.112,.46,-.045)]
 var _horse: CharacterBody3D
 var _sk: Skeleton3D
@@ -12,6 +13,7 @@ var _buckle := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
 var _palm := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
 var _hands := PackedInt32Array()
 var _neck := Vector3.ZERO
+var _collar := 0.0
 var _head: int
 var _base: int
 var _pad: MeshInstance3D
@@ -28,6 +30,7 @@ func _item(id: String) -> MeshInstance3D:
 	item.skeleton = ^".."
 	item.skin = body.skin
 	item.custom_aabb = body.custom_aabb
+	Surface.tack(item)
 	_sk.add_child(item)
 	return item
 
@@ -58,6 +61,12 @@ func _set_visible(show_tack: bool) -> void:
 	visible = show_tack
 	_bridle.visible = show_tack and _horse._barding_id.is_empty()
 	_pad.visible = _bridle.visible
+	# 披甲时缰绳须绕过辟领，缰尾松手后搭在领缘。裸马和只有胸革的轻装仍走原来的弧线。
+	match _horse._barding_id:
+		"ma_bard_t2": _collar = .036
+		"ma_bard_t3", "ma_bard_t4": _collar = .069
+		"ma_bard_t5", "ma_bard_t6": _collar = .078
+		_: _collar = 0.0
 
 
 func seat(sk: Skeleton3D) -> void:
@@ -113,16 +122,20 @@ func _draw_reins() -> void:
 		var side := -1.0 if i == 0 else 1.0
 		var first := _buckle[i]
 		# 双手持械时缰带搭在鬐甲两侧，避免被挥出的兵器拉长。
-		var loose := _neck + Vector3(side*.122,.22,.12)
+		var loose := _neck + Vector3(side*(.122 + 1.44 * _collar), .22 + .47 * _collar, .12)
 		var end := loose.lerp(_palm[i],hold[i])
 		var inside: float = _horse.rein_direction() * side
 		var drop := clampf(.202 - .088*fast - .135*pull - .075*inside, .025, .30)
 		var curve := Vector3(side*.123, -drop, .035)
+		# 在后半段外绕。两端的位移为零，鼻革扣与持缰掌心保持不动。
+		var around := side * _collar * lerpf(.55, 1.0, hold[i])
 		_ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 		for j in SEGMENTS + 1:
 			var t := float(j) / SEGMENTS
-			var point := first.lerp(end,t) + curve * (4.0*t*(1.0-t))
-			var tangent := (end - first + curve * (4.0 - 8.0*t)).normalized()
+			var arch := 4.0*t*(1.0-t)
+			var offset := curve + Vector3.RIGHT * (around * (.28 + 1.12*t))
+			var point := first.lerp(end,t) + offset * arch
+			var tangent := (end - first + offset * (4.0 - 8.0*t) + Vector3.RIGHT * (around * 1.12 * arch)).normalized()
 			var edge := tangent.cross(Vector3(side,.16,.09)).normalized() * .009
 			_ribbon.surface_set_normal(edge.cross(tangent).normalized())
 			_ribbon.surface_add_vertex(point - edge)

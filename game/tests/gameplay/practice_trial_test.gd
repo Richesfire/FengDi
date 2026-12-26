@@ -78,7 +78,10 @@ func _catalog_flow() -> void:
 	check(gallery.get_child(-1) == panel and panel._panel.get_global_rect().end.y <= gallery.size.y, "目录遮住下面的动作按钮且未溢出")
 	await snap("Trial-Catalog")
 	await _type_query("长枪 不可配盾")
-	check(panel.query.text == "长枪 不可配盾" and panel._keys == ["w_lance_t1"],"中文组合查询，空格不会暂停演武")
+	check(panel.query.text == "长枪 不可配盾" and panel._keys.size() >= 17
+			and panel._keys[0] == "w_lance_t1" and "w_qin_lance_yuqi" in panel._keys
+			and panel._keys.all(func(id): return Profile.style(id) == "lance" and not Profile.accepts_shield(id)),
+			"中文组合查询覆盖旧长枪和秦地长枪，剔除可配盾的矛，空格不会暂停演武")
 	await snap("Trial-Query")
 	await key(KEY_ENTER)
 	check(not panel.visible and gallery.figure.item == "w_lance_t1" and gallery.figure.index == 3,"回车定位对应动作页")

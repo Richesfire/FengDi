@@ -1,5 +1,6 @@
 extends "res://scripts/items/ground_props.gd"
 ## 只有附近的实物占用场景节点。原地存双精度经纬度，回到此地时重新投向当前地表。
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const VISIBLE_RANGE := 16.0
 const MAX_SHOWN := 32
@@ -58,6 +59,7 @@ func release(id: String, on_body: bool, slot := "") -> Dictionary:
 		return {"ok": false, "message": "脚边没有合适的落点，请移至平地"}
 	var result := _game.drop_piece(id, on_body, _longitude(p), _latitude(p), slot)
 	if result.ok:
+		Sounds.at(_hero, "gear", 4.0)
 		_refresh()
 	return result
 
@@ -89,6 +91,7 @@ func collect(key: int) -> Dictionary:
 		return {"ok":false, "message":"再靠近一些"}
 	var result := _game.collect_piece(key)
 	if result.ok:
+		Sounds.at(_hero, "gear", 2.0)
 		clear_prompt()
 		_refresh()
 	return result

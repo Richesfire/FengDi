@@ -9,28 +9,26 @@ const LandformDb := preload("res://scripts/terrain/landform_db.gd")
 const BiomeLib := preload("res://scripts/terrain/ecology/biome_library.gd")
 
 var _city_root: Node3D
+var visual_detail := 1
+var street_lamps := preload("res://scripts/settlements/town_lamps.gd").new()
 const RiverSurface := preload("res://scripts/terrain/river_surface.gd")
 
 var _water: MeshInstance3D
+var _wake := preload("res://scripts/terrain/water_wake.gd").new()
 var _river_job := -1
 var _river_focus := Vector2.ZERO
 var _river_target := Vector2.ZERO
 var _river_build := -1
 var _river_output := []
 var _mat_cache: ShaderMaterial
-var _palace_tex: ImageTexture
-var _market_tex: ImageTexture
-var _road_tex: ImageTexture
 var _mask_tex: ImageTexture
 var _mask_rect := Vector4(0, 0, 0, 0)
 var _pal_rect := Vector4(0, 0, 0, 0)
 var _gate_rects: Array = []          # 四个城门洞 + 引道的石板铺装范围（Vector4: xz 中心, zw 半宽/半深）
-var _sync_tick := 0
-var _sync_logged := false
-var _mask_dirty := false        # 刚清过遮罩：要再走一遍材质把旧 uniform 抹掉
 var build_seq := 0              # 区域加载序号：城遮罩带着它，晚到的旧遮罩会被丢弃
-var _mask_seq := -1             # 道路遮罩对应的区域序号
 var _nrm_cache: ImageTexture
+static var _cartway: Texture2D
+static var _meadow_floor: Texture2D
 var _road_blocks: Array = []
 var _road_markets: Array = []
 
@@ -204,6 +202,12 @@ static func _emit_river_strip(stations: Array, widths: Array, acc: Array, focus:
 	return tri
 
 
+## 海面、镜头和涉水共用底图判断。沿用地貌表的内陆洼地排除，
+## 海岸线跟随零高程，不用十公里的海陆格作为精细边界。
+func is_sea(lon: float, lat: float) -> bool:
+	return TG.dem_at(lon, lat) < 0.0 and not TG._in_deep_basin(lon, lat)
+
+
 func _emit_sea(st: SurfaceTool, verts: PackedVector3Array, idx: PackedInt32Array, offset: Vector2) -> int:
 	var tri := 0
 	# —— 海面：三角面按 y=0 精确裁剪（只留水下部分），海岸线才不会被裁成锯齿 ——
@@ -216,10 +220,13 @@ func _emit_sea(st: SurfaceTool, verts: PackedVector3Array, idx: PackedInt32Array
 		var poly := _clip_below(a, b, c)
 		if poly.size() < 3:
 			continue
-		# 用三角形重心判海陆：裁剪后的第一个点常常正好落在岸线上，掩膜会判成陆地
-		# 只对原始地形就低于海平面的地方铺海面（河槽是挖出来的，不能当海）
-		var cen := lonlat_of(offset.x + (a.x + b.x + c.x) / 3.0, offset.y + (a.z + b.z + c.z) / 3.0)
-		if TG.dem_at(cen.x, cen.y) >= -0.5:
+		# 最低顶点在已裁剪的水下部分内。原三角形重心可能在沙滩上，
+		# 以它整面剔除会在浅于半米处露出锯齿。挖过的内陆河槽仍用底图排除。
+		var low := a if a.y < b.y else b
+		if c.y < low.y:
+			low = c
+		var ll := lonlat_of(offset.x + low.x, offset.y + low.z)
+		if not is_sea(ll.x, ll.y):
 			continue
 		for k in range(1, poly.size() - 1):
 			st.set_normal(Vector3.UP)
@@ -232,6 +239,10 @@ func _emit_sea(st: SurfaceTool, verts: PackedVector3Array, idx: PackedInt32Array
 	return tri
 
 
+func update_wake(body: Node3D, delta: float) -> void:
+	_wake.advance(self, body, delta)
+
+
 func stream_sea(tile: MeshInstance3D, verts: PackedVector3Array, idx: PackedInt32Array) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -240,9 +251,7 @@ func stream_sea(tile: MeshInstance3D, verts: PackedVector3Array, idx: PackedInt3
 		return
 	var sea := MeshInstance3D.new()
 	sea.mesh = st.commit()
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/water.gdshader")
-	sea.material_override = mat
+	sea.material_override = _wake.surface()
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	tile.add_child(sea)
 
@@ -305,24 +314,28 @@ func _install_water(mesh: ArrayMesh, acc: Array) -> void:
 	if rverts.size() > 0 and ridx.size() > 0:
 		var nrm := PackedVector3Array()
 		nrm.resize(rverts.size())
-		for i in rverts.size():
-			nrm[i] = Vector3.UP
+		nrm.fill(Vector3.UP)
+		# 每排左、中、右三点与河网的下游方向正交。用两岸恢复单位切向，
+		# 弯道间按向量插值，不用方位角，跨越 ±π 时不会反向流动。
+		var current := PackedVector2Array()
+		current.resize(rverts.size())
+		for i in range(0, rverts.size(), 3):
+			var across := rverts[i + 2] - rverts[i]
+			var flow := Vector2(-across.z, across.x).normalized()
+			current[i] = flow
+			current[i + 1] = flow
+			current[i + 2] = flow
 		var rarr := []
 		rarr.resize(Mesh.ARRAY_MAX)
 		rarr[Mesh.ARRAY_VERTEX] = rverts
 		rarr[Mesh.ARRAY_NORMAL] = nrm
+		rarr[Mesh.ARRAY_TEX_UV] = current
 		rarr[Mesh.ARRAY_COLOR] = acc[1]
 		rarr[Mesh.ARRAY_INDEX] = ridx
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rarr)
 	if mesh.get_surface_count() == 0:
 		return
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/water.gdshader")
-	# 调试：把水染成品红，确认水域位置（正常运行时由 shader 默认色决定）
-	if OS.get_cmdline_user_args().has("--pinkwater"):
-		mat.set_shader_parameter("deep_color", Color(1, 0, 1))
-		mat.set_shader_parameter("shallow_color", Color(1, 0, 1))
-		mat.set_shader_parameter("sky_color", Color(1, 0, 1))
+	var mat := _wake.surface()
 	for si in mesh.get_surface_count():
 		mesh.surface_set_material(si, mat)
 	_water = MeshInstance3D.new()
@@ -533,6 +546,7 @@ func update_city_window(pos: Vector2, here: Vector2) -> void:
 ## 使用布城时已读的同一份聚落表。选最近 8 城，着色仍按场景的固定原点。
 ## 只有玩家靠近的这一处聚落上传铺地，离开即释放。城镇和地表使用同一组本地坐标。
 func set_town_streets(place: Dictionary) -> void:
+	street_lamps.set_street(place.get("lamps",{}))
 	if _mat_cache == null:
 		return
 	var area := Vector4.ZERO
@@ -596,128 +610,15 @@ func _update_road_uniforms(mat: ShaderMaterial) -> void:
 	print("[地形] 道路着色 %d 座城（候选 %d，最近 %.0f m）%s" % [cnt, dbg_total, dbg_min, head])
 
 
-## GP.d 在编辑器里返回 res://…，Image.load_from_file 会警告；先转绝对路径
-## 宫殿：大石板，512²，板 128 px（≈1.5 m）
-func _make_palace_tex() -> ImageTexture:
-	var n := 512
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var slab := 128
-	var mortar := 4
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261206
-	var shades := {}
-	for y in n:
-		for x in n:
-			var sx: int = x / slab
-			var sy: int = y / slab
-			var lx: int = x % slab
-			var ly: int = y % slab
-			var key := Vector2i(sx, sy)
-			if not shades.has(key):
-				shades[key] = rng.randf_range(0.54, 0.64)
-			var v: float = shades[key]
-			if lx < mortar or ly < mortar:
-				v = 0.40
-			else:
-				v += rng.randf_range(-0.015, 0.015)
-			img.set_pixel(x, y, Color(v, v * 0.99, v * 0.955))
-	return ImageTexture.create_from_image(img)
+## 运行时外置图集读原图，编辑器则先展开 res:// 路径。
 
 
-## 集市：夯土，512²（踩踏斑 + 草屑 + 浅辙）
-func _make_market_tex() -> ImageTexture:
-	var n := 512
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5501
-	var noise := FastNoiseLite.new()
-	noise.seed = 5501
-	noise.frequency = 0.02
-	for y in n:
-		for x in n:
-			var base: float = 0.60 + 0.10 * noise.get_noise_2d(float(x), float(y))
-			# 踩踏暗斑
-			var trample: float = 0.0
-			for k in 26:
-				var cxp: float = rng.randf() * n
-				var cyp: float = rng.randf() * n
-				var rr: float = rng.randf_range(10.0, 40.0)
-				var dd: float = Vector2(x - cxp, y - cyp).length()
-				trample += clampf(1.0 - dd / rr, 0.0, 1.0) * 0.12
-			var v: float = base - trample
-			# 草屑
-			if rng.randf() < 0.004:
-				v += 0.10
-			v = clampf(v, 0.40, 0.80)
-			img.set_pixel(x, y, Color(v, v * 0.88, v * 0.66))
-	return ImageTexture.create_from_image(img)
-
-
-## 道路：土路，512²（细砂 + 车辙 + 碎石）
-func _make_road_tex() -> ImageTexture:
-	var n := 512
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7717
-	var noise := FastNoiseLite.new()
-	noise.seed = 7717
-	noise.frequency = 0.05
-	for y in n:
-		for x in n:
-			var v: float = 0.36 + 0.09 * noise.get_noise_2d(float(x), float(y))
-			# 碎石
-			if rng.randf() < 0.01:
-				v += 0.12
-			v = clampf(v, 0.30, 0.66)
-			img.set_pixel(x, y, Color(v, v * 0.92, v * 0.80))
-	return ImageTexture.create_from_image(img)
-
-
-func _abs_path(rel: String) -> String:
+static func _abs_path(rel: String) -> String:
 	if rel.begins_with("res://"):
 		return ProjectSettings.globalize_path(rel)
 	return rel
 
 
-func _sync_road_uniforms() -> void:
-	var has_mask: bool = _mask_tex != null and _mask_rect.z > 1.0
-	if not has_mask and not _mask_dirty:
-		return                      # 没遮罩、也不是刚清过：什么都不用做
-	var stack: Array = [get_tree().root]
-	var patched := 0
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			var sm: ShaderMaterial = null
-			if mi.material_override is ShaderMaterial:
-				sm = mi.material_override
-			elif mi.mesh != null and mi.mesh.get_surface_count() > 0:
-				var mm: Material = mi.mesh.surface_get_material(0)
-				if mm is ShaderMaterial:
-					sm = mm
-			# 只碰地形着色器：以前这里对所有 ShaderMaterial 一律写 road_mask/palace_rect，
-			# 会把地形遮罩怼到别的材质上——这也是"纹理串味"的一条来源
-			if sm != null and sm.shader != null \
-					and String(sm.shader.resource_path).ends_with("shaders/terrain.gdshader"):
-				if has_mask:
-					sm.set_shader_parameter("road_mask", _mask_tex)
-					sm.set_shader_parameter("road_mask_rect", _mask_rect)
-					if _pal_rect.z > 1.0:
-						sm.set_shader_parameter("palace_rect", _pal_rect)
-				else:
-					sm.set_shader_parameter("road_mask", null)
-					sm.set_shader_parameter("road_mask_rect", Vector4.ZERO)
-					sm.set_shader_parameter("palace_rect", Vector4.ZERO)
-				patched += 1
-		for c in n.get_children():
-			stack.append(c)
-	if has_mask and patched > 0 and not _sync_logged:
-		_sync_logged = true
-		print("[地形] 重贴路网 uniform：%d 个材质" % patched)
-	elif not has_mask and patched > 0:
-		print("[地形] 已清掉 %d 个材质上的路网遮罩" % patched)
-	_mask_dirty = false
 
 
 ## 清掉上一座城留下的路网/城址遮罩（只动「城与道路」这一组，不碰玩家/相机/植被）
@@ -731,9 +632,6 @@ func _reset_road_state() -> void:
 	_gate_rects = []
 	_road_blocks = []
 	_road_markets = []
-	_sync_logged = false
-	_mask_dirty = true
-	_mask_seq = -1
 	if _mat_cache != null:
 		_mat_cache.set_shader_parameter("road_mask", null)
 		_mat_cache.set_shader_parameter("road_mask_rect", Vector4.ZERO)
@@ -750,10 +648,6 @@ func _reset_road_state() -> void:
 		_mat_cache.set_shader_parameter("market_rect", zm)
 
 
-func _process(_dt: float) -> void:
-	_sync_tick += 1
-	if _sync_tick % 60 == 0:
-		_sync_road_uniforms()
 
 
 # 15 km 河面范围覆盖 8 km 地面。移动 5 km 后异步补新区域，
@@ -824,6 +718,14 @@ static func _split_atlas(atlas: ImageTexture, cols: int, normal: bool) -> Textur
 	return array
 
 
+## 新工程首次扫描时可能将贴图识别为 2D 素材。缺缩小层时只补一次，避免斜视细草和砂石时闪烁。
+static func _with_mips(source: Texture2D) -> Texture2D:
+	var image := source.get_image()
+	if image and not image.has_mipmaps() and not image.is_compressed() and image.generate_mipmaps()==OK:
+		return ImageTexture.create_from_image(image)
+	return source
+
+
 func _mat() -> ShaderMaterial:
 	if _mat_cache != null:
 		_update_road_uniforms(_mat_cache)
@@ -844,13 +746,6 @@ func _mat() -> ShaderMaterial:
 		if _normal_layers == null:
 			_normal_layers = _split_atlas(_nrm_cache,4,true)
 		m.set_shader_parameter("ground_normal", _normal_layers)
-	if _palace_tex == null:
-		_palace_tex = _make_palace_tex()
-		_market_tex = _make_market_tex()
-		_road_tex = _make_road_tex()
-	m.set_shader_parameter("palace_tex", _palace_tex)
-	m.set_shader_parameter("market_tex", _market_tex)
-	m.set_shader_parameter("road_tex", _road_tex)
 	var dbg := 0
 	for a in OS.get_cmdline_user_args():
 		if str(a) == "--dbg=wb":
@@ -874,7 +769,14 @@ func _mat() -> ShaderMaterial:
 	m.set_shader_parameter("road_strength", 0.0 if road_off else 0.9)
 	# 诊断开关 --nofar：不混 187 m/像素的远景底图，只用近景纹理（分清远处色带是不是底图带来的）
 	m.set_shader_parameter("far_off", 1.0 if far_off else 0.0)
-	m.set_shader_parameter("tex_scale", 0.075)
+	m.set_shader_parameter("tex_scale", 0.31)
+	if _cartway == null:
+		_cartway = _with_mips(preload("res://assets/city/cartway.png"))
+	if _meadow_floor == null:
+		_meadow_floor = _with_mips(preload("res://assets/trees/meadow_floor.png"))
+	m.set_shader_parameter("cartway",_cartway)
+	m.set_shader_parameter("meadow_floor",_meadow_floor)
+	m.set_shader_parameter("weather_field",preload("res://assets/weather/weather.res"))
 	# 远景底色：宏观配色底图（bake_map 的第 1 张）+ 地理范围，用来给 10 km 外的地形上色。
 	# 以前远景用顶点色（接近白），远山就是一条白带。
 	if _far_color_tex == null:
@@ -883,28 +785,13 @@ func _mat() -> ShaderMaterial:
 			print("[地形] 远景地表色 %s（%d km 视野）" % [str((_far_color_tex as ImageTexture).get_size()), FAR_KM])
 	if _far_color_tex != null:
 		m.set_shader_parameter("world_color", _far_color_tex)
-	m.set_shader_parameter("world_lon", center_lon)
-	m.set_shader_parameter("world_lat", center_lat)
-	var nw := lonlat_of(-FAR_KM * 1000.0, -FAR_KM * 1000.0)
-	var se := lonlat_of(FAR_KM * 1000.0, FAR_KM * 1000.0)
-	m.set_shader_parameter("world_rect", Vector4(nw.x, nw.y, se.x, se.y))
+	m.set_shader_parameter("erosion_field",preload("res://assets/weather/erosion.res"))
 	m.set_shader_parameter("geographic_offset", Vector2(fposmod(center_lon*90000.0,65536.0), fposmod(-center_lat*110540.0,65536.0)))
 	m.set_shader_parameter("east_scale", 90000.0/(111320.0*maxf(0.01,cos(deg_to_rad(center_lat)))))
 	# 气候湿度（中心点）：0=极干 1=湿润；用于地表沙化与草色
 	var mw := clampf(TG.moist_at(center_lon, center_lat) * 1.35 - 0.12, 0.0, 1.0)
 	m.set_shader_parameter("veg_center", mw)
-	var n := FastNoiseLite.new()
-	n.frequency = 0.32
-	n.fractal_octaves = 4
-	var tex := NoiseTexture2D.new()
-	tex.width = 512
-	tex.height = 512
-	tex.seamless = true
-	tex.generate_mipmaps = true
-	tex.noise = n
-	m.set_shader_parameter("noise_tex", tex)
-	# 雪线随纬度：赤道约 4800 m，45° 约 2775 m，60° 约 2100 m，70° 约 1650 m
-	# （以前固定 2800 m，阿尔卑斯 2737 m 差一点没雪、西伯利亚/加拿大更不可能有雪）
+	# 雪线随纬度降低，单位为米。
 	m.set_shader_parameter("snow_line", clampf(4800.0 - 45.0 * absf(center_lat), 600.0, 5200.0))
 	_update_road_uniforms(m)
 	_apply_mask_uniforms(m)
@@ -950,19 +837,9 @@ func set_road_mask(img: Image, rect: Vector4, seq: int = -1) -> void:
 		return
 	_mask_tex = ImageTexture.create_from_image(img)
 	_mask_rect = rect
-	_mask_seq = build_seq
+	# 全部地块引用同一个 _mat_cache。延迟到达时改一次即可，未创建时由 _mat 绑定。
 	if _mat_cache != null:
 		_apply_mask_uniforms(_mat_cache)
-	call_deferred("_sync_road_uniforms")
-	var lit := 0
-	var n := img.get_width() * img.get_height()
-	for y in range(0, img.get_height(), 4):
-		for x in range(0, img.get_width(), 4):
-			if img.get_pixel(x, y).r > 0.5:
-				lit += 1
-	print("[地形] 道路遮罩 %dx%d rect=%s｜build#%d｜白像素约 %d/%d"
-			% [img.get_width(), img.get_height(), str(rect), build_seq,
-			lit * 16, n])
 
 
 func _apply_mask_uniforms(m: ShaderMaterial) -> void:
@@ -1053,32 +930,48 @@ func _asset_files() -> Array:
 	out.sort()
 	return out
 
-## 读 assets/trees 下的 glb：按 `<物种>_<变体>` 分组，收集 <base>.glb / _lod1 / _lod2
-func _load_tree_assets() -> Array:
+## 城野共用近景枝干。未烘焙的树种和中景仍直接使用原 GLB。
+static var _crowns: MeshLibrary
+
+
+static func crown(base: String) -> Mesh:
+	const PATH := "res://assets/trees/crowns.res"
+	if _crowns==null:
+		if not ResourceLoader.exists(PATH):
+			return null
+		_crowns = load(PATH) as MeshLibrary
+	var id := _crowns.find_item_by_name(base)
+	return _crowns.get_item_mesh(id) if id>=0 else null
+
+
+## 按物种和变体分组。远树已有四面取景时，运行时无需再读取对应的中景模型。
+func _load_tree_assets(projected: Dictionary = {}) -> Array:
 	var out: Array = []
 	var groups := {}
 	for f in _asset_files():
 		var base: String = String(f).get_basename()
-		# 只加载 LOD0/LOD1：LOD2 只有 120 面、几乎没叶子，远看是枯枝；
-		# 跳过它省下 16 个 glb（约 16 MB）的加载时间
+		# 低面数的旧远景只有枯枝，缺少取景时优先使用中景。
 		if base.ends_with("_lod2"):
 			continue
 		var lod: int = 0
 		if base.ends_with("_lod1"):
 			lod = 1
 			base = base.substr(0, base.length() - 5)
+			if projected.has(base) and groups.has(base) and groups[base].lods[0]!=null:
+				continue
 		# 从末尾剥离变体字母，保留 cork_oak、birch_alt 等复合前缀。
 		# 枯桩、倒木和芦苇等道具不能作为零号云杉进入树库。
 		if not TREE_SPECIES.has(base.rsplit("_",true,1)[0]):
 			continue
-		var ps: PackedScene = load("res://assets/trees/" + f)
-		if ps == null:
-			continue
-		var inst := ps.instantiate()
-		var m := _find_mesh_node(inst)
-		# 先保留 Mesh 的强引用，成功和空资产两条路径都释放场景实例。
-		var mesh_ref: Mesh = m.mesh if m != null else null
-		inst.free()
+		var mesh_ref: Mesh = crown(base) if lod==0 else null
+		if mesh_ref==null:
+			var ps: PackedScene = load("res://assets/trees/" + f)
+			if ps == null:
+				continue
+			var inst := ps.instantiate()
+			var m := _find_mesh_node(inst)
+			mesh_ref = m.mesh if m != null else null
+			inst.free()
 		if mesh_ref == null:
 			continue
 		if not groups.has(base):
@@ -1109,7 +1002,7 @@ func _load_tree_assets() -> Array:
 
 
 ## 树用图集：左半树皮、右半叶片（RGBA）
-static var _tree_tex: ImageTexture
+static var _tree_tex: Texture2D
 
 
 static var _tree_mat_cache: StandardMaterial3D
@@ -1119,7 +1012,7 @@ func _tree_mat() -> StandardMaterial3D:
 	if _tree_mat_cache != null:
 		return _tree_mat_cache
 	var m := StandardMaterial3D.new()
-	var tex := _tree_albedo()
+	var tex := tree_texture()
 	if tex != null:
 		m.albedo_texture = tex
 	m.albedo_color = Color(1.45, 1.45, 1.35)   # 树干底色偏暗，整体提亮
@@ -1133,18 +1026,26 @@ func _tree_mat() -> StandardMaterial3D:
 
 
 ## 树的反照率贴图：共享图集优先，没有就退回程序生成的
-func _tree_albedo() -> Texture2D:
+static func tree_texture() -> Texture2D:
+	if _tree_tex != null:
+		return _tree_tex
 	var path := GP.d("textures/bark_leaf_atlas.png")
-	if FileAccess.file_exists(path):
+	if FileAccess.file_exists(_abs_path(path)):
 		var img: Image = Image.load_from_file(_abs_path(path))
 		if img != null and not img.is_empty():
 			img.fix_alpha_edges()
 			img.generate_mipmaps()
-			return ImageTexture.create_from_image(img)
+			_tree_tex = ImageTexture.create_from_image(img)
+			return _tree_tex
+	# 正式包只保留 Godot 的导入贴图，原 PNG 未必在可执行文件旁。
+	if path.begins_with("res://") and ResourceLoader.exists(path):
+		_tree_tex = load(path) as Texture2D
+		if _tree_tex!=null:
+			return _tree_tex
 	return _make_tree_tex()
 
 
-func _make_tree_tex() -> ImageTexture:
+static func _make_tree_tex() -> Texture2D:
 	if _tree_tex != null:
 		return _tree_tex
 	var real: Image = Image.load_from_file(_abs_path(GP.d("textures/tree_atlas.png")))
@@ -1258,25 +1159,42 @@ static func tree_mix(band: Vector2i, h: float, lf: int) -> Array:
 const FAR_KM := 48.0          # 远景地表色纹理覆盖半径（km）
 const FAR_N := 256             # 纹理边长（256² 覆盖 96 km ≈ 375 m/px，远景够用）
 
-## 远景地表色（真正的"地表"配色，不是舆图的绢黄）：
-## 按经纬度取地貌，再按海拔/湿度上色；一次烘好，shader 远处直接采样。
+## 天空和地表的第一帧要使用同一份远景色。只在线程池计算各自的像素块，
+## 主线程等待后拼接并上传，工作线程不读节点属性，也不共享可写的 Image。
+const FAR_BANDS := 16
+const BAND_ROWS := FAR_N / FAR_BANDS
+
+
+static func _far_band(i: int, parts: Array[Image], lon: float, lat: float) -> void:
+	var strip := Image.create(FAR_N,BAND_ROWS,false,Image.FORMAT_RGB8)
+	const STEP := FAR_KM*2000./FAR_N
+	for row in BAND_ROWS:
+		var dz := (float(i*BAND_ROWS+row)+.5-FAR_N*.5)*STEP
+		for x in FAR_N:
+			var dx := (float(x)+.5-FAR_N*.5)*STEP
+			var ll := TG.lonlat_of(dx,dz,lon,lat)
+			var h := TG.base_height(ll.x,ll.y)
+			strip.set_pixel(x,row,_far_surface_color(ll.x,ll.y,h))
+	parts[i] = strip
+
+
 func _bake_far_surface() -> ImageTexture:
-	var img := Image.create(FAR_N, FAR_N, false, Image.FORMAT_RGB8)
 	var t0 := Time.get_ticks_msec()
-	for py in FAR_N:
-		var dz: float = ((float(py) + 0.5) / float(FAR_N) - 0.5) * FAR_KM * 2.0 * 1000.0
-		for px in FAR_N:
-			var dx: float = ((float(px) + 0.5) / float(FAR_N) - 0.5) * FAR_KM * 2.0 * 1000.0
-			var ll := lonlat_of(dx, dz)
-			var h: float = TG.base_height(ll.x, ll.y)
-			var c := _far_surface_color(ll.x, ll.y, h)
-			img.set_pixel(px, py, c)
-	print("[地形] 烘远景地表色 %d² 用时 %d ms" % [FAR_N, Time.get_ticks_msec() - t0])
+	var parts: Array[Image] = []
+	parts.resize(FAR_BANDS)
+	var jobs := WorkerThreadPool.add_group_task(_far_band.bind(parts,center_lon,center_lat),
+			FAR_BANDS,clampi(OS.get_processor_count()-2,1,8),true,"land colour")
+	WorkerThreadPool.wait_for_group_task_completion(jobs)
+	var img := Image.create(FAR_N,FAR_N,false,Image.FORMAT_RGB8)
+	for i in FAR_BANDS:
+		img.blit_rect(parts[i],Rect2i(0,0,FAR_N,BAND_ROWS),Vector2i(0,i*BAND_ROWS))
+	img.generate_mipmaps()
+	print("[地形] 烘远景地表色 %d² 用时 %d ms" % [FAR_N,Time.get_ticks_msec()-t0])
 	return ImageTexture.create_from_image(img)
 
 
 ## 单个经纬度的远景地表色
-func _far_surface_color(lon: float, lat: float, h: float) -> Color:
+static func _far_surface_color(lon: float, lat: float, h: float) -> Color:
 	var b: int = TG.biome_at(lon, lat, h)
 	var bd := TG._bands(b)
 	var t01: float = float(bd.x) / 8.0

@@ -6,6 +6,10 @@ const WorldLocation := preload("res://scripts/world/world_location.gd")
 const WorldSave := preload("res://scripts/world/world_save.gd")
 const WorldObserver := preload("res://scripts/world/world_observer.gd")
 const WorldPackage := preload("res://scripts/core/world_package.gd")
+const MusicDirector := preload("res://scripts/audio/music_director.gd")
+var music: MusicDirector
+const SoundDirector := preload("res://scripts/audio/sound_director.gd")
+var sounds: SoundDirector
 const SAVE_VERSION := WorldSave.SAVE_VERSION
 var options := LaunchOptions.new()
 var _observer := WorldObserver.new(self)
@@ -387,6 +391,12 @@ func _build_ui() -> void:
 	atlas.build_layers()
 
 	_build_menus()
+	music = MusicDirector.new()
+	music.name = "MusicDirector"
+	add_child(music)
+	sounds = SoundDirector.new()
+	sounds.name = "SoundDirector"
+	add_child(sounds)
 
 
 ## 设置面板 + 暂停菜单（主菜单/游戏内共用）
@@ -394,6 +404,7 @@ func _build_menus() -> void:
 	settings_menu = load("res://scripts/ui/menus/settings_menu.gd").new()
 	settings_menu.name = "SettingsMenu"
 	ui_layer.add_child(settings_menu)
+	settings_menu.environment_changed.connect(sky.set_quality)
 	settings_menu.setup(null)
 	settings_menu.closed.connect(func() -> void:
 		if is_instance_valid(journey):

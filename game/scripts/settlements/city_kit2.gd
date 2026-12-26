@@ -2,6 +2,7 @@ extends Node3D
 ## 街区排布、宫城地标和城外田畴共用一套坐标与分区碰撞。
 const Ramparts := preload("res://scripts/settlements/ramparts.gd")
 const Districts := preload("res://scripts/settlements/street_districts.gd")
+const Lamps := preload("res://scripts/settlements/town_lamps.gd")
 var districts := Districts.new()
 var _grade_extent := 0.0
 var _grade := 0.0
@@ -48,6 +49,7 @@ func build(city: Dictionary, x: float, z: float, half: float, h: float, _near_de
 	# ---------------- 都城：宫城 / 御道 / 东西市 / 闾里 ----------------
 	if half >= 1200.0:
 		_build_capital(city, x, z, half, rng)
+		Blocks.Plan.landmarks(quarter.paving,Vector2(x,z),half,_inst)
 		_fields(city, x, z, half, true, rng)
 		_flush_instances()
 		print("[城池] 都城组装用时 %d ms" % (Time.get_ticks_msec() - t0))
@@ -687,6 +689,8 @@ func _dbg_rect(im: ImmediateMesh, cx: float, cz: float, y: float,
 
 ## 按街区合批。建筑从同一份布置生成，高低精度跟随人物换区，不固定在城心。
 func _flush_instances() -> void:
+	var lamps := {}
+	quarter["lamps"] = lamps
 	var total := 0
 	var batches := 0
 	var stats := OS.get_cmdline_user_args().has("--meshstats")
@@ -712,6 +716,7 @@ func _flush_instances() -> void:
 			by_district.get_or_add(cell,[]).append(pose)
 		for cell: Vector2i in by_district:
 			var instances: Array = by_district[cell]
+			Lamps.collect(lamps,key,instances)
 			var center := Vector3(_x+cell.x*240.+120.,_h,_z+cell.y*240.+120.) if split else (instances[0] as Transform3D).origin
 			_batch(key,instances,center,full,cheap)
 			batches += 1
@@ -724,14 +729,10 @@ func _flush_instances() -> void:
 
 
 func _batch(key: String, parts: Array, center: Vector3, full: Mesh, cheap: Mesh) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = cheap
-	mm.instance_count = parts.size()
-	for i in parts.size():
-		mm.set_instance_transform(i,parts[i])
+	full = Finish.model(key,full)
+	cheap = Finish.model(key,cheap,true)
 	var n := MultiMeshInstance3D.new()
-	n.multimesh = mm
+	n.multimesh = Finish.batch(key,cheap,parts)
 	Finish.dress(n,key,full)
 	if key.begins_with("street_"):
 		n.visibility_range_end = 275.

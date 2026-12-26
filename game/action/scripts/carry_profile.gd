@@ -14,6 +14,14 @@ const DESC := {
 }
 static var _rows := {}
 static var _names := {}
+static var _notes := {}
+static var _tiers := {}
+static var _origins := {}
+static var _uniforms := {}
+static var _protection := {}
+const CLASSES := {"side":"单手剑","back":"双手剑","pole":"单手长杆","lance":"双手长枪","polearm":"双手长杆",
+		"bow":"弓","crossbow":"弩","throw":"投掷","shield":"盾","arrows":"箭袋"}
+const TIERS := ["","一阶","二阶","三阶","四阶","五阶","六阶"]
 const PREFIX := {"side":"dsj_", "back":"s_", "pole":"fd_pole_", "lance":"fd_lance_",
 	"polearm":"fd_polearm_", "bow":"fd_bow_", "crossbow":"fd_crossbow_", "throw":"fd_throw_", "empty":"fd_fist_"}
 
@@ -27,11 +35,36 @@ static func spec(id: String) -> Dictionary:
 		if not data is Dictionary:
 			push_error("找不到装备配置 " + path)
 			return {}
+		_uniforms = data.get("uniforms", {})
 		for item: Dictionary in data.get("items", []):
 			if item.has("combat"):
 				_rows[item.id] = item.combat
 				_names[item.id] = item.name
+				_notes[item.id] = item.get("description", "")
+				_tiers[item.id] = int(item.tier)
+				_origins[item.id] = item.get("origin", "通用")
+			elif item.get("kind") == "armor" and item.get("slot") != "马甲":
+				_protection[item.id] = .2 * item.head + .6 * item.body + .2 * item.leg
 	return _rows.get(id, {})
+
+
+## 名册、野战、掉落和打造取同一行。配发顺序只与兵种编号和本队序号有关。
+static func issue_for(unit: String, serial: int) -> Dictionary:
+	if unit.is_empty():
+		return {}
+	if _rows.is_empty():
+		spec("_init")
+	var options: Array = _uniforms.get(unit, [])
+	return {} if options.is_empty() else options[posmod(serial, options.size())].duplicate(true)
+
+
+static func armor_total(wear: Dictionary) -> float:
+	if _rows.is_empty():
+		spec("_init")
+	var total := 0.0
+	for id: String in wear.values():
+		total += float(_protection.get(id, 0.0))
+	return total
 
 
 static func style(id: String, with_shield := false) -> String:
@@ -115,13 +148,42 @@ static func title(id: String) -> String:
 	return _names.get(id, "")
 
 
+static func tier(id: String) -> String:
+	spec(id)
+	return TIERS[_tiers.get(id,0)]
+
+
+static func note(id: String) -> String:
+	spec(id)
+	return _notes.get(id,"")
+
+
+## 在狭窄的行囊与试装栏先列出直接可比较的数值。完整说明保留操作、佩挂与工艺。
+static func summary(id: String) -> String:
+	var motion := style(id)
+	var label: String = CLASSES.get(motion,"")
+	if motion == "shield":
+		return "盾　·　格挡时按 %s 盾击" % Keys.caption("kick")
+	if motion == "arrows":
+		return "箭伤 %d%%　初速 %d%%" % [roundi(power(id)*100),roundi(velocity(id)*100)]
+	var text := "%s　速度 %d%%　伤害 %d%%" % [label,roundi(rate(id)*100),roundi(power(id)*100)]
+	if motion in ["bow","crossbow","throw"]:
+		text += "　初速 %d%%" % roundi(velocity(id)*100)
+	return text
+
+
 static func matches(id: String, query: String) -> bool:
 	var text := query.strip_edges().replace("　"," ").replace("\t"," ")
 	if text.is_empty():
 		return true
-	var search := "%s %s %s %s" % [title(id), id, description(id), model(id)]
+	var search := "%s %s %s %s %s %s %s %s T%d" % [title(id), id, description(id), model(id), note(id),
+			CLASSES.get(style(id),""), tier(id), _origins.get(id,""),_tiers.get(id,0)]
 	if kind(id) == "throw":
 		search += " 标枪 标枪袋"
+	if kind(id) == "arrows":
+		search += " 箭袋 箭矢 矢箙"
+	if kind(id) == "shield":
+		search += " 盾牌"
 	if thrust_only(id):
 		search += " 上下刺"
 	if primary(id):
@@ -133,6 +195,14 @@ static func matches(id: String, query: String) -> bool:
 	for token in text.split(" ", false):
 		if token in ["可配盾", "不可配盾"]:
 			if not primary(id) or accepts_shield(id) != (token == "可配盾"):
+				return false
+			continue
+		if token in ["可骑乘","限步战","架矛","骑枪冲刺"]:
+			if not primary(id):
+				return false
+			if token in ["可骑乘","限步战"] and mounted(id) != (token == "可骑乘"):
+				return false
+			if token == "架矛" and not spec(id).brace or token == "骑枪冲刺" and not spec(id).couch:
 				return false
 			continue
 		if search.findn(token) < 0:
@@ -179,6 +249,19 @@ static func power(id: String) -> float:
 	return float(spec(id).get("power", 1.0))
 
 
+static func velocity(id: String) -> float:
+	return float(spec(id).get("velocity", 1.0))
+
+
+## 箭袋与弓弩各调一次。投矛不读取同一携行栏里的备用箭袋。
+static func shot_speed(weapon: String, quiver: String) -> float:
+	return velocity(weapon) * (velocity(quiver) if kind(weapon) in ["bow", "crossbow"] else 1.0)
+
+
+static func ammo_power(weapon: String, quiver: String) -> float:
+	return power(quiver) if kind(weapon) in ["bow", "crossbow"] else 1.0
+
+
 static func tags(id: String) -> PackedStringArray:
 	var row := spec(id)
 	var out := PackedStringArray()
@@ -212,5 +295,9 @@ static func description(id: String) -> String:
 		body += "　配盾" + ("上下刺" if style(id, true) == "pole" else "单手剑")
 	if primary(id) and (not is_equal_approx(rate(id), 1.0) or not is_equal_approx(power(id), 1.0)):
 		body += "　速度 %d%%　伤害 %d%%" % [roundi(rate(id) * 100.0), roundi(power(id) * 100.0)]
+	if motion == "arrows" and not is_equal_approx(power(id), 1.0):
+		body += "　箭伤 %d%%" % roundi(power(id)*100.0)
+	if not is_equal_approx(velocity(id), 1.0):
+		body += "　初速 %d%%" % roundi(velocity(id)*100.0)
 	var labels := tags(id)
 	return body if labels.is_empty() else body + "　" + "、".join(labels)

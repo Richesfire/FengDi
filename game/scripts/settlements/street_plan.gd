@@ -2,6 +2,7 @@ extends RefCounted
 ## 每座聚落只在建造时绘制一次地块。所有坐标都是城心向东、向南的米数。
 ## 屋面范围用于排布，墙身和柱脚用于碰撞。门洞不放整块包围盒。
 const GOODS := preload("res://assets/city/street_goods.res")
+const Joinery := preload("res://scripts/settlements/town_joinery.gd")
 const WALL := "cn_yard_wall"
 const FENCE := "cn_fence"
 const WARD := "cn_ward_wall"
@@ -139,22 +140,38 @@ func pave(x: float, z: float, w: float, d: float, surface := SOIL) -> void:
 		courts.append(rect)
 
 
-## 只由靠近的聚落上传这一张图。分开存放夯土、墙脚和道路，避免路边插值出一圈亮线。
+## 只由靠近的聚落上传这一张图。RGB 为夯土、墙脚和道路，A 存落地的灯影。
 func paving() -> Image:
 	var resolution := 512 if extent<100. else (1024 if extent<500. else 2048)
-	var im := Image.create_empty(resolution,resolution,false,Image.FORMAT_RGB8)
+	var im := Image.create_empty(resolution,resolution,false,Image.FORMAT_RGBA8)
 	var pixels := resolution / (2.0 * extent)
 	for area in [[courts,Color(.62,0,0)],[squares,Color(.88,0,0)],
 			[lanes,Color(.85,0,.52)],[streets,Color(.92,0,1.)]]:
 		for box: Rect2 in area[0]:
 			_stamp(im,box,pixels,area[1])
+	var lights: Array[Vector2] = []
 	for part in parts:
+		if part.key=="cn_lantern":
+			lights.append(part.at)
+		elif part.key in Joinery.LIGHTS:
+			var spot: Vector3 = Joinery.LIGHTS[part.key]
+			for side: float in [-1.,1.]:
+				lights.append(part.at+Vector2(spot.x*side,spot.z).rotated(-part.yaw))
+		# 大城院墙在规划里有一根整段碰撞，避开逐块描边。角门两边仍保留车马通道。
+		if part.key.begins_with("cn_tree"):
+			_tree_shadow(im,(part.at+Vector2.ONE*extent)*pixels,pixels)
+		if part.size.x>=2. and part.size.z>0. and part.size.z<1. and (part.key=="" or part.key in [WALL,WARD,FENCE]):
+			var span := part.footprint()
+			_stamp(im,Rect2(part.at-span*.5,span).grow(.48),pixels,Color(.48,.64,0))
 		if part.size.x < 2.0 or part.size.z < 2.0:
 			continue
 		var size := part.footprint()
 		var box := Rect2(part.at - size * .5, size)
 		_stamp(im,box.grow(.75),pixels,Color(.69,.47,0))
 		_stamp(im,box.grow(.25),pixels,Color(.69,1,0))
+	# 最后写 A，门前的铺地、树荫不会抹掉灯影。灯光强度由日照统一调节。
+	for at in lights:
+		_lamp(im,(at+Vector2.ONE*extent)*pixels,pixels)
 	im.generate_mipmaps()
 	return im
 
@@ -164,4 +181,48 @@ func _stamp(im: Image, rect: Rect2, scale: float, ink: Color) -> void:
 	var b := Vector2i(((rect.end + Vector2.ONE * extent) * scale).round())
 	var box := Rect2i(a, b-a).intersection(Rect2i(Vector2i.ZERO,im.get_size()))
 	if box.has_area():
+		ink.a = 0.
 		im.fill_rect(box,ink)
+
+
+## 宫城、御道在里坊之后排定，树和灯直接沿用已落位的实例坐标，不另算一遍布点。
+static func landmarks(im: Image, center: Vector2, radius: float, instances: Dictionary) -> void:
+	var pixels := im.get_width()/(2.*radius)
+	var origin := Vector2.ONE*radius-center
+	for key: String in ["cn_tree_city_huai","cn_tree_city_liu","cn_lantern"]:
+		for pose: Transform3D in instances.get(key,[]):
+			var at := Vector2(pose.origin.x,pose.origin.z)+origin
+			# 坊内树、灯已烘过。只补御街、宫院和两市的专门构件。
+			var p := at-Vector2.ONE*radius
+			if absf(p.x)>30. and not (p.y< -118. and absf(p.x)<322.) and not (absf(absf(p.x)-750.)<128. and absf(p.y-150.)<128.):
+				continue
+			if key=="cn_lantern":
+				_lamp(im,at*pixels,pixels)
+			else:
+				_tree_shadow(im,at*pixels,pixels)
+	im.generate_mipmaps()
+
+
+static func _tree_shadow(im: Image, center: Vector2, pixels: float) -> void:
+	_falloff(im,center,pixels*2.85,false)
+
+
+static func _lamp(im: Image, center: Vector2, pixels: float) -> void:
+	_falloff(im,center,pixels*5.2,true)
+
+
+static func _falloff(im: Image, center: Vector2, radius: float, lamp: bool) -> void:
+	var limit := im.get_width()
+	var low := Vector2i((center-Vector2.ONE*radius).floor()).maxi(0)
+	var high := Vector2i((center+Vector2.ONE*radius).ceil()).mini(limit)
+	for y in range(low.y,high.y):
+		for x in range(low.x,high.x):
+			var relative := Vector2(x+.5,y+.5).distance_squared_to(center)/(radius*radius)
+			if relative<1.:
+				var ink := im.get_pixel(x,y)
+				if lamp:
+					# 留出 1.0 给旧 RGB 贴图默认的无效 A 通道。
+					ink.a = maxf(ink.a,.92*(1.-relative)*(1.-relative)/(1.+4.1*relative))
+				else:
+					ink.g = maxf(ink.g,.90*(1.-relative)*(1.-relative))
+				im.set_pixel(x,y,ink)

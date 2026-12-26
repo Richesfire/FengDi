@@ -2,6 +2,7 @@ extends Control
 ## 演武的兵器目录。搜索和行装铺共用匹配规则，输入时不把字母传给角色或时间轴。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Profile := preload("res://action/scripts/carry_profile.gd")
+const Art := preload("res://scripts/ui/common/equipment_art.gd")
 signal picked(id: String)
 var query := LineEdit.new()
 var results := ItemList.new()
@@ -39,7 +40,7 @@ func _ready() -> void:
 	_count = Ink.label(_panel, "", 16, Ink.MUTED, "body", HORIZONTAL_ALIGNMENT_RIGHT)
 	_panel.add_child(query)
 	query.name = "WeaponQuery"
-	query.placeholder_text = "兵器名、编号或标签，用空格组合"
+	query.placeholder_text = "名称、阶位、标签，如「四阶 架矛」"
 	query.clear_button_enabled = true
 	query.add_theme_font_override("font", Ink.font())
 	query.add_theme_color_override("font_color", Ink.PAPER)
@@ -76,7 +77,7 @@ func _ready() -> void:
 
 func _layout() -> void:
 	var k := clampf(minf(size.x / 1280.0, size.y / 720.0), 0.68, 2.4)
-	var w := minf(475.0 * k, size.x - 28.0)
+	var w := minf(505.0 * k, size.x - 28.0)
 	var h := minf(576.0 * k, size.y - 26.0)
 	var pad := 23.0 * k
 	var width := w - pad * 2.0
@@ -88,12 +89,13 @@ func _layout() -> void:
 	Ink.at(_count,pad+width*0.55,8*k,width*0.45,54*k)
 	Ink.at(query,pad,67*k,width,maxf(35.0,43*k))
 	var top := query.get_rect().end.y + 12*k
-	var bottom := h - 115*k
+	var bottom := h - 135*k
 	Ink.at(results,pad,top,width,bottom-top)
 	Ink.at(_empty,pad,top,width,bottom-top)
-	Ink.at(_detail,pad,bottom+5*k,width,58*k)
+	Ink.at(_detail,pad,bottom+5*k,width,80*k)
 	Ink.at(_hint,pad,h-48*k,width,42*k)
-	results.add_theme_constant_override("v_separation", maxi(8, roundi(14*k)))
+	results.fixed_icon_size = Vector2i.ONE * maxi(23,roundi(36*k))
+	results.add_theme_constant_override("v_separation", maxi(5, roundi(7*k)))
 
 
 func open() -> void:
@@ -112,8 +114,9 @@ func _filter(words: String) -> void:
 	_detail.text = ""
 	_detail.tooltip_text = ""
 	for id: String in _keys:
-		var i := results.add_item(Profile.title(id) + "　·　" + id)
-		results.set_item_tooltip(i, Profile.description(id))
+		var label := "%s　 %s　·　%s" % [Profile.tier(id),Profile.title(id),Profile.CLASSES.get(Profile.style(id),"")]
+		var i := results.add_item(label,Art.texture(id))
+		results.set_item_tooltip(i, id + "\n" + Profile.description(id))
 	_at = -1
 	if not _keys.is_empty():
 		_move(0)
@@ -123,8 +126,9 @@ func _move(index: int) -> void:
 	if _keys.is_empty():
 		return
 	_at = posmod(index, _keys.size())
-	_detail.text = Profile.description(_keys[_at])
-	_detail.tooltip_text = _detail.text
+	var id := _keys[_at]
+	_detail.text = Profile.summary(id) + "\n" + (Profile.note(id) if Profile.note(id) != "" else Profile.description(id))
+	_detail.tooltip_text = id + "\n" + Profile.description(id)
 	results.select(_at)
 	results.ensure_current_is_visible()
 

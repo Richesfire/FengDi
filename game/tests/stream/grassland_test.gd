@@ -45,19 +45,47 @@ func _cover(grass: Grass,field: Field) -> Dictionary:
 		var patch: Dictionary = grass._patches[key]
 		var descriptor := []
 		for group in patch.groups:
-			var mm: MultiMesh = group[0]
+			var mm: MultiMesh = group.node.multimesh
 			var name := mm.mesh.resource_name
 			batches += 1
 			count += mm.instance_count
 			visible += mm.visible_instance_count
 			totals[name] = totals.get(name,0)+mm.instance_count
-			descriptor.append([name,mm.instance_count,group[1]])
+			descriptor.append([name,mm.instance_count,group.counts])
 		signatures[key] = descriptor
 	elapsed.sort()
 	print("[草本] 预热帧 ",elapsed.size()," 地格 ",grass._patches.size()," 批 ",batches," 实例 ",count," 可见前缀 ",visible,
 			" 耗时中位 / 峰值 μs ",elapsed[elapsed.size()>>1]," / ",elapsed[-1]," 草种 ",totals)
 	_check(elapsed.size()<1500 and grass._patches.size()<62,"小格数量有界且能加载完成")
 	return {"signatures":signatures,"count":count,"forms":totals.size(),"visible":visible}
+
+
+func _check_shadows(grass: Grass,field: Field) -> void:
+	var initial := {}
+	for quality in [1,2,0,1]:
+		grass.update(field,Vector2.ZERO,field.global_position.y+field.elevation+1.75,quality)
+		var proxies := 0
+		var originals := 0
+		var valid := true
+		for patch: Dictionary in grass._patches.values():
+			for group: Dictionary in patch.groups:
+				var node: MultiMeshInstance3D = group.node
+				var proxy: MultiMeshInstance3D = group.shadow
+				valid = valid and node.get_child_count()==int(proxy!=null)
+				if node.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					originals += 1
+				if proxy==null:
+					continue
+				if not initial.has(node):
+					initial[node] = proxy
+				valid = valid and initial[node]==proxy and group.data.is_empty()
+				valid = valid and proxy.multimesh.instance_count==node.multimesh.instance_count
+				valid = valid and proxy.multimesh.mesh.surface_get_array_index_len(0)<=14*3
+				valid = valid and proxy.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				if proxy.visible:
+					proxies += 1
+		_check(valid,"切档复用同一批草影与落点，精简投影每丛不超过 14 个三角面")
+		_check((proxies>0)==(quality==1) and (originals>0)==(quality==2),"静止换档不重复投影，流畅档无草影")
 
 
 func _run() -> void:
@@ -77,6 +105,27 @@ func _run() -> void:
 			var near := lib.get_item_mesh(id-8).surface_get_arrays(0)
 			_check(a[Mesh.ARRAY_INDEX].size()<=near[Mesh.ARRAY_INDEX].size(),"中景面数不多于原型")
 		_check(a[Mesh.ARRAY_VERTEX].size()==a[Mesh.ARRAY_COLOR].size() and a[Mesh.ARRAY_INDEX].size()<=3*350,"低模顶点色与预算")
+		var runtime := Grass._clump_mesh(id)
+		var geometry := runtime.surface_get_arrays(0)
+		var vertices: PackedVector3Array = geometry[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = geometry[Mesh.ARRAY_INDEX]
+		var uv: PackedVector2Array = geometry[Mesh.ARRAY_TEX_UV]
+		_check(runtime.get_surface_count()==1 and indices.size()<=3*350,"装配后各草种仍在面数和表面预算内")
+		_check(vertices.size()==uv.size() and vertices.size()==geometry[Mesh.ARRAY_NORMAL].size()
+				and vertices.size()==geometry[Mesh.ARRAY_COLOR].size(),"装配后顶点通道对齐")
+		if id>=8:
+			_check(indices.size()<=Grass._clump_mesh(id-8).surface_get_array_index_len(0),"装配后中景仍可减面")
+		if id%8!=Grass.Form.FORB:
+			var valid := true
+			var fronds := 0
+			for k in range(0,indices.size(),3):
+				var page := floori(uv[indices[k]].x)
+				if page<2:
+					continue
+				fronds += 1
+				valid = valid and page<=5 and page==floori(uv[indices[k+1]].x) and page==floori(uv[indices[k+2]].x)
+			_check(valid and fronds>0,"分蘖图集不能跨格插值")
+		_check(m.surface_get_array_len(0)==a[Mesh.ARRAY_VERTEX].size(),"变体不改动原型")
 	var data := PackedFloat32Array()
 	Grass._write(data,Vector3(3,9,-13),.11,-.25,1.7,.8,.54,.31,1.,.62,63.)
 	_check(data.size()==16 and data[3]==3 and data[7]==9 and data[11]==-13 and data[15]==63,"实例打包与行列顺序")
@@ -92,10 +141,12 @@ func _run() -> void:
 	grass.reset(field,WEST)
 	var first := _cover(grass,field)
 	_check(first.count>0 and first.forms>=2 and first.visible<first.count,"平原混簇，远处逐级缩小可见前缀")
+	_check_shadows(grass,field)
 	grass.reset(field,WEST)
 	await process_frame
 	var second := _cover(grass,field)
 	_check(first.signatures==second.signatures,"同一位置重载不改变物种与分级")
+	_check_shadows(grass,field)
 	grass.update(field,Vector2.ZERO,field.elevation+275.)
 	await process_frame
 	_check(grass._patches.is_empty() and grass._pending.is_empty() and field.get_child_count()==0,"高空释放草本批次")

@@ -679,7 +679,7 @@ func _set_filter(key: String) -> void:
 
 
 func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
-	if id.begins_with("misc_"):
+	if id.begins_with("misc_") and not Art.Goods.has_animation(id):
 		var bale := _layer(parent,x,y,side,side)
 		bale.draw.connect(func():
 			bale.draw_set_transform(Vector2.ONE*side*.5,-.56,Vector2.ONE*float(side)/40.0)
@@ -713,7 +713,8 @@ func _icon(parent: Control, id: String, x: int, y: int, side: int) -> void:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 狭长武器的原缩略图留白很多，沿对角线摆放，仅放大图标的短边。
 	var kind := Profile.kind(id)
-	if kind in ["throw", "arrows", "side", "back", "bow"]:
+	if not (Art.QinWeapons.has_animation(Profile.model(id)) or Art.LegacyWeapons.has_animation(Profile.model(id))) \
+			and kind in ["throw", "arrows", "side", "back", "bow"]:
 		icon.pivot_offset = Vector2.ONE * side * .5
 		icon.rotation_degrees = -40.0 if kind == "bow" else 40.0
 		icon.scale = Vector2(1.38, 2.1) if kind == "bow" else Vector2(3.6 if kind == "throw" else 1.8, 1.22)

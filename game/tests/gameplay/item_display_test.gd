@@ -144,4 +144,5 @@ func _run() -> void:
 	await _tap(KEY_ESCAPE)
 	check(gear.snapshot()==before,"查看不改变实装")
 	print("[物品界面] ",_checks," 项，失败 ",_errors)
+	print("[物品界面] ", "PASS" if _errors==0 else "FAIL")
 	quit(1 if _errors else 0)

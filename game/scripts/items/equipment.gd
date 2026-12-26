@@ -239,8 +239,11 @@ static func _item_row(r: Dictionary, id: String, kind: String) -> Dictionary:
 		"price": int(r.get("price", 0)),
 		"strength": int(r.get("strength", 0)),
 	}
-	if kind == "misc":
+	if kind == "misc" or r.has("description"):
 		row["description"] = str(r.get("description", ""))
+	for key in ["origin", "category"]:
+		if r.has(key):
+			row[key] = str(r[key])
 	if kind == _WEAPON and r.get("combat") is Dictionary:
 		row["combat"] = r.combat.duplicate(true)
 	return row

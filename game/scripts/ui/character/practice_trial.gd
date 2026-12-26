@@ -1,4 +1,5 @@
 extends Control
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const Keys := preload("res://scripts/input/bindings.gd")
 ## 演武校场。每轮一套临时行囊、角色与独立物理世界，不接触战役或存读档。
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
@@ -268,6 +269,7 @@ func _drop_hand() -> void:
 	piece.slot = slot
 	_pieces[key] = piece
 	_drops.display(key, id, Vector2(point.x, point.z),piece.left)
+	Sounds.at(hero, "gear", 4.0)
 	_apply(false)
 	_notify("已放下" + Profile.title(id))
 
@@ -285,6 +287,7 @@ func _pickup() -> bool:
 		return true
 	if Profile.kind(piece.id) == "shield" and not gear.shield_ready():
 		gear.select_extra(piece.id)
+	Sounds.at(hero, "gear", 2.0)
 	_drops.models[key].queue_free()
 	_drops.models.erase(key)
 	_pieces.erase(key)

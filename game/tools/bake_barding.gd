@@ -1,7 +1,7 @@
 extends SceneTree
-## 两套马甲分别合成单表面，按骨名重排到游戏栗马，共用人物札甲的漆革图集。
+## 六套马甲分别合成单表面，按骨名重排到游戏栗马，共用人物札甲的漆革图集。
 const BASE := preload("res://action/assets/models/horse.glb")
-const IDS := ["ma_bard_t2", "ma_bard_t4"]
+const IDS := ["ma_bard_t1", "ma_bard_t2", "ma_bard_t3", "ma_bard_t4", "ma_bard_t5", "ma_bard_t6"]
 var _issues := 0
 
 
@@ -38,8 +38,17 @@ func _piece(obj: MeshInstance3D, rig: Skeleton3D, original: Skeleton3D, order: D
 			or weights.size() != bones.size() or p.size() < 100 or a[Mesh.ARRAY_INDEX] == null:
 		_check(false, id + " 坐标、切线、三角形或权重不完整")
 		return null
+	if a[Mesh.ARRAY_TEX_UV2] == null or a[Mesh.ARRAY_TEX_UV2].size() != p.size():
+		_check(false, id + " 缺少 FD_Drape 挂甲坐标")
+		return null
+	var hinges: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var free_length := 0.0
 	var used := {}
 	for i in p.size():
+		var tag := hinges[i]
+		_check(tag.is_finite() and absf(tag.x) <= 4.001 and absf(tag.x - roundf(tag.x)) < .001 \
+				and tag.y >= -.001 and tag.y <= .8, id + " 挂甲区域或垂长错误")
+		free_length = maxf(free_length, tag.y)
 		var total := .0
 		for k in 4:
 			var t := i * 4 + k
@@ -48,6 +57,7 @@ func _piece(obj: MeshInstance3D, rig: Skeleton3D, original: Skeleton3D, order: D
 			if weights[t] > .01:
 				used[bones[t]] = true
 		_check(p[i].is_finite() and absf(total - 1.0) < .001, id + " 顶点权重错误")
+	_check(free_length >= .10, id + " 缺少可动下缘")
 	_check(used.size() > 10, id + " 颈胸或马腹未绑到分段骨骼")
 	a[Mesh.ARRAY_BONES] = bones
 	var importer := ImporterMesh.new()
@@ -63,6 +73,7 @@ func _piece(obj: MeshInstance3D, rig: Skeleton3D, original: Skeleton3D, order: D
 	mesh.resource_name = id
 	_check(mesh.get_aabb().size.x < 1.0 and mesh.get_aabb().size.z > 1.8 and mesh.get_aabb().size.y > .85, id + " 马甲尺寸异常")
 	mesh.set_meta(&"lod_faces", lods)
+	mesh.set_meta(&"free_length", free_length)
 	print("[马甲] ", id, " 有效骨 ", used.size(), " 三角 ", a[Mesh.ARRAY_INDEX].size() / 3, " 细节分档 ", lods)
 	return mesh
 
@@ -106,7 +117,7 @@ func _initialize() -> void:
 			meshes.create_item(number)
 			meshes.set_item_name(number, id)
 			meshes.set_item_mesh(number, mesh)
-	_check(meshes.get_item_list().size() == 2, "两套马甲必须一起导出")
+	_check(meshes.get_item_list().size() == IDS.size(), "六套马甲必须一起导出")
 	if _issues == 0:
 		DirAccess.make_dir_recursive_absolute(args[1])
 		_check(ResourceSaver.save(meshes, args[1].path_join("ma_barding.res"), ResourceSaver.FLAG_COMPRESS) == OK, "写入失败")

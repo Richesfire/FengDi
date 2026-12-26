@@ -4,16 +4,29 @@ const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
 const Gear := preload("res://scripts/world/world_gear.gd")
 const Profile := Gear.Profile
+const Categories := preload("res://scripts/items/item_categories.gd")
+const Art := preload("res://scripts/ui/common/equipment_art.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
 const HEADERS := {"type":"类型","name":"名称","quantity":"数量","price":"价值"}
 const MID := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const GREEN := Color("a8da98")
 const RED := Color("ff9884")
-const WIDTH := 232
+const WIDTH := 238
 var book
 var _anchor: Control
 var _modal: Control
+
+
+## 按实际字体测宽，避免窄列里把相同前缀的兵器截成同一个名字。
+static func fitted_size(text: String, width: int, preferred: int, face := "body") -> int:
+	if text.length() * preferred <= width - 3:
+		return preferred
+	var font := Ink.font(face)
+	var px := preferred
+	while px > 11 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width - 2:
+		px -= 1
+	return px
 
 
 ## 箭头留在清单内侧，表头和内容使用同一组边界。
@@ -121,6 +134,18 @@ func _show_card(row: Control, data: Callable, edge: float, left: bool) -> void:
 
 static func icon(owner, parent: Control, id: String, title: String, x: int, y: int, side: int) -> void:
 	if owner._gear.table.has_item(id):
+		# 原图按物件构图，不再把所有货物都画成一个布卷。
+		if id.begins_with("misc_"):
+			var texture := Art.texture(id)
+			if texture:
+				var image := TextureRect.new()
+				image.texture = texture
+				image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				parent.add_child(image)
+				Ink.at(image,x,y,side,side)
+				return
 		owner._icon(parent,id,x,y,side)
 		return
 	var seal: Control = owner._layer(parent,x,y,side,side)
@@ -150,14 +175,14 @@ func _equipped(item: Dictionary) -> Dictionary:
 		slot = ""
 		for key: String in Gear.SLOTS:
 			var held: String = gear.hero.equip.get(key,"")
-			if held!="" and Profile.kind(held)==Profile.kind(item.id):
+			if held!="" and Profile.style(held)==Profile.style(item.id):
 				slot = key
 				break
 	var old: String = gear.hero.equip.get(slot,"")
 	if old.is_empty() or (old==item.id and Profile.capacity(old)==0):
 		return {}
 	return {"gear":gear,"id":old,"title":gear.display_name(old),"left":gear.slot_count(slot),"worn":true,
-			"price":gear.price(old),"origin":"当前装备","note":""}
+			"price":gear.price(old),"origin":"当前装备","note":"","slot":slot}
 
 
 func _stats(item: Dictionary) -> Dictionary:
@@ -176,12 +201,42 @@ func _stats(item: Dictionary) -> Dictionary:
 		if Profile.primary(id):
 			values["伤害倍率"] = roundi(Profile.power(id)*100)
 			values["速度倍率"] = roundi(Profile.rate(id)*100)
+		var kind := Profile.style(id)
+		if kind == "arrows":
+			values["箭伤倍率"] = roundi(Profile.power(id)*100)
+		if kind in ["bow","crossbow","throw","arrows"]:
+			values["初速倍率"] = roundi(Profile.velocity(id)*100)
 		if Profile.capacity(id)>0:
-			values["余量"] = item.left
+			values["余量"] = item.left if item.left >= 0 else Profile.capacity(id)
 	if row.kind!="misc" and row.slot!=Gear.Equip.MOUNT_SLOT:
 		values["力量需求"] = row.strength
 	values["重量" if row.slot==Gear.Equip.MOUNT_SLOT else "负重"] = gear.piece_weight(id,item.left)
 	return values
+
+
+## 数值单列着色，文字保留招式、操作、材质与配置表中的独立说明。
+static func _note_text(item: Dictionary, row: Dictionary) -> String:
+	var notes := PackedStringArray()
+	var id := str(item.id)
+	if row.get("kind", "") == "weapon":
+		var actions := PackedStringArray()
+		for part: String in Profile.description(id).split("　", false):
+			if part.ends_with("%") and part.get_slice(" ",0) in ["速度","伤害","初速","箭伤"]:
+				continue
+			if part.begins_with("每袋 ") and Profile.capacity(id)>0:
+				continue
+			actions.append(part)
+		if not actions.is_empty():
+			notes.append("　".join(actions))
+	var description := str(row.get("description", ""))
+	if description != "":
+		notes.append(description)
+	if row.get("slot", "") == Gear.Equip.MOUNT_SLOT:
+		notes.append("穿上后由坐骑负担。")
+	var extra := str(item.get("note", ""))
+	if extra != "" and not notes.has(extra):
+		notes.append(extra)
+	return "\n".join(notes)
 
 
 func _card(parent: Control, item: Dictionary, other: Dictionary) -> Panel:
@@ -196,10 +251,15 @@ func _card(parent: Control, item: Dictionary, other: Dictionary) -> Panel:
 	frame.shadow_color = Color("07070588")
 	card.add_theme_stylebox_override("panel",frame)
 	var line := str(item.origin)
-	if not row.is_empty() and row.kind!="misc":
-		line += "  ·  "+book.TIER[row.tier]
-	book._label(card,line,9,8,WIDTH-18,22,14,Ink.MUTED,MID)
-	book._label(card,item.title,5,31,WIDTH-10,32,23,Ink.GOLD,MID)
+	if not row.is_empty():
+		if row.kind == "misc":
+			line += "  ·  " + Categories.NAMES[Categories.of(gear,id)]
+		else:
+			var kind := str(Profile.CLASSES.get(Profile.style(id),"")) if row.kind == "weapon" else str(Gear.LABELS[row.slot])
+			line += "  ·  " + kind + "  ·  " + book.TIER[row.tier]
+	book._label(card,line,9,8,WIDTH-18,22,fitted_size(line,WIDTH-18,14),Ink.MUTED,MID)
+	var title: Label = book._label(card,item.title,5,31,WIDTH-10,32,fitted_size(item.title,WIDTH-10,23,"script"),Ink.GOLD,MID)
+	title.add_theme_font_override("font",Ink.font("script"))
 	book._rect(card,15,69,WIDTH-30,73,Color("0c100f"))
 	icon(book,card,id,item.title,(WIDTH-66)/2,72,66)
 	book._label(card,("市价" if item.get("worn",false) else "价值")+"　%d 钱"%item.price,10,145,WIDTH-20,28,16,Ink.GOLD,MID)
@@ -224,11 +284,7 @@ func _card(parent: Control, item: Dictionary, other: Dictionary) -> Panel:
 		book._label(card,key,19,y,86,25,15,Ink.MUTED)
 		book._label(card,text,102,y,WIDTH-121,25,16,tone,RIGHT)
 		y += 25
-	var note: String = item.note
-	if not row.is_empty():
-		var extra := gear.effect_text(id) if row.kind!="armor" else "由坐骑负担" if row.slot==Gear.Equip.MOUNT_SLOT else ""
-		if extra!="":
-			note = extra+("\n" if note!="" else "")+note
+	var note := _note_text(item,row)
 	if note!="":
 		var info: Label = book._note(card,note,17,y+8,WIDTH-34,24,14,Ink.TEXT)
 		info.add_theme_constant_override("line_spacing",2)
@@ -237,7 +293,8 @@ func _card(parent: Control, item: Dictionary, other: Dictionary) -> Panel:
 		var bounds := font.get_multiline_string_size(note,HORIZONTAL_ALIGNMENT_LEFT,WIDTH-36,14,-1,
 				TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
 		var lines := ceili(bounds.y/font.get_height(14))
-		info.size.y = ceili(bounds.y)+2*lines+4
+		lines = maxi(lines, info.get_line_count())
+		info.size.y = ceili(maxf(bounds.y,lines*font.get_height(14)))+2*lines+4
 		y += int(info.size.y)+10
 	card.size = Vector2(WIDTH,y+15)
 	return card
@@ -264,7 +321,7 @@ func enlarge(item: Dictionary) -> void:
 	var close: Button = book._button(board,"CloseInspect","关闭  Esc",705,14,106,38,close_preview)
 	UI.open_button(close,false,18)
 	var card := _card(board,item,{})
-	card.position = Vector2(556,(624-card.size.y)*.5)
+	card.position = Vector2(552,clampf((624-card.size.y)*.5,56,612-card.size.y))
 	var id: String = item.id
 	var gear: Gear = item.gear
 	var slot := gear.slot(id)
@@ -282,14 +339,16 @@ func enlarge(item: Dictionary) -> void:
 		else:
 			var dest := gear.destination(id)
 			if item.get("worn",false) and gear.worn(id):
-				dest = gear.equipped_slot(id)
+				dest = str(item.get("slot", ""))
+				if gear.hero.equip.get(dest,"") != id:
+					dest = gear.equipped_slot(id)
 			if dest.is_empty():
 				dest = Gear.SLOTS[0]
 			kit[dest] = id
 			book.fit_model(model,kit,id,gear,dest,item.left)
 		book._label(board,"按住左键拖动旋转",20,569,505,36,16,Ink.MUTED,MID)
 	elif gear.table.has_item(id):
-		book._icon(board,id,110,143,320)
+		icon(book,board,id,item.title,110,143,320)
 	else:
 		icon(book,board,id,item.title,142,175,248)
 	veil.gui_input.connect(func(event):

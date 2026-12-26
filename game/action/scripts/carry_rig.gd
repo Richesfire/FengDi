@@ -8,6 +8,8 @@ const IAS_OFF := preload("res://action/animations/ias_off.res")
 const LONG := preload("res://action/scenes/weapon.tscn")
 const ARROW := preload("res://action/animations/fd_arrow.res")
 const STRING := preload("res://action/animations/fd_string.res")
+# 新弓的局部 +X 指向上弭。箭杆搭在食指上方，向弓把侧边让出把芯、绕绳和箭杆半径。
+const ARROW_PASS := Vector3(.050, 0, -.026)
 const BOW_BODIES := {
 	"w_bow_t1": preload("res://action/animations/fd_bow_t1.res"),
 	"w_bow_t2": preload("res://action/animations/fd_bow_t2.res"),
@@ -37,11 +39,11 @@ var free_hands := Vector2.ONE
 var _reins := Vector2.ZERO
 var _body: MeshInstance3D
 var _place := "waist"
+var _quiver_id := ""
 var _off := ""
 var _owner: CharacterBody3D
 var _guard: Shield
 var transferring_main := false
-const GREAT_SWORD := "w_greatsword_t1"
 # IAS 的 MCH · 掌内定位.L 在 LeftHand 骨空间的位置（米）。
 const LEFT_PALM := Vector3(0, -0.00297127, 0.0321129)
 var _pole_grip: Node3D
@@ -90,7 +92,13 @@ func setup(sk: Skeleton3D, actor: CharacterBody3D = null) -> void:
 static func in_hand(id: String) -> Transform3D:
 	var library: AnimationLibrary = preload("res://action/animations/ias_refined.res")
 	var grips: Dictionary = library.get_meta(&"grip_offsets", {})
-	return grips.get(Profile.model(id), Transform3D.IDENTITY)
+	var model := Profile.model(id)
+	if id.is_empty() or grips.has(model):
+		return grips.get(model, Transform3D.IDENTITY)
+	# 同一动作可配不同外形。源模型指定沿用哪一份 IAS 校准及该模型自身的掌内偏移。
+	var prop := mesh_for(id)
+	var base: Transform3D = grips.get(prop.get_meta(&"grip_source", model), Transform3D.IDENTITY)
+	return base.translated_local(prop.get_meta(&"grip_adjust", Vector3.ZERO))
 
 
 static func mesh_for(id: String) -> ArrayMesh:
@@ -101,6 +109,19 @@ static func mesh_for(id: String) -> ArrayMesh:
 		else:
 			_meshes[id] = IAS_OFF if Profile.kind(id) == "shield" else IAS_SIDE
 	return _meshes[id]
+
+
+## 新箭袋内嵌与袋里羽色、箭镞一致的单支箭。旧袋和无箭时仍用原通用箭。
+static func missile_for(id: String) -> ArrayMesh:
+	if id.is_empty() or Profile.kind(id) != "arrows":
+		return ARROW
+	return mesh_for(id).get_meta(&"missile", ARROW) as ArrayMesh
+
+
+func select_missile(id: String) -> void:
+	_quiver_id = id
+	if fetched:
+		(fetched as MeshInstance3D).mesh = missile_for(id)
 
 
 static func _make(id: String) -> Node3D:
@@ -125,21 +146,26 @@ func hand(left := false) -> Vector3:
 
 
 func draw_string(id: String, amount: float) -> void:
-	if not parts.has(id) or not BOW_BODIES.has(Profile.model(id)):
+	if not parts.has(id) or Profile.kind(id) != "bow":
+		return
+	var rest := mesh_for(id)
+	var frame: ArrayMesh = rest.get_meta(&"frame") if rest.has_meta(&"frame") else BOW_BODIES.get(Profile.model(id))
+	if not frame:
 		return
 	var body := parts[id] as MeshInstance3D
+	var arrow_pass := ARROW_PASS if rest.has_meta(&"nocks") else Vector3.ZERO
 	if amount <= 0.0:
-		body.mesh = mesh_for(id)
+		body.mesh = rest
 		for child in body.get_children():
 			child.visible = false
 		if fetched.visible:
 			var right := _sk.get_bone_global_pose(_sockets[HAND].bone_idx)
 			var left := _sk.get_bone_global_pose(_sockets["LeftHand"].bone_idx)
-			_nock(right.affine_inverse() * (left * body.position))
+			_nock(right.affine_inverse() * (left * (body.transform * arrow_pass)))
 		else:
 			fetched.transform = Transform3D.IDENTITY
 		return
-	body.mesh = BOW_BODIES[Profile.model(id)]
+	body.mesh = frame
 	while body.get_child_count() < 2:
 		var line := MeshInstance3D.new()
 		line.mesh = STRING
@@ -148,16 +174,18 @@ func draw_string(id: String, amount: float) -> void:
 	# 用本次骨骼求值的结果。BoneAttachment3D 此时仍可能保留上一帧的挂点。
 	var palm := _sk.get_bone_global_pose(_sockets[HAND].bone_idx)
 	var bow := _sk.get_bone_global_pose(_sockets["LeftHand"].bone_idx) * body.transform
-	var end := (bow.affine_inverse() * palm.origin) * amount
+	var nocks: PackedVector3Array = rest.get_meta(&"nocks", PackedVector3Array())
+	var middle := (nocks[0] + nocks[1]) * .5 if nocks.size() == 2 else Vector3.ZERO
+	var end := middle.lerp(bow.affine_inverse() * palm.origin, amount)
 	for i in 2:
 		var line := body.get_child(i) as MeshInstance3D
 		line.visible = true
-		var start := Vector3.RIGHT * (body.mesh.get_aabb().end.x if i == 0 else body.mesh.get_aabb().position.x)
+		var start := nocks[i] if nocks.size() == 2 else Vector3.RIGHT * (body.mesh.get_aabb().end.x if i == 0 else body.mesh.get_aabb().position.x)
 		var axis := end - start
 		var basis := Basis(Quaternion(Vector3.RIGHT, axis.normalized()))
 		basis.x *= axis.length()
 		line.transform = Transform3D(basis, start)
-	_nock(palm.affine_inverse() * bow.origin)
+	_nock(palm.affine_inverse() * (bow * arrow_pass))
 
 
 func _nock(direction: Vector3) -> void:
@@ -194,28 +222,34 @@ func guide_arrow(id: String, palm: Transform3D, seconds: float) -> void:
 
 ## 横弩未上弦时弦在弓臂两端之间。装填过程中先拉弦、后放矢。
 func crossbow(id: String, loaded: bool, progress := 0.0) -> void:
-	if not parts.has(id) or Profile.model(id) != "w_crossbow_t1":
+	if not parts.has(id) or Profile.kind(id) != "crossbow":
+		return
+	var rest := mesh_for(id)
+	if not rest.has_meta(&"frame") and Profile.model(id) != "w_crossbow_t1":
 		return
 	var body := parts[id] as MeshInstance3D
-	body.mesh = preload("res://action/animations/fd_crossbow_frame.res")
+	body.mesh = rest.get_meta(&"frame", preload("res://action/animations/fd_crossbow_frame.res"))
 	while body.get_child_count() < 3:
 		var part := MeshInstance3D.new()
 		part.mesh = STRING if body.get_child_count() < 2 else ARROW
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		body.add_child(part)
 	var tension := 1.0 if loaded else smoothstep(0.22, 0.53, progress)
-	var latch := Vector3(lerpf(0.315, 0.008, tension), 0, 0.099)
+	var nocks: PackedVector3Array = rest.get_meta(&"nocks", PackedVector3Array())
+	var middle := (nocks[0] + nocks[1]) * .5 if nocks.size() == 2 else Vector3(.315, 0, .099)
+	var latch := middle.lerp(Vector3(.008, 0, .099), tension)
 	for side in 2:
 		var line := body.get_child(side) as MeshInstance3D
-		var start := Vector3(0.315, -0.451 if side == 0 else 0.451, 0.094)
+		var start := nocks[side] if nocks.size() == 2 else Vector3(0.315, -0.451 if side == 0 else 0.451, 0.094)
 		var axis := latch - start
 		var q := Basis(Quaternion(Vector3.RIGHT, axis.normalized()))
 		q.x *= axis.length()
 		line.transform = Transform3D(q, start)
 	var bolt := body.get_child(2) as MeshInstance3D
 	bolt.visible = loaded or progress > 0.81
-	bolt.scale = Vector3(Flight.length_scale(ARROW, "crossbow"), 1, 1)
-	bolt.position = Flight.bolt_offset(ARROW)
+	bolt.mesh = (fetched as MeshInstance3D).mesh
+	bolt.scale = Vector3(Flight.length_scale(bolt.mesh, "crossbow"), 1, 1)
+	bolt.position = Flight.bolt_offset(bolt.mesh)
 
 
 func _frame(bone: String, point: Vector3, axis: Vector3, normal := Vector3.UP) -> Transform3D:
@@ -393,6 +427,15 @@ func _ties(id: String, n: int) -> void:
 
 func present(items: Array, main: String, off: String, place: String, smooth := false) -> void:
 	_place = place
+	# 战役会显式指定所选箭袋，野战和演武只带一种。移除末袋后恢复通用箭。
+	if _quiver_id.is_empty() or _quiver_id not in items:
+		var arrows := ""
+		for item: String in items:
+			if Profile.kind(item) == "arrows":
+				arrows = item
+				break
+		if _quiver_id != arrows:
+			select_missile(arrows)
 	_pack_cases(items)
 	for id: String in parts.keys():
 		if id not in items:
@@ -438,7 +481,7 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 		sync_pole()
 	elif _sk.skeleton_updated.is_connected(sync_pole):
 		_sk.skeleton_updated.disconnect(sync_pole)
-	_sword = parts.get(main) if main != "" and Profile.model(main) == GREAT_SWORD else null
+	_sword = parts.get(main) if main != "" and Profile.style(main, off != "") == "back" else null
 	if _sword:
 		_home_grip = in_hand(main)
 		if not _sk.skeleton_updated.is_connected(_align_sword):
@@ -561,16 +604,16 @@ func bind_blade(id: String, off: String, area: Area3D) -> void:
 	if is_instance_valid(_blade_root):
 		_blade_root.transform = _blade_rest
 		_blade_root = null
-	if (_sword and parts.get(id) == _sword) or (_pole and parts.get(id) == _pole):
+	var hand := Profile.style(id, off != "")
+	if hand in ["side", "back", "pole", "lance", "polearm"] and parts.has(id):
 		_blade_root = area.get_parent() as Node3D
 		_blade_rest = _blade_root.transform
-		_blade_root.transform = (_pole.transform if _pole else _home_grip) * _blade_rest
+		_blade_root.transform = held_grip(id) * _blade_rest
 	var hit := area.get_node("WeaponHitbox") as CollisionShape3D
 	var shape := hit.shape as CapsuleShape3D
 	var length := reach(id)
 	shape.height = maxf(2.0 * shape.radius, length - 0.052)
 	hit.position.z = (length + 0.052) * 0.5
-	var hand := Profile.style(id, off != "")
 	area.set("weapon_type", hand if hand in ["pole", "lance", "polearm"] else ("onehand" if hand == "side" else "greatsword"))
 	area.set("visual_reach", length)
 	area.set("_has_prev_xform", false)

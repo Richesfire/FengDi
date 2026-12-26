@@ -2,6 +2,10 @@ extends Control
 const Keys := preload("res://scripts/input/bindings.gd")
 ## 全屏设置共用一份状态。鼠标、键盘和手柄均可操作，退出时写入原配置。
 signal closed
+signal environment_changed(level: int)
+signal preview_requested(id: String)
+signal volume_changed(key: String)
+const Music := preload("res://scripts/audio/music_catalog.gd")
 const WorldSky := preload("res://scripts/world/world_sky.gd")
 const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const Scape := preload("res://scripts/ui/menus/ink_landscape.gd")
@@ -9,7 +13,7 @@ const OptionRow := preload("res://scripts/ui/common/palace_option.gd")
 const CFG_PATH := "user://settings.cfg"
 const KeyPanel := preload("res://scripts/ui/menus/key_panel.gd")
 const TABS := ["显示", "画面", "音频", "操作", "按键操作"]
-const TAB_HINTS := ["显示方式与性能", "视野与明暗", "声音与音乐", "镜头与菜单","按键操作"]
+const TAB_HINTS := ["显示方式与性能", "视野与环境画质", "声音与音乐", "镜头与菜单","按键操作"]
 const SPECS := [
 	[
 		{"key":"fullscreen","label":"显示模式","choices":[false,true],"labels":["窗口","全屏"],"hint":"选择窗口或全屏显示。切换后立即生效，界面会跟随屏幕尺寸重新排布。"},
@@ -19,11 +23,17 @@ const SPECS := [
 	],
 	[
 		{"key":"fov","label":"视野范围","min":55.0,"max":95.0,"step":1.0,"unit":"°","hint":"调整镜头能看见的范围。视野越广，两侧能看到的场景越多，远处的目标也会显得更小。"},
-		{"key":"auto_exposure","label":"自动曝光","choices":[false,true],"labels":["关闭","开启"],"hint":"在背光处、阴影下和开阔地之间移动时，镜头逐渐适应环境明暗。关闭后使用固定曝光。"}
+		{"key":"auto_exposure","label":"自动曝光","choices":[false,true],"labels":["关闭","开启"],"hint":"在背光处、阴影下和开阔地之间移动时，镜头逐渐适应环境明暗。关闭后使用固定曝光。"},
+		{"key":"environment_detail","label":"环境品质","choices":[0,1,2],"labels":["流畅","均衡","精细"],"hint":"流畅模式简化云层、地表、水面倒影和阴影。均衡模式保留更多细节。精细模式让远处的树木和屋檐也能投下柔和的影子。"},
+		{"key":"edge_filter","label":"抗锯齿","choices":[0,1,2],"labels":["关闭","FXAA","SMAA"],"hint":"平滑屋檐、树枝和兵刃的边缘。FXAA 耗费较低，SMAA 能保留更多纹理细节。"}
 	],
 	[
 		{"key":"master_volume","label":"主音量","min":0.0,"max":1.0,"step":.05,"unit":"%","hint":"同时控制所有游戏声音。调到零时静音。"},
-		{"key":"music_volume","label":"音乐音量","min":0.0,"max":1.0,"step":.05,"unit":"%","hint":"单独调整背景音乐，不影响交谈、脚步和兵器声。"}
+		{"key":"music_volume","label":"音乐音量","min":0.0,"max":1.0,"step":.05,"unit":"%","hint":"单独调整背景音乐，不影响交谈、脚步和兵器声。"},
+		{"key":"effects_volume","label":"音效音量","min":0.0,"max":1.0,"step":.05,"unit":"%","hint":"调整脚步、马蹄、兵器、交易和界面操作的声音。"},
+		{"key":"ambience_volume","label":"环境音量","min":0.0,"max":1.0,"step":.05,"unit":"%","hint":"调整风声、林间鸟鸣、夜虫、流水和城镇街声。"},
+		{"key":"music_spacing","label":"探索曲间隔","choices":[0,1,2],"labels":["连续播放","约一分钟","约两分钟"],"hint":"调整探索与城镇曲目之间的留白。主菜单和交战时的音乐始终连续播放。"},
+		{"key":"music_preview","label":"曲目试听","hint":"左右选择乐曲。切换分类或退出设置时，接着播放原来的音乐。"}
 	],
 	[
 		{"key":"mouse_sens","label":"鼠标灵敏度","min":.2,"max":3.0,"step":.05,"hint":"调整转动视角时的跟随速度。数值越大，同样的鼠标位移转过的角度越大。"},
@@ -38,12 +48,19 @@ var fullscreen := false
 var vsync := true
 var fps_cap := 0
 var auto_exposure := true
+var environment_detail := 1
+var edge_filter := 2
 var render_scale := 1.0
 var fov := 75.0
 var mouse_sens := 1.0
 var invert_y := false
 var master_volume := .8
 var music_volume := .8
+var effects_volume := .85
+var ambience_volume := .7
+var music_spacing := 1
+var music_preview := ""
+var _now_playing: Label
 var less_motion := false
 var _built := false
 var _player: Node
@@ -123,6 +140,7 @@ func _build() -> void:
 	_binding.name = "KeyPanel"
 	_body.add_child(_binding)
 	_section = Ink.label(_body,"",31,Ink.GOLD,"script")
+	_now_playing = Ink.label(_body,"",18,Ink.MUTED,"body",HORIZONTAL_ALIGNMENT_RIGHT)
 	_help_head = Ink.label(_body,"",18,Ink.GOLD)
 	_help = Ink.label(_body,"",17,Ink.TEXT)
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -149,6 +167,7 @@ func open() -> void:
 func close() -> void:
 	if not visible:
 		return
+	clear_preview()
 	save_cfg()
 	hide()
 	closed.emit()
@@ -161,6 +180,7 @@ func _wake() -> void:
 	if not _built:
 		return
 	if not visible:
+		clear_preview()
 		Ink.cancel(_body)
 		return
 	_arrange()
@@ -184,6 +204,7 @@ func _hover_tab(_idx: int) -> void:
 
 func _choose_tab(idx: int, focus_row: bool) -> void:
 	if _tab != idx:
+		clear_preview()
 		var dir := 1 if idx>_tab else -1
 		_tab=idx
 		_selected=0
@@ -207,6 +228,7 @@ func _set_cursor(value: float) -> void:
 
 func _build_rows() -> void:
 	Ink.cancel(_body)
+	_now_playing.visible = _tab == 2
 	for row in _rows:
 		_body.remove_child(row)
 		row.queue_free()
@@ -220,7 +242,7 @@ func _build_rows() -> void:
 	for spec: Dictionary in ([] if _tab==4 else SPECS[_tab]):
 		var row := OptionRow.new()
 		_body.add_child(row)
-		row.setup(spec, get(spec.key))
+		row.setup(Music.preview_spec(spec) if spec.key == "music_preview" else spec, get(spec.key))
 		row.inspected.connect(_inspect.bind(_rows.size()))
 		row.adjusted.connect(_change.bind(spec.key))
 		_rows.append(row)
@@ -250,13 +272,35 @@ func _inspect(idx: int) -> void:
 		_rows[i].illuminate(i==idx)
 	_help_head.text = SPECS[_tab][idx].label
 	_help.text = SPECS[_tab][idx].hint
+	if SPECS[_tab][idx].key == "music_preview" and Music.TRACKS.has(music_preview):
+		_help_head.text = "《%s》　·　%s" % Music.TRACKS[music_preview]
 	_page.queue_redraw()
+
+
+func show_music(id: String) -> void:
+	_now_playing.text = "正在播放　《%s》" % Music.TRACKS[id][0] if Music.TRACKS.has(id) else ""
+
+
+func clear_preview() -> void:
+	if music_preview == "":
+		return
+	if _tab == 2 and _rows[-1].value != "":
+		_rows[-1]._set_value("", true)
+	else:
+		music_preview = ""
+		preview_requested.emit("")
 
 
 func _change(next: Variant, key: String) -> void:
 	set(key, next)
 	match key:
-		"master_volume", "music_volume": _apply_audio()
+		"master_volume", "music_volume", "effects_volume", "ambience_volume":
+			_apply_audio()
+			volume_changed.emit(key)
+		"music_spacing": pass
+		"music_preview":
+			_inspect(_selected)
+			preview_requested.emit(music_preview)
 		"fov", "invert_y", "mouse_sens": _apply_gameplay()
 		"marker_opacity": Keys.marker_opacity = marker_opacity
 		"less_motion":
@@ -264,6 +308,7 @@ func _change(next: Variant, key: String) -> void:
 			if less_motion:
 				Ink.cancel(_body)
 		"auto_exposure": _apply_auto_exposure()
+		"environment_detail", "edge_filter": _apply_quality()
 		_: _apply_display()
 
 
@@ -321,9 +366,13 @@ func _arrange() -> void:
 	Ink.at(_body,left,_line_y+19*k,bw,foot-_line_y-28*k)
 	_section.add_theme_font_size_override("font_size",maxi(18,roundi(30*k)))
 	Ink.at(_section,0,0,bw,54*k)
+	_now_playing.add_theme_font_size_override("font_size",maxi(12,roundi(18*k)))
+	Ink.at(_now_playing,bw*.4,0,bw*.6,54*k)
 	Ink.at(_binding,0,55*k,bw,_body.size.y-55*k)
 	_binding.layout(k)
 	var rh:=minf(78*k,h*.085)
+	if _rows.size() >= 6:
+		rh = minf(rh, (_body.size.y-210*k)/_rows.size())
 	for i in _rows.size():
 		var row:=_rows[i]
 		row.k=k
@@ -394,10 +443,19 @@ func _apply_display() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = fps_cap
 	_apply_auto_exposure()
+	_apply_quality()
 	var vp := get_viewport()
 	if vp != null:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = render_scale
+
+
+func _apply_quality() -> void:
+	environment_changed.emit(environment_detail)
+	var vp := get_viewport()
+	if vp != null:
+		vp.screen_space_aa = [Viewport.SCREEN_SPACE_AA_DISABLED,
+				Viewport.SCREEN_SPACE_AA_FXAA, Viewport.SCREEN_SPACE_AA_SMAA][edge_filter]
 
 
 ## 自动曝光挂在相机上（CameraAttributesPractical）；关掉 = attributes 置 null，回到固定 ACES
@@ -422,15 +480,17 @@ func apply_player_view(actor: Node) -> void:
 
 
 func _apply_audio() -> void:
-	var music := AudioServer.get_bus_index("Music")
-	if music < 0:
-		AudioServer.add_bus()
-		music = AudioServer.bus_count - 1
-		AudioServer.set_bus_name(music, "Music")
-		AudioServer.set_bus_send(music, "Master")
-	for entry in [[0,master_volume],[music,music_volume]]:
-		AudioServer.set_bus_mute(entry[0],float(entry[1])<=0.0)
-		AudioServer.set_bus_volume_db(entry[0],linear_to_db(maxf(float(entry[1]),0.0001)))
+	var levels := {"Master":master_volume, "Music":music_volume, "Effects":effects_volume, "Ambience":ambience_volume}
+	for bus: String in levels:
+		var index := AudioServer.get_bus_index(bus)
+		if index < 0:
+			AudioServer.add_bus()
+			index = AudioServer.bus_count - 1
+			AudioServer.set_bus_name(index, bus)
+			AudioServer.set_bus_send(index, "Master")
+		var value: float = levels[bus]
+		AudioServer.set_bus_mute(index,value<=0.0)
+		AudioServer.set_bus_volume_db(index,linear_to_db(maxf(value,0.0001)))
 
 
 func _reset_defaults() -> void:
@@ -444,16 +504,34 @@ func _reset_defaults() -> void:
 	vsync = true
 	fps_cap = 0
 	auto_exposure = true
+	environment_detail = 1
+	edge_filter = 2
 	render_scale = 1.0
 	fov = 75.0
 	mouse_sens = 1.0
 	invert_y = false
 	master_volume = 0.8
 	music_volume = 0.8
+	effects_volume = 0.85
+	ambience_volume = 0.7
+	music_spacing = 1
+	clear_preview()
 	less_motion = false
 	apply_all()
 	_build_rows()
 	_focus_first()
+
+
+func _save_video(c: ConfigFile) -> void:
+	c.set_value("video", "fov", fov)
+	c.set_value("video", "environment_detail", environment_detail)
+	c.set_value("video", "edge_filter", edge_filter)
+
+
+func _load_video(c: ConfigFile) -> void:
+	fov = float(c.get_value("video", "fov", fov))
+	environment_detail = clampi(int(c.get_value("video", "environment_detail", 1)),0,2)
+	edge_filter = clampi(int(c.get_value("video", "edge_filter", 2)),0,2)
 
 
 func save_cfg() -> void:
@@ -463,9 +541,12 @@ func save_cfg() -> void:
 	c.set_value("display", "fps_cap", fps_cap)
 	c.set_value("display", "auto_exposure", auto_exposure)
 	c.set_value("display", "render_scale", render_scale)
-	c.set_value("video", "fov", fov)
+	_save_video(c)
 	c.set_value("audio", "master", master_volume)
 	c.set_value("audio", "music", music_volume)
+	c.set_value("audio", "effects", effects_volume)
+	c.set_value("audio", "ambience", ambience_volume)
+	c.set_value("audio", "spacing", music_spacing)
 	c.set_value("input", "mouse_sens", mouse_sens)
 	c.set_value("input", "invert_y", invert_y)
 	c.set_value("interface", "less_motion", less_motion)
@@ -488,9 +569,12 @@ func load_cfg() -> void:
 	fps_cap = int(c.get_value("display", "fps_cap", fps_cap))
 	auto_exposure = bool(c.get_value("display", "auto_exposure", auto_exposure))
 	render_scale = float(c.get_value("display", "render_scale", render_scale))
-	fov = float(c.get_value("video", "fov", fov))
+	_load_video(c)
 	master_volume = float(c.get_value("audio", "master", master_volume))
 	music_volume = float(c.get_value("audio", "music", music_volume))
+	effects_volume = clampf(float(c.get_value("audio", "effects", effects_volume)),0.0,1.0)
+	ambience_volume = clampf(float(c.get_value("audio", "ambience", ambience_volume)),0.0,1.0)
+	music_spacing = clampi(int(c.get_value("audio", "spacing", 1)), 0, 2)
 	mouse_sens = float(c.get_value("input", "mouse_sens", mouse_sens))
 	invert_y = bool(c.get_value("input", "invert_y", invert_y))
 	less_motion = bool(c.get_value("interface", "less_motion", false))

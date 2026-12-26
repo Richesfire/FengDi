@@ -1,0 +1,17 @@
+[gd_resource type="NoiseTexture2D" load_steps=2 format=3]
+
+[sub_resource type="FastNoiseLite" id="Wind"]
+noise_type = 1
+seed = 209
+frequency = 0.035
+fractal_octaves = 3
+fractal_gain = 0.34
+
+[resource]
+width = 512
+height = 512
+seamless = true
+seamless_blend_skirt = 0.15
+as_normal_map = true
+bump_strength = 2.8
+noise = SubResource("Wind")

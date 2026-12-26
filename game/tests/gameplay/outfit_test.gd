@@ -268,5 +268,5 @@ func _run() -> void:
 		if arg.begins_with("--look=") and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			_check(root.get_texture().get_image().save_png(arg.trim_prefix("--look=")) == OK, "截图")
-	print("[衣装] ", "PASS" if failures == 0 else "FAIL", " 人甲 33 件、马甲 2 件，防护后倍率=", cost, " 负重=", final_weight)
+	print("[衣装] ", "PASS" if failures == 0 else "FAIL", " 衣甲图标 ",Icons.get_animation_names().size()," 件，防护后倍率=", cost, " 负重=", final_weight)
 	quit(0 if failures == 0 else 1)

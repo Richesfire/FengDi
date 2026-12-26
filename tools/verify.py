@@ -26,6 +26,8 @@ else:
     from check_export_data import build_plan
 
 GAME = Path(__file__).resolve().parents[1] / "game"
+# 这两份由仓库跟踪，分别保留战马的 60 Hz 步态和启动图的原文件模式。
+IMPORT_SETTINGS = {"action/assets/models/horse.glb.import", "assets/ui/fengdi_boot.png.import"}
 GODOT_CANDIDATES = [
     r"C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe",
     r"C:\Program Files\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe",
@@ -50,6 +52,11 @@ GROUPS = {
         ("starting_gear_test", FRESH, "初装"),
         ("campaign_test", FRESH, "城务"),
         ("street_market_test", FRESH, "街市"),
+        ("item_display_test", FRESH, "物品界面"),
+        ("qin_weapons_test", FRESH, "秦地兵器"),
+        ("qin_wardrobe_test", FRESH, "秦地衣甲"),
+        ("qin_arsenal_test", FRESH, "秦地军市"),
+        ("barding_motion_test", FRESH, "马甲摆动"),
         ("town_visits_test", FRESH, "舍馆"),
         ("wagon_train_test", FRESH, "马车"),
         ("outfit_test", FRESH, "衣装"),
@@ -66,6 +73,8 @@ GROUPS = {
         ("shield_contact_test", FRESH, "盾面"),
         ("practice_trial_test", FRESH, "校场"),
         ("menu_layout_test", FRESH, "界面"),
+        ("music_test", FRESH, "配乐"),
+        ("sound_effects_test", FRESH, "音效"),
         ("save_menu_test", FRESH, "存读档"),
         ("celestial_chart_test", FRESH, "环视"),
         ("campaign_scene_test", ORIGIN, "城镇实测"),
@@ -83,6 +92,7 @@ GROUPS = {
     "world": [
         ("world_time_test", FRESH, "世界时钟"),
         ("world_view_test", FRESH, "世界显示"),
+        ("world_material_test", FRESH, "环境材质"),
         ("world_armies_test", FRESH, "军队数据"),
         ("recruitment_test", FRESH, "招募数据"),
         ("faction_war_test", FRESH, "势力战局"),
@@ -109,6 +119,7 @@ GROUPS = {
         ("terrain_grid_test", FRESH, "地块回归"),
         ("world_relief_test", FRESH, "全球地貌"),
         ("river_window_test", FRESH, "河网索引"),
+        ("water_wake_test", FRESH, "水纹"),
         ("grassland_test", FRESH, "草本"),
         ("outcrop_test", FRESH, "裸岩"),
         ("stream_field_test", FIELD, "野外分级"),
@@ -222,10 +233,8 @@ def isolated(game: Path, base=None, *, bake_landform=False):
 
         def ignore(path, names):
             skip = {".godot", ".import", ".git", "__pycache__"}
-            # 保留版本库中的导入设置。栗马的 60 Hz 屈腕和触地关键帧依赖此配置。
-            keep = {"action/assets/models/horse.glb.import", "assets/ui/fengdi_boot.png.import"}
             skip.update(name for name in names if name.endswith(".import")
-                        and (Path(path) / name).relative_to(game).as_posix() not in keep)
+                        and (Path(path) / name).relative_to(game).as_posix() not in IMPORT_SETTINGS)
             if Path(path) == game:
                 skip.update(("data", "world_data"))
             return skip.intersection(names)

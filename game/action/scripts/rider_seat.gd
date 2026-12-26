@@ -1,5 +1,8 @@
 extends SkeletonModifier3D
 ## 动作取马匹实际播放相位，不单开计时器。只修改渲染骨架，不动玩家碰撞体、镜头或鞍座。
+# 试装按鞍垫的宽度放开双膝。离鞍时随原权重回到动作姿态。
+const SEAT_HEIGHT := .143
+const HEEL_WIDTH := .391
 var _legs: Array[PackedInt32Array] = []
 var _arms: Array[PackedInt32Array] = []
 var _hips := -1
@@ -172,7 +175,7 @@ func _process_modification() -> void:
 	var rig := get_skeleton()
 	var hip := rig.get_bone_global_pose(_hips)
 	var shift := _basis * _rise
-	hip.origin += shift
+	hip.origin += shift + _basis.y * (SEAT_HEIGHT * _weight)
 	rig.set_bone_global_pose(_hips, hip)
 	# 勒停后仰与腾跃折髋时仍然看向前方。攻防、换装期间完全交还上身动画。
 	if _look > 0.0 and _neck >= 0 and _head >= 0:
@@ -189,10 +192,17 @@ func _process_modification() -> void:
 			# 三段旋转总量为零，让脚掌保留原动作的朝向。
 			var angle := _thigh if i == 0 else (_shin if i == 2 else -_thigh - _shin)
 			rig.set_bone_pose_rotation(bone, Quaternion(axis, angle) * rig.get_bone_pose_rotation(bone))
-		if shift.length_squared() > .000001:
-			var ankle := rig.get_bone_global_pose(chain[2]).origin
-			var knee := rig.get_bone_global_pose(chain[1]).origin - rig.get_bone_global_pose(chain[0]).origin
-			_reach_joint(rig, chain, ankle - shift * .82, knee)
+		# 两腿分别贴在垫外，步相仍决定膝关节前后摆幅。髋部起坐时脚跟尽量保持高度。
+		var thigh := rig.get_bone_global_pose(chain[0]).origin
+		var knee := rig.get_bone_global_pose(chain[1]).origin - thigh
+		var ankle := rig.get_bone_global_pose(chain[2]).origin
+		var outside := _basis.x * signf((thigh - hip.origin).dot(_basis.x))
+		var seat := hip.origin - shift
+		var foot := ankle - shift * .82
+		var spread := HEEL_WIDTH - (foot - seat).dot(outside)
+		foot += (outside * spread + _basis.y * .107 - _basis.z * .041) * _weight
+		var guide := knee + (outside * .213 - _basis.z * .163) * _weight
+		_reach_joint(rig, chain, foot, guide)
 	for i in _arms.size():
 		var w := _weight * _hands[i]
 		if w < .001:

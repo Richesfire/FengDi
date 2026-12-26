@@ -1,6 +1,7 @@
 extends RefCounted
 ## 来自 61 骨栗马的实际支撑相。收蹄后再次接地才触发，避免原地待机时重复敲击。
 signal landed(leg: int, sound: int, pitch: float, gain: float)
+const Events := preload("res://action/scripts/sound_events.gd")
 const SOUNDS := preload("res://assets/actors/ma_hoof.res")
 const Dust := preload("res://action/scripts/horse_dust.gd")
 var _horse: CharacterBody3D
@@ -45,8 +46,12 @@ func _strike(i: int, point: Vector3) -> void:
 	var id := _rng.randi_range(6,7) if skid else _rng.randi_range(0,2) + (3 if i >= 2 else 0)
 	var pitch := _rng.randf_range(.93,1.06) - .055 * force
 	var gain: float = _horse.hoof_volume_db - (1.0 - force)*6.0 + _rng.randf_range(-1.5,0.0)
-	if not _audio.is_empty() and _horse.hoof_volume_db > -60.0:
+	# 主角的循环步态和落地由地表音效接管。起停、勒缰和独立场景保留逐蹄声。
+	# 只切换声音来源，扬尘和 landed 信号始终由真实触地驱动。
+	var director := Events.listener(_horse)
+	if not _audio.is_empty() and _horse.hoof_volume_db > -60.0 and (not director or not director.covers_hoof(_horse)):
 		var player := _audio[i]
+		player.bus = &"Effects" if director else &"Master"
 		player.global_position = point
 		player.stream = SOUNDS.get_stream(id)
 		player.pitch_scale = pitch

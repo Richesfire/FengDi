@@ -23,7 +23,8 @@ func _facades(city: Cities) -> Array[Rect2]:
 	for key in ["cn_house_a","cn_house_b","cn_shop","cn_wine_house","cn_inn","cn_stable"]:
 		var building := city._mod(key)
 		if building!=null:
-			meshes[building] = true
+			# 门窗和檐梁合入近景网格后，须按实际渲染的整座房屋检查通行余量。
+			meshes[Layout.Finish.model(key,building)] = true
 	for layout in city.get_children():
 		if not layout is Layout:
 			continue

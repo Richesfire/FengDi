@@ -74,12 +74,18 @@ func _directions() -> void:
 			var side := Vector3.LEFT if dir == "left" else Vector3.RIGHT
 			await _raise(dir)
 			var oblique := side * tan(deg_to_rad(55.0))
-			_check(_cast(_hero, 1.33, Vector3.FORWARD + oblique).has("shield")
+			# 右架时左臂横跨身体。短盾的外缘到不了宽盾的位置，不能把空处算作盾面。
+			var small := dir == "right" and id in ["w_qin_shield_liu","w_qin_shield_mu","w_qin_shield_ye","w_qin_shield_qi"]
+			_check(_cast(_hero, 1.33, Vector3.FORWARD + oblique).has("shield") == (not small)
 					and not _cast(_hero, 1.33, Vector3.FORWARD - oblique).has("shield"), id + dir + " 斜射迎盾与绕盾")
 			if dir == "right" and id in ["w_shield_t1","w_shield_t3"]:
 				var grazes := _cast(_hero, 1.33, Vector3.FORWARD - side).has("shield")
 				_check(grazes == (id == "w_shield_t3"), id + " 45 度擦边，宽盾才拦住")
-			_check(_cast(_hero, 1.36, Vector3.FORWARD, side.x * 0.36).has("shield"), id + dir + " 伸出身体外的盾沿仍会截箭")
+			_check(_cast(_hero, 1.36, Vector3.FORWARD, side.x * 0.36).has("shield") == (not small), id + dir + " 对照距中线 36 厘米的盾沿")
+			if small:
+				_check(_cast(_hero,1.36,Vector3.FORWARD,0.22).has("shield"),id + " 小盾仍截住 22 厘米处来箭")
+				_check(_cast(_hero,1.33,Vector3.FORWARD + side * tan(deg_to_rad(32.0))).has("shield"),
+						id + " 小盾挡住 32 度正斜射")
 			await _lower()
 	_kit.equip([SWORD, OFF], SWORD, "", "", "waist", false)
 	await _frame(16)

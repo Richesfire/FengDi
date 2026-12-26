@@ -2,6 +2,7 @@ extends CharacterBody3D
 
 @onready var _guard_recoil := preload("res://action/scripts/guard_recoil.gd").new()
 
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const CharacterMotion = preload("res://action/scripts/character_motion.gd")
 
 const HitBlood = preload("res://action/scripts/hit_blood.gd")
@@ -562,6 +563,8 @@ func _start_attack() -> void:
 
 
 func _show_phase() -> void:
+	if melee.phase == "swing":
+		Sounds.swing(self, melee.style, melee.direction)
 	is_attacking = melee.phase in ["raise", "swing", "recover"]
 	is_blocking = melee.phase == "guard"
 	can_attack = false
@@ -819,6 +822,7 @@ func projectile_shield() -> MeshInstance3D:
 
 
 func on_projectile_block(shield_mesh: MeshInstance3D, point: Vector3) -> void:
+	Sounds.at(self, "shield", 0.0, point)
 	_guard_recoil.impact(melee.guard, weapon_area, shield_mesh, point)
 
 
@@ -850,6 +854,7 @@ func take_damage(amount: float, _attack_dir_from_attacker: String = "", source: 
 	_rest = 0.0
 	var before := health
 	health = maxf(health - amount, 0.0)
+	Sounds.hit(self, source, _attack_dir_from_attacker, false)
 	if source and source.is_in_group("player") and source.has_method("report_strike"):
 		source.report_strike(sight_name(),before-health,health<=0.0,source.get("blunt")==true)
 	HitBlood.burst(self, source, amount)

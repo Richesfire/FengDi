@@ -306,7 +306,7 @@ func _measure() -> void:
 	if carry.fetched.visible and _fetch and clip == idle():
 		var shaft := _joint("RightHand") * carry.fetched.transform
 		bounds.append(shaft.origin)
-		bounds.append(shaft * (Vector3.RIGHT * Carry.ARROW.get_aabb().end.x))
+		bounds.append(shaft * (Vector3.RIGHT * Carry.missile_for(arrows_id).get_aabb().end.x))
 	var part := carry.parts.get(item) as MeshInstance3D
 	if not part or not part.visible:
 		return
@@ -324,10 +324,10 @@ func _prepare_flight(id: String) -> void:
 	var start := _joint("RightHand").origin
 	var aim := start.direction_to(_joint("LeftHand").origin) if bow else _joint("RightHand").basis.x.normalized()
 	if style == "crossbow":
-		start = _joint("RightHand") * Flight.bolt_offset(Carry.ARROW)
+		start = _joint("RightHand") * Flight.bolt_offset(Carry.missile_for(arrows_id))
 	_launch_origin = start
-	_launch_velocity = aim * float(Flight.SPEED[style])
-	_projectile.mesh = _javelin if style == "throw" else Carry.ARROW
+	_launch_velocity = aim * float(Flight.SPEED[style]) * Profile.shot_speed(item, arrows_id)
+	_projectile.mesh = _javelin if style == "throw" else Carry.missile_for(arrows_id)
 
 
 func seek_seconds(t: float) -> void:
@@ -348,7 +348,7 @@ func seek_seconds(t: float) -> void:
 			# 时间轴可任意拖回。按实战的箭尖轨迹直接求这一帧，不累积上次采样的位移。
 			var stretch := Flight.length_scale(_projectile.mesh, style)
 			var reach := _projectile.get_aabb().end.x * stretch
-			var travel := dt + reach / float(Flight.SPEED[style])
+			var travel := dt + reach / _launch_velocity.length()
 			var tip := Flight.step(_launch_origin, _launch_velocity, travel)
 			var axis := (_launch_velocity + Flight.GRAVITY * travel).normalized()
 			_projectile.transform = Flight.at_tip(tip, axis, stretch, reach)

@@ -42,6 +42,28 @@ window/size/viewport_height=900
 
 enabled=PackedStringArray("res://addons/fengdi_export/plugin.cfg")
 
+[shader_globals]
+
+fd_detail={
+"type": "int",
+"value": 1
+}
+
+fd_haze={
+"type": "vec4",
+"value": Vector4(0.41, 0.54, 0.69, 0.000105)
+}
+
+fd_cloud_origin={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+
+fd_sun={
+"type": "vec4",
+"value": Vector4(0.74, 0.57, 0.36, 1)
+}
+
 [input]
 
 move_forward={

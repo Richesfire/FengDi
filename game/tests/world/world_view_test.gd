@@ -6,6 +6,7 @@ const Travel := preload("res://scripts/world/world_travel.gd")
 const Hud := preload("res://scripts/ui/hud/world_hud.gd")
 const Calendar := preload("res://scripts/ui/common/world_calendar.gd")
 const Clock := preload("res://scripts/world/world_time.gd")
+const Relief := preload("res://scripts/ui/hud/minimap_relief.gd")
 var _failed := 0
 var _count := 0
 
@@ -19,6 +20,28 @@ func _check(ok: bool, label: String) -> void:
 	if not ok:
 		_failed += 1
 		print("[世界显示] FAIL ", label)
+
+
+func _check_relief(ground: Terrain, pitch: float) -> void:
+	ground.center_lon = 108.6218
+	ground.center_lat = 33.9733
+	var map := Relief.new()
+	var cell := Vector2i(-73,71)
+	map.build(ground,cell,pitch,true)
+	for step: Vector2i in [Vector2i.RIGHT,Vector2i(-1,-1),Vector2i.DOWN,Vector2i(3,-2),
+			Vector2i(-5,6),Vector2i(70,0),Vector2i(-109,-210),Vector2i.ZERO]:
+		cell += step
+		var updated := map.build(ground,cell,pitch,false)
+		var whole := Relief.new().build(ground,cell,pitch,true)
+		var n := Relief.SAMPLES
+		var reused := maxi(0,n-absi(step.x))*maxi(0,n-absi(step.y))
+		_check(map.last_samples==n*n-reused,"移动 %s 只取新地形" % step)
+		_check(updated.get_data()==whole.get_data(),"移动 %s 与完整重绘逐像素一致" % step)
+	ground.center_lon = 121.409912
+	ground.center_lat = 37.621393
+	var reloaded := map.build(ground,cell,pitch,true)
+	_check(map.last_samples==Relief.SAMPLES*Relief.SAMPLES and
+			reloaded.get_data()==Relief.new().build(ground,cell,pitch,true).get_data(),"换地区不沿用原高程")
 
 
 func _run() -> void:
@@ -116,5 +139,6 @@ func _run() -> void:
 	_check(Travel.daily_speed({"--cart": true}, null, false, false) == 22, "辎重速度")
 	_check(Travel.daily_speed({}, null, false, true) == 30 and Travel.daily_speed({}, null, false, false) == 70, "行军档位")
 	_check(not Travel.new(start, Vector2(100, 90), 70, false).error.is_empty(), "舆图边界")
+	_check_relief(ground,mini._pitch)
 	print("[世界显示] 核对 %d 项，失败 %d" % [_count, _failed])
 	quit(int(_failed > 0))

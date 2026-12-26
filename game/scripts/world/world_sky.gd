@@ -5,12 +5,41 @@ const WorldTime := preload("res://scripts/world/world_time.gd")
 var _flags: Dictionary
 var _surface_fog := Color(0.50, 0.60, 0.76)
 var _sun: DirectionalLight3D
-var _sky_mat: ProceduralSkyMaterial = null
+var _sky_mat: ShaderMaterial
+const WEATHER := preload("res://assets/weather/weather.res")
+const DENSITY := preload("res://assets/weather/cumulus.res")
+static var _vapor: ImageTexture3D
+var _sky_position := Vector2.ZERO
+var _origin := Vector2(INF,INF)
+var _wind := Vector2.ZERO
+var _surface_light := 1.0
+var _sun_power := 1.0
+var _lamplight := 0.
+var _twilight := 1.0
+var _quality := 1
+var _latitude := 36.
+var _humidity := .64
+var _depth_band := 0
 var _star_dome: MeshInstance3D = null
 var _star_mat: ShaderMaterial = null
 var _was_underwater := false
-const SURFACE_DENSITY := 0.000052
+const SURFACE_DENSITY := 0.000105
 const SURFACE_EXPOSURE := 0.46
+
+
+static func _cloud_volume() -> ImageTexture3D:
+	if _vapor != null:
+		return _vapor
+	var stack: Image = DENSITY
+	var size := stack.get_width()
+	var slices: Array[Image] = []
+	for i in size:
+		slices.append(stack.get_region(Rect2i(0,i*size,size,size)))
+	_vapor = ImageTexture3D.new()
+	var err := _vapor.create(Image.FORMAT_R8,size,size,size,false,slices)
+	if err != OK:
+		push_error("云体贴图建立失败 %s" % error_string(err))
+	return _vapor
 
 
 func setup(flags: Dictionary) -> void:
@@ -18,32 +47,38 @@ func setup(flags: Dictionary) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var psm := ProceduralSkyMaterial.new()
-	psm.sky_top_color = Color(0.16, 0.34, 0.66)
-	psm.sky_horizon_color = Color(0.45, 0.58, 0.78)
-	psm.sky_curve = 0.12
-	psm.sun_angle_max = 12.0
-	psm.sun_curve = 0.08
-	# 天空的地面半球要和地平线雾色接近，否则地平线处会出现一道硬灰带
-	psm.ground_bottom_color = Color(0.52, 0.58, 0.62)
-	psm.ground_horizon_color = Color(0.72, 0.77, 0.84)
-	sky.sky_material = psm
-	_sky_mat = psm
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	_sky_mat = ShaderMaterial.new()
+	_sky_mat.shader = preload("res://shaders/atmosphere.gdshader")
+	_sky_mat.set_shader_parameter("weather",WEATHER)
+	_sky_mat.set_shader_parameter("vapor",_cloud_volume())
+	_sky_mat.set_shader_parameter("red_horizon",_flags.has("--dbgskyred"))
+	sky.sky_material = _sky_mat
 	env.sky = sky
-	# 环境光兜底：天光之外再给一层冷色半球光，避免背光坡/阴影面在黄昏时发黑
-	env.ambient_light_sky_contribution = 0.75
-	env.ambient_light_color = Color(0.70, 0.75, 0.82)
-	env.ambient_light_energy = 0.32
+	# 天光带入背光面的环境色，低半球保留一层地面反照。
+	env.ambient_light_sky_contribution = .74
+	env.ambient_light_color = Color(.72,.75,.79)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = not (_flags.has("--no-fog") or _flags.has("--dbgnofog"))
-	env.fog_light_color = Color(0.50, 0.60, 0.76)
-	env.fog_density = SURFACE_DENSITY   # 近处清澈，远山随视距淡入同一片天色。
-	env.fog_aerial_perspective = 0.83
-	env.fog_sky_affect = 0.0
+	env.fog_density = SURFACE_DENSITY
+	env.fog_aerial_perspective = .82
+	env.fog_sky_affect = 0.
+	env.fog_sun_scatter = .10
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = SURFACE_EXPOSURE
-	if _flags.has("--no-fog"):
-		print("[诊断] 雾已关闭")
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_intensity = .30
+	env.glow_strength = .79
+	env.glow_hdr_threshold = 1.18
+	env.glow_hdr_scale = .78
+	env.ssao_radius = .85
+	env.ssao_intensity = 1.55
+	env.ssao_power = 1.38
+	env.ssao_detail = .42
+	env.ssao_horizon = .061
+	env.ssao_light_affect = .12
+	env.ssao_sharpness = .94
 	environment = env
 
 	# ---- 星空穹顶（跟着相机走，白天 night=0 自动隐藏）----
@@ -67,27 +102,35 @@ func setup(flags: Dictionary) -> void:
 		_star_dome.visible = false
 		print("[诊断] 星空穹顶已隐藏")
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42.0, -128.0, 0.0)
-	sun.light_energy = 1.35
-	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = true
-	# T27 第 2 件：阴影距离 620 → 120 m（视觉影响最小的一刀）。
-	# 城内构件 >150 m 已是 LOD1 且不投影，所以 120 m 之外本来就只有地形/树的影子；
-	# 4 级 split 全落在 120 m 内，近景阴影反而更细腻。
-	sun.directional_shadow_max_distance = 120.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.07
-	sun.shadow_normal_bias = 1.0
-	sun.shadow_blur = 1.2
-	sun.shadow_opacity = 0.88
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_split_1 = 0.10
-	sun.directional_shadow_split_2 = 0.22
-	sun.directional_shadow_split_3 = 0.48
-	add_child(sun)
-	_sun = sun
+	_star_mat.set_shader_parameter("weather",WEATHER)
+	_sun = DirectionalLight3D.new()
+	_sun.shadow_enabled = true
+	_sun.shadow_bias = .051
+	_sun.shadow_normal_bias = .78
+	_sun.shadow_blur = 1.28
+	_sun.shadow_opacity = .93
+	_sun.directional_shadow_blend_splits = true
+	_sun.directional_shadow_split_2 = .205
+	_sun.directional_shadow_split_3 = .47
+	add_child(_sun)
+	set_quality(1)
+	update_sun(WorldTime.START)
 	print("[世界] 天空 + 太阳已建")
+
+
+## 只调世界的渲染成本，不改地形网格、碰撞或行军视距。
+func set_quality(level: int) -> void:
+	_quality = clampi(level,0,2)
+	if _flags.has("--light-sky"):
+		_quality = 0
+	RenderingServer.global_shader_parameter_set(&"fd_detail",_quality)
+	environment.ssao_enabled = _quality > 0
+	environment.glow_enabled = _quality>0 and _lamplight>.01 and not _was_underwater
+	_sky_mat.set_shader_parameter("simple_clouds",_quality == 0)
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if _quality == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	_sun.directional_shadow_split_1 = .173 if _quality == 0 else .081
+	_sun.directional_shadow_max_distance = [110.,160.,240.][_quality]
+	_sun.light_angular_distance = .45 if _quality >= 2 else 0.0
 
 
 func configure_camera(camera: Camera3D, automatic: bool, args: PackedStringArray) -> void:
@@ -128,9 +171,9 @@ static func apply_exposure(camera: Camera3D, automatic: bool, args: PackedString
 		ca.auto_exposure_max_sensitivity = ev_max
 		ca.auto_exposure_scale = ev_scale
 		ca.exposure_multiplier = ev_mult
-		ca.auto_exposure_speed = 0.5
+		ca.auto_exposure_speed = 1.45
 		camera.attributes = ca
-		print("[显示] 自动曝光 ON（ISO %.0f..%.0f，scale %.2f，mul %.2f，speed 0.5）"
+		print("[显示] 自动曝光 ON（ISO %.0f..%.0f，scale %.2f，mul %.2f，speed 1.45）"
 				% [ev_min, ev_max, ev_scale, ev_mult])
 
 
@@ -140,7 +183,35 @@ func follow_camera(camera: Camera3D, terrain: Node3D) -> void:
 	var pos := camera.global_position
 	var local := pos - terrain.global_position
 	var ll: Vector2 = terrain.lonlat_of(local.x, local.z)
-	set_underwater(below_surface(Rivers.profile(ll.x, ll.y), local.y))
+	var profile := Rivers.profile(ll.x,ll.y)
+	var at_sea: bool = local.y < 0. and terrain.is_sea(ll.x,ll.y)
+	var in_river := below_surface(profile,local.y)
+	set_underwater(at_sea or in_river)
+	terrain.visual_detail = _quality
+	terrain.street_lamps.illuminate(terrain,local,_quality,0. if _was_underwater else _lamplight,
+			camera.get_process_delta_time())
+	if _was_underwater:
+		var depth := (profile.z if in_river else 0.)-local.y
+		var step := clampi(roundi(depth*8.),0,96)
+		if _depth_band != step:
+			_depth_band = step
+			var water := smoothstep(0.,4.,step*.125)
+			environment.fog_density = lerpf(.043,.123,water)
+			environment.tonemap_exposure = lerpf(.36,.275,water)
+			_apply_lighting()
+	# 风场以地理坐标锚定，长距离观察或切换地图时不会把同一片云锁在屏幕上。
+	var ground_xz := Vector2(local.x,local.z)
+	var region := Vector2(terrain.center_lon,terrain.center_lat)
+	if region != _origin:
+		_origin = region
+		_latitude = region.y
+		_humidity = clampf(terrain.TG.moist_at(region.x,region.y)*1.12,.08,.95)
+		_sky_mat.set_shader_parameter("humidity",_humidity)
+		_sky_position = ground_xz
+		_move_clouds()
+	elif _sky_position.distance_squared_to(ground_xz)>2.25:
+		_sky_position = ground_xz
+		_move_clouds()
 	_star_dome.global_position = pos
 	var radius := camera.far * 0.95
 	var sphere := _star_dome.mesh as SphereMesh
@@ -159,42 +230,67 @@ func set_underwater(submerged: bool) -> void:
 	if submerged == _was_underwater:
 		return
 	_was_underwater = submerged
-	environment.fog_density = 0.012 if submerged else SURFACE_DENSITY
-	environment.fog_light_color = Color(0.05, 0.16, 0.24) if submerged else _surface_fog
-	environment.tonemap_exposure = 0.40 if submerged else SURFACE_EXPOSURE
+	_depth_band = -1
+	environment.fog_density = .012 if submerged else SURFACE_DENSITY
+	environment.fog_aerial_perspective = .0 if submerged else .82
+	environment.fog_sun_scatter = .0 if submerged else .10
+	environment.tonemap_exposure = .34 if submerged else SURFACE_EXPOSURE
+	_apply_lighting()
 
 
-## 太阳按时辰走：6:00 东升，18:00 西落，夜里只剩一点冷光
+func _apply_lighting() -> void:
+	environment.glow_enabled = _quality>0 and _lamplight>.01 and not _was_underwater
+	environment.fog_light_color = Color(.115,.245,.253) if _was_underwater else _surface_fog
+	var tint := environment.fog_light_color.srgb_to_linear()
+	var density := environment.fog_density if environment.fog_enabled else 0.
+	RenderingServer.global_shader_parameter_set(&"fd_haze",Vector4(tint.r,tint.g,tint.b,density))
+	var attenuation := smoothstep(0.,10.,float(_depth_band)*.125)
+	environment.ambient_light_energy = _surface_light * (lerpf(.48,.19,attenuation) if _was_underwater else 1.)
+	_sun.light_energy = _sun_power * (lerpf(.46,.11,attenuation) if _was_underwater else 1.)
+	_star_dome.visible = not _was_underwater and not _flags.has("--dbgnodome") and _twilight < .999
+
+
+func _move_clouds() -> void:
+	var anchor := _origin if _origin.is_finite() else Vector2.ZERO
+	var offset := Vector2(fposmod(anchor.x*90.,31.),fposmod(-anchor.y*110.54,31.)) + _wind
+	RenderingServer.global_shader_parameter_set(&"fd_cloud_origin",offset)
+	var drift := offset + _sky_position*.001
+	_sky_mat.set_shader_parameter("drift",drift)
+	_star_mat.set_shader_parameter("drift",drift)
+
+
+## +X 为东，-Z 为北。太阳连续越过地平线，余晖在日落后约半个时辰内消退。
 func update_sun(clock_min: float) -> void:
 	if _sun == null:
 		return
-	var hour := fmod(maxf(clock_min, 0.0), WorldTime.DAY) / 60.0
-	var t := clampf((hour - 6.0) / 12.0, 0.0, 1.0)
-	var elev := sin(t * PI) * 68.0
-	var az := -90.0 + t * 180.0
-	_sun.rotation_degrees = Vector3(-maxf(elev, 2.0), az, 0.0)
-	var day := clampf(elev / 20.0, 0.0, 1.0)
-	_sun.light_energy = lerpf(0.05, 2.4, day)
-	_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.55, 0.62, 0.85), 1.0 - day)
-	_sun.shadow_enabled = day > 0.05
-	# 天空/环境光/雾跟着太阳走：白天亮、黄昏偏橙、夜里深蓝且暗
-	var lt := clampf(elev / 26.0, 0.0, 1.0)          # 0=夜 1=白天
-	var dusk := clampf(1.0 - absf(elev - 8.0) / 10.0, 0.0, 1.0)  # 日出日落附近
-	if _sky_mat != null:
-		var top := Color(0.19, 0.37, 0.68).lerp(Color(0.02, 0.03, 0.08), 1.0 - lt)
-		var hor := Color(0.62, 0.74, 0.86).lerp(Color(0.06, 0.07, 0.12), 1.0 - lt)
-		hor = hor.lerp(Color(0.62, 0.36, 0.24), dusk * 0.55)
-		# 地平线往远山 haze 色靠，避免地形 haze 与天空之间出现一条白带
-		hor = hor.lerp(Color(0.50, 0.60, 0.76), 0.55 * lt)
-		_sky_mat.sky_top_color = top
-		_sky_mat.sky_horizon_color = Color(1, 0, 0) if _flags.has("--dbgskyred") else hor
-		_sky_mat.ground_horizon_color = hor.lerp(Color(0.10, 0.09, 0.08), 0.35)
-		_sky_mat.ground_bottom_color = Color(0.24, 0.22, 0.18).lerp(Color(0.02, 0.02, 0.03), 1.0 - lt)
-	if _star_mat != null:
-		_star_mat.set_shader_parameter("night", 1.0 - lt)
-		_star_mat.set_shader_parameter("moon_glow", clampf((1.0 - lt) * 1.2, 0.0, 1.0))
-	if environment != null:
-		environment.ambient_light_energy = lerpf(0.22, 1.25, lt)
-		_surface_fog = Color(0.76, 0.80, 0.86).lerp(Color(0.05, 0.07, 0.12), 1.0 - lt)
-		if not _was_underwater:
-			environment.fog_light_color = _surface_fog
+	var hour := fposmod(clock_min,WorldTime.DAY) / 60.0
+	var t := (hour - 6.0)/12.0
+	var elev := sin(t*PI) * clampf(88.0-absf(_latitude)*.61,22.,84.)
+	var az := 90.0-clampf(t,0.,1.)*180.0
+	if _latitude < 0.:
+		az = 180.0-az
+	var angle := Vector3(-deg_to_rad(elev),deg_to_rad(az),0.)
+	var sun_dir := Basis.from_euler(angle).z
+	var day := smoothstep(-6.,18.,elev)
+	_lamplight = 1.-smoothstep(.12,.75,day)
+	var warm := 1.-smoothstep(2.,31.,elev)
+	var lit := smoothstep(-1.8,12.,elev)
+	_twilight = smoothstep(-10.,0.,elev)
+	var sun_state := Vector4(sun_dir.x,sun_dir.y,sun_dir.z,day)
+	RenderingServer.global_shader_parameter_set(&"fd_sun",sun_state)
+	_sky_mat.set_shader_parameter("solar",sun_state)
+	# 位移按公里计算。周期回绕要在转成单精度矢量前完成。
+	_wind = Vector2(fposmod(-clock_min*.018,31.),fposmod(clock_min*.006,31.))
+	_move_clouds()
+	# 太阳完全落下才切换到月光，切向时方向光恰好熄灭。
+	var moon := 1.-smoothstep(-10.,.1,elev)
+	_sun.rotation = angle if elev > .1 else Vector3(deg_to_rad(-29.),deg_to_rad(160.),0.)
+	_sun.shadow_enabled = elev > .6
+	_sun_power = .255*moon + smoothstep(.1,3.5,elev)*(2.55*lit+.18*day)
+	_sun.light_color = Color(.63,.76,1.).lerp(Color(1.,.971,.91).lerp(Color(1.,.653,.374),warm),smoothstep(.1,3.5,elev))
+	_surface_light = lerpf(.92,1.22,day)
+	environment.ambient_light_color = Color(.43,.545,.735).lerp(Color(.71,.76,.82),day)
+	_surface_fog = Color(.187,.245,.345).lerp(Color(.79,.857,.92),day)
+	_surface_fog = _surface_fog.lerp(Color(.93,.655,.464),warm*_twilight*.58)
+	_star_mat.set_shader_parameter("night",1.-_twilight)
+	_apply_lighting()

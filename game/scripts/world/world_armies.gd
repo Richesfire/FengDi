@@ -109,7 +109,7 @@ func load_catalog() -> bool:
 		var group: Variant = row.get("division",_default_group(row.name))
 		if not _whole(group) or group > 4:
 			return false
-		table[row.id] = {"division":int(group),"name": row.name, "tier": int(row.tier), "faction": str(row.get("faction", ""))}
+		table[row.id] = {"id":row.id, "division":int(group),"name": row.name, "tier": int(row.tier), "faction": str(row.get("faction", ""))}
 		for key in ["weapon", "ranged", "shield"]:
 			if row.has(key) and row[key] is String:
 				table[row.id][key] = row[key]

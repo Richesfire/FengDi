@@ -557,6 +557,15 @@ func _spawn_enemy(offset: Vector3) -> Node3D:
 	return e
 
 
+## 轮盘使用实际毫秒计时。首屏仍在安装地块时，游戏计时器和输入队列可能跨过不同的帧。
+## 先交付按键，等轮盘实际展开再发送方向。按住仍打不开时保留原有失败断言。
+func _wait_wheel() -> void:
+	Input.flush_buffered_events()
+	var deadline := Time.get_ticks_msec()+650
+	while not m.tab_held and Time.get_ticks_msec()<deadline:
+		await get_tree().process_frame
+
+
 func _bug_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	var ok := true
@@ -582,7 +591,7 @@ func _bug_test() -> void:
 	ev.keycode = KEY_TAB
 	ev.pressed = true
 	Input.parse_input_event(ev)
-	await get_tree().create_timer(0.3).timeout
+	await _wait_wheel()
 	var mmu := InputEventMouseMotion.new()
 	mmu.relative = Vector2(0.0, -80.0)
 	Input.parse_input_event(mmu)
@@ -616,7 +625,7 @@ func _bug_test() -> void:
 	evp2.keycode = KEY_TAB
 	evp2.pressed = true
 	Input.parse_input_event(evp2)
-	await get_tree().create_timer(0.3).timeout
+	await _wait_wheel()
 	var m_up2 := InputEventMouseMotion.new()
 	m_up2.relative = Vector2(0.0, -90.0)
 	Input.parse_input_event(m_up2)
@@ -699,6 +708,9 @@ func _bug_test() -> void:
 	var mmd := InputEventMouseMotion.new()
 	mmd.relative = Vector2(0.0, -120.0)
 	Input.parse_input_event(mmd)
+	# 低帧率下同一渲染帧可以补跑多次物理更新，先让这一帧消费鼠标事件。
+	Input.flush_buffered_events()
+	await get_tree().process_frame
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var p1: float = (m.cam_pivot.rotation.x if m.cam_pivot != null else 0.0)

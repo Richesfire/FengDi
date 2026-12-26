@@ -1,6 +1,6 @@
 extends SceneTree
 ## 人甲和马甲直接拍摄源网格。游戏内读取同一份透明缩略图，不为每一行创建试装场景。
-## godot --path game --script res://tools/bake_armor_icons.gd -- ren_outfit.res 输出目录
+## godot --path game --script res://tools/bake_armor_icons.gd -- ren_outfit.res 输出目录 [秦地分件目录]
 var _view := SubViewport.new()
 var _cam := Camera3D.new()
 var _piece := MeshInstance3D.new()
@@ -8,7 +8,9 @@ var _icons := SpriteFrames.new()
 var _mat := StandardMaterial3D.new()
 var _library: MeshLibrary
 var _barding: MeshLibrary
-var _leather: Material
+var _leather: StandardMaterial3D
+var _dyed: StandardMaterial3D
+var _attire := "res://assets/attire/qin"
 
 
 func _initialize() -> void:
@@ -17,10 +19,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 2 or DisplayServer.get_name() == "headless":
+	if args.size() not in [2, 3] or DisplayServer.get_name() == "headless":
 		push_error("需要带画面的 Godot、ren_outfit.res 路径与输出目录")
 		quit(2)
 		return
+	if args.size() == 3:
+		_attire = args[2]
 	_library = load(args[0]) as MeshLibrary
 	if not _library:
 		quit(2)
@@ -35,6 +39,9 @@ func _run() -> void:
 		quit(2)
 		return
 	_leather = _library.get_item_mesh(_library.find_item_by_name("qin_body_t4")).surface_get_material(0)
+	_dyed = _leather.duplicate() as StandardMaterial3D
+	_dyed.vertex_color_use_as_albedo = true
+	_dyed.vertex_color_is_srgb = false
 	DirAccess.make_dir_recursive_absolute(args[1])
 	_view.size = Vector2i(288,288)
 	_view.transparent_bg = true
@@ -62,27 +69,44 @@ func _run() -> void:
 	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat.roughness = .68
 	_icons.remove_animation(&"default")
-	var sheet := Image.create_empty(6*96, 7*96, false, Image.FORMAT_RGBA8)
-	var kinds := ["helm", "body", "shoulder", "arm", "boot", "cloth", "bard"]
-	for i in kinds.size():
-		for tier in range(1,7):
-			if kinds[i] == "shoulder" and tier < 4:
+	var ids: Array[String] = []
+	for kind: String in ["helm", "body", "shoulder", "arm", "boot", "cloth", "bard"]:
+		for tier in range(1, 7):
+			if kind == "shoulder" and tier < 4:
 				continue
-			if kinds[i] == "bard" and tier not in [2,4]:
-				continue
-			var id := ("ma_bard_t%d" % tier) if kinds[i] == "bard" else ("qin_%s_t%d" % [kinds[i],tier])
-			var pic := await _render(id, kinds[i])
-			if pic == null or pic.get_used_rect().size.x < 18:
-				push_error("衣装无有效轮廓："+id)
-				quit(1)
-				return
-			sheet.blit_rect(pic,Rect2i(0,0,96,96),Vector2i((tier-1)*96,i*96))
-			pic.generate_mipmaps()
-			var tex := PortableCompressedTexture2D.new()
-			tex.keep_compressed_buffer = true
-			tex.create_from_image(pic, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
-			_icons.add_animation(id)
-			_icons.add_frame(id,tex)
+			ids.append(("ma_bard_t%d" % tier) if kind == "bard" else ("qin_%s_t%d" % [kind, tier]))
+	var sources := {}
+	var files := DirAccess.get_files_at(_attire)
+	files.sort()
+	for file: String in files:
+		if not file.begins_with("qin_") or not file.ends_with(".res"):
+			continue
+		var key := file.get_basename()
+		sources[key] = FileAccess.get_sha256(_attire.path_join(file))
+		if not key.ends_with("_skirt"):
+			ids.append(key)
+	if sources.is_empty():
+		push_error("缺少秦地衣甲分件 " + _attire)
+		quit(1)
+		return
+	var columns := 12
+	var sheet := Image.create_empty(columns * 96, ceili(float(ids.size()) / columns) * 96, false, Image.FORMAT_RGBA8)
+	for i in ids.size():
+		var id := ids[i]
+		var kind := id.get_slice("_", 1)
+		var pic := await _render(id, kind)
+		if pic == null or pic.get_used_rect().size.x < 18:
+			push_error("衣装无有效轮廓 " + id)
+			quit(1)
+			return
+		sheet.blit_rect(pic, Rect2i(0, 0, 96, 96), Vector2i(i % columns, i / columns) * 96)
+		pic.generate_mipmaps()
+		var tex := PortableCompressedTexture2D.new()
+		tex.keep_compressed_buffer = true
+		tex.create_from_image(pic, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+		_icons.add_animation(id)
+		_icons.add_frame(id, tex)
+	_icons.set_meta("attire_sha256", sources)
 	_icons.set_meta("outfit_sha256", FileAccess.get_sha256(args[0]))
 	_icons.set_meta("barding_sha256", FileAccess.get_sha256(barding_path))
 	var err := ResourceSaver.save(_icons, args[1].path_join("armor_icons.res"), ResourceSaver.FLAG_COMPRESS)
@@ -102,9 +126,13 @@ func _render(id: String, kind: String) -> Image:
 	var first := true
 	for name_: String in [id,id+"_skirt"] if kind == "body" else [id]:
 		var index := library.find_item_by_name(name_)
-		if index < 0:
+		var source: Mesh
+		if index >= 0:
+			source = library.get_item_mesh(index)
+		elif kind != "bard":
+			source = load(_attire.path_join(name_ + ".res")) as Mesh
+		if not source:
 			return null
-		var source := library.get_item_mesh(index)
 		var arr := source.surface_get_arrays(0)
 		var points: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var normals: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
@@ -134,7 +162,9 @@ func _render(id: String, kind: String) -> Image:
 		arr[Mesh.ARRAY_WEIGHTS] = null
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
 		# 图标用和实装一致的浮雕、旧铜与编绳。拍摄前同步旋转切线。
-		var material := (_leather if kind == "bard" else source.surface_get_material(0)) as StandardMaterial3D
+		var material := source.surface_get_material(0) as StandardMaterial3D
+		if kind == "bard" or index < 0:
+			material = _dyed if source.get_meta("dyed", false) else _leather
 		mesh.surface_set_material(mesh.get_surface_count()-1,material if material and material.albedo_texture else _mat)
 	_piece.mesh = mesh
 	_cam.position = bounds.get_center() + Vector3.BACK * 3

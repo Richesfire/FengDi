@@ -254,7 +254,7 @@ func visit(town: Dictionary) -> Array:
 				continue
 			entry.route = free.pop_back()
 		var unit: Dictionary = _units[entry.unit]
-		available.append({"town": id, "slot": i, "gen": entry.gen, "route": entry.route,
+		available.append({"town": id, "slot": i, "gen": entry.gen, "route": entry.route, "unit":entry.unit,
 				"name": unit.name, "tier": unit.tier, "ward": town.wards[entry.route] if pool.quarters else "民坊"})
 	return available
 

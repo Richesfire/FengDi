@@ -1,5 +1,6 @@
 extends SkeletonModifier3D
 ## 主手和盾各自推进，接触实物时才切挂点。行走、跳跃和骑乘保留原动作。
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const SET: AnimationLibrary = preload("res://action/animations/ias_single.res")
 const POLE_SET: AnimationLibrary = preload("res://action/animations/ias_pole.res")
 const POLEARM_SET: AnimationLibrary = preload("res://action/animations/ias_polearm.res")
@@ -275,6 +276,7 @@ func equip(items: Array, main: String, off: String, arrows: String, place: Strin
 	_want_id = main if main in items and Profile.primary(main) else ""
 	_want_off = off if off in items and Profile.kind(off) == "shield" and (_want_id == "" or Profile.accepts_shield(_want_id)) else ""
 	_arrows = arrows if arrows in items and Profile.kind(arrows) == "arrows" else ""
+	rig.select_missile(_arrows)
 	if ranged.loaded not in _rack or _arrows == "":
 		ranged.loaded = ""
 	target = Profile.kind(_want_id) if _want_id != "" else "empty"
@@ -430,6 +432,10 @@ func cancel(on_hit := false) -> void:
 
 
 func _handoff(r: Reach) -> void:
+	if r.kind in ["shield", "arrow"]:
+		Sounds.at(_actor, "gear", -2.0)
+	else:
+		Sounds.at(_actor, "draw" if r.taking else "sheathe")
 	r.attached = r.taking
 	r.start.clear()
 	if r.kind == "shield":

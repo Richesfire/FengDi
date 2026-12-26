@@ -40,6 +40,18 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(outer.exists())
         self.assertEqual((self.game / "data/raw/dem2k.bin").read_bytes(), b"sample")
 
+    def test_preserves_authored_import_settings(self):
+        manual = ("action/assets/models/horse.glb.import", "assets/ui/fengdi_boot.png.import")
+        for name in manual:
+            path = self.game / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(b"settings")
+        (self.game / "assets/horse.glb.import").write_bytes(b"cache")
+        with verify.isolated(self.game, self.base) as (copy, _):
+            for name in manual:
+                self.assertEqual((copy / name).read_bytes(), b"settings")
+            self.assertFalse((copy / "assets/horse.glb.import").exists())
+
     def test_only_baked_output_may_be_absent(self):
         self.plan.errors = ["运行时数据缺失或误排除 data/generated/landform_id.bin"]
         with self.assertRaises(ValueError), verify.isolated(self.game, self.base):

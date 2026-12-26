@@ -14,12 +14,12 @@ func clear() -> void:
 
 
 func fire(a: Fighter, victim: CharacterBody3D) -> void:
-	var prop: Mesh = Rig.mesh_for(a.ranged_id) if a.ranged_kind == "throw" else Rig.ARROW
+	var prop: Mesh = Rig.mesh_for(a.ranged_id) if a.ranged_kind == "throw" else Rig.missile_for(a._quiver_id)
 	var start := a.projectile_start()
-	var goal := Flight.field_goal(victim, start, a.ranged_kind)
-	var amount := (11.0 + a.rank * 3.5) * Fighter.Profile.power(a.ranged_id)
+	var goal := Flight.field_goal(victim, start, a.ranged_kind, a.shot_speed)
+	var amount := (11.0 + a.rank * 3.5) * Fighter.Profile.power(a.ranged_id) * a.arrow_power
 	var bolt := Flight.new()
-	bolt.launch_at(a, prop, start, a.ranged_kind, amount, goal)
+	bolt.launch_at(a, prop, start, a.ranged_kind, amount, goal, a.shot_speed)
 	bolts.append(bolt)
 
 
@@ -36,5 +36,8 @@ func step(dt: float) -> void:
 			# 命中可能同步结束战斗并清空本批飞行物。
 			if bolts.is_empty():
 				return
+		elif not body and not hit.has("expired"):
+			# 箭杆撞上地面或墙面也有声响，未参战角色仍不结算命中。
+			bolt.finish(hit)
 		else:
 			bolt.queue_free()

@@ -1,6 +1,7 @@
 extends RefCounted
 ## 主世界换装只替换当前实例的显示网格。物理、动画树和挂点仍由动作系统管理。
 const Visage := preload("res://scripts/world/player_visage.gd")
+const Surface := preload("res://scripts/world/actor_surface.gd")
 const Kit := preload("res://scripts/army/unit_kit.gd")
 const Hem := preload("res://scripts/items/armor_hem.gd")
 const BASE := preload("res://action/assets/models/character.glb")
@@ -10,7 +11,10 @@ static var _bases := {}
 static var _original: Mesh
 static var _pieces := {}
 static var _wardrobe: MeshLibrary
-static var _tunic: StandardMaterial3D
+static var _dyed: StandardMaterial3D
+const QIN_ATTIRE := "res://assets/attire/qin/"
+const Equipment := preload("res://scripts/items/equipment.gd")
+static var _march_table: Equipment
 
 
 ## 供近景秦军和校场陈列使用。只生成外观槽，不增发物品，也不替代出生与部队的数值。
@@ -28,8 +32,24 @@ static func _fitted_piece(id: String) -> Mesh:
 	var index := _wardrobe.find_item_by_name(id)
 	if index >= 0:
 		return _wardrobe.get_item_mesh(index)
-	var file := "res://assets/attire/" + id + ".res"
-	return load(file) as Mesh if id.is_valid_identifier() and ResourceLoader.exists(file) else null
+	if not id.is_valid_identifier():
+		return null
+	# 秦地衣甲按件加载。已装配的角色由 Godot 共享同一个资源，无需预载整个衣库。
+	var file := QIN_ATTIRE + id + ".res"
+	if id.begins_with("qin_") and ResourceLoader.exists(file):
+		var piece := load(file) as Mesh
+		if piece and not piece.surface_get_material(0):
+			var lacquer := _wardrobe.get_item_mesh(_wardrobe.find_item_by_name("qin_body_t4")).surface_get_material(0)
+			if piece.get_meta("dyed", false):
+				if not _dyed:
+					_dyed = lacquer.duplicate() as StandardMaterial3D
+					_dyed.vertex_color_use_as_albedo = true
+					_dyed.vertex_color_is_srgb = false
+				lacquer = _dyed
+			piece.surface_set_material(0, lacquer)
+		return piece
+	file = "res://assets/attire/" + id + ".res"
+	return load(file) as Mesh if ResourceLoader.exists(file) else null
 
 
 static func _show_piece(sk: Skeleton3D, tag: String, mesh: Mesh, skin: Skin) -> void:
@@ -64,38 +84,63 @@ static func apply(model: Node3D, worn: Dictionary, simulate := true) -> void:
 	var boots := _fitted_piece(worn.get("腿", ""))
 	_show_piece(sk, "RenKnot", null if helmet else _fitted_piece("RenKnot"), body.skin)
 	_show_piece(sk, "RenFeet", null if boots else _fitted_piece("RenFeet"), body.skin)
-	for slot: String in SLOTS:
-		var id: String = worn.get(slot, "")
-		var piece := _fitted_piece(id)
-		_show_piece(sk, "Wear_" + slot, piece, body.skin)
 	var coat: String = worn.get("身", "")
+	var chest := _fitted_piece(coat)
+	_show_piece(sk, "Wear_头", helmet, body.skin)
+	_show_piece(sk, "Wear_身", chest, body.skin)
+	_show_piece(sk, "Wear_腿", boots, body.skin)
+	for slot: String in ["手", "内衬"]:
+		_show_piece(sk, "Wear_" + slot, _fitted_piece(worn.get(slot, "")), body.skin)
 	var leaves := _fitted_piece(coat + "_skirt") if not coat.is_empty() else null
 	var guards := _fitted_piece(worn.get("肩", ""))
 	# 身甲压平胸背布褶，披膊另压肩袖。卸下各自恢复，不触碰左右手握姿。
 	var hard := coat in ["qin_body_t2", "qin_body_t3", "qin_body_t4", "qin_body_t5", "qin_body_t6"]
+	hard = hard or (chest != null and bool(chest.get_meta("under_vest", false)))
 	var vest := body.find_blend_shape_by_name("UnderVest")
 	if vest >= 0:
 		body.set_blend_shape_value(vest, 1.0 if hard else 0.0)
-		# 人物顶点色只控制甲下衣料的染色，脸和手沿用原始肤色。全体共用一个材质。
-		if hard and not _tunic:
-			_tunic = base.surface_get_material(0).duplicate()
-			_tunic.vertex_color_use_as_albedo = true
-			_tunic.vertex_color_is_srgb = false
-		body.material_override = _tunic if hard else null
 	var wrap := body.find_blend_shape_by_name("UnderWrap")
 	if wrap >= 0:
 		var greave: String = worn.get("腿", "")
-		body.set_blend_shape_value(wrap, 1.0 if boots and greave.begins_with("qin_boot_t") and greave != "qin_boot_t1" else 0.0)
+		var wrapped := greave in ["qin_boot_t2", "qin_boot_t3", "qin_boot_t4", "qin_boot_t5", "qin_boot_t6"]
+		wrapped = wrapped or (boots != null and bool(boots.get_meta("under_wrap", false)))
+		body.set_blend_shape_value(wrap, 1.0 if boots and wrapped else 0.0)
 	var under := body.find_blend_shape_by_name("UnderGuard")
 	if under >= 0:
 		body.set_blend_shape_value(under, 1.0 if guards else 0.0)
 	Visage.dress(model, base, _fitted_piece("RenKnot"), hard, helmet!=null)
+	Surface.linen(body,hard and body.mesh == base)
+	Surface.linen(sk.get_node_or_null("RenKnot") as MeshInstance3D)
+	Surface.linen(sk.get_node_or_null("RenFeet") as MeshInstance3D)
 	var hem := sk.get_node_or_null("ArmorHem") as Hem
 	if (leaves or guards) and not hem:
 		hem = Hem.new()
 		hem.setup(sk)
 	if hem:
 		hem.wear(leaves, guards, simulate)
+
+
+## 远景只绘制六档顶点色低模。新增衣甲按表中阶位选用对应低模，独立肩甲不参与合批。
+static func _march_piece(id: String, slot: String) -> Mesh:
+	if id.is_empty() or not id.is_valid_identifier():
+		return null
+	if _pieces.has(id):
+		return _pieces[id]
+	var file := "res://assets/attire/" + id + ".res"
+	if not ResourceLoader.exists(file) and id.begins_with("qin_"):
+		if not _march_table:
+			_march_table = Equipment.new()
+			if not _march_table.load_tables():
+				_march_table = null
+				return null
+		var item := _march_table.get_item(id)
+		if item.get("slot", "") != slot or item.get("kind", "") != "armor":
+			return null
+		file = "res://assets/attire/qin_%s_t%d.res" % [id.get_slice("_", 1), int(item.tier)]
+	if not ResourceLoader.exists(file):
+		return null
+	_pieces[id] = load(file)
+	return _pieces[id]
 
 
 ## 行军批量绘制只支持顶点色，继续使用轻量的原始衣装。
@@ -114,26 +159,11 @@ static func apply_march(model: Node3D, worn: Dictionary) -> void:
 	if not _bases.has(key):
 		_bases[key] = _underlayer(body.skin, has_hat, has_coat)
 	body.mesh = _bases[key]
+	body.material_override = null
+	body.set_surface_override_material(0,null)
 	for slot in SLOTS:
 		var id: String = worn.get(slot, "")
-		var part := skeleton.get_node_or_null("Wear_" + slot) as MeshInstance3D
-		if id == "":
-			if part != null:
-				part.visible = false
-			continue
-		if not _pieces.has(id):
-			var file := "res://assets/attire/" + id + ".res"
-			if not ResourceLoader.exists(file):
-				continue
-			_pieces[id] = load(file)
-		if part == null:
-			part = MeshInstance3D.new()
-			part.name = "Wear_" + slot
-			part.skin = body.skin
-			part.skeleton = ^".."
-			skeleton.add_child(part)
-		part.mesh = _pieces[id]
-		part.visible = true
+		_show_piece(skeleton, "Wear_" + slot, _march_piece(id, slot), body.skin)
 
 
 static func _underlayer(skin: Skin, has_hat: bool, has_coat: bool) -> ArrayMesh:

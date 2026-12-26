@@ -245,9 +245,11 @@ func _inspect(id: String) -> void:
 	_book._label(_right,"%s　·　%s"%[Gear.LABELS[slot],_book.TIER[row.tier]],1,61,180,35,17,Ink.GOLD)
 	_book._label(_right,"市价  %d 钱"%_base.price(id),150,61,176,35,17,KEY,RIGHT)
 	UI.edge(_right,Vector2(0,110),Vector2(327,110))
-	var description := _base.effect_text(id) if weapon else Inventory.protection(row)
+	var description := Gear.Profile.summary(id) if weapon else Inventory.protection(row)
 	var stats: Label = _book._note(_right,description,1,131,324,64,17,Ink.PAPER)
 	stats.name = "FittingStats"
+	stats.mouse_filter = Control.MOUSE_FILTER_PASS
+	stats.tooltip_text = _base.detail_text(id)
 	_book._label(_right,"负重　%.2f"%weight,1,194,149,34,17,Ink.TEXT)
 	var need := "坐骑负担" if slot==Gear.Equip.MOUNT_SLOT else "力量  %d / %d"%[force,row.strength]
 	_book._label(_right,need,157,194,169,34,17,_book.WARN if slot!=Gear.Equip.MOUNT_SLOT and force<row.strength else Ink.TEXT,RIGHT)
@@ -257,7 +259,7 @@ func _inspect(id: String) -> void:
 		text = "四格已满，可拖到指定携行位试装"
 	_book._label(_right,text,1,261,325,38,17,Ink.GOLD)
 	if weapon:
-		var desc := "尚未配备" if current=="" else _base.effect_text(current)
+		var desc := "尚未配备" if current=="" else Gear.Profile.summary(current)
 		if Gear.Profile.capacity(id)>0:
 			desc = _base.ammo_caption(id,dest) if _base.worn(id) else "行囊余量　%d 支"%_base.loose_arrows(id)
 		_book._note(_right,desc,1,312,325,84,16,Ink.TEXT)
@@ -337,8 +339,8 @@ func _switch_branch(key: String) -> void:
 		_hint.hide()
 		_hint.queue_free()
 	_hint = _book._label(_panel,_book.TIER[to.tier]+"　·　"+to.name,397,100,_detail_x-389,49,24,Ink.GOLD,MID)
-	var gear := Kit.uniform(to.tier)
 	var kit := Kit.issue(to,false,0)
+	var gear: Dictionary = kit.wear.duplicate()
 	var weapon: String = kit.ranged if kit.ranged!="" else kit.main
 	var shield: String = kit.shield if Gear.Profile.accepts_shield(weapon) else ""
 	gear["武1"] = weapon

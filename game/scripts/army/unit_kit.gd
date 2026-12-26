@@ -5,6 +5,13 @@ const Shot := preload("res://action/scripts/shot_cycle.gd")
 
 
 static func issue(spec: Dictionary, individual: bool, slot: int) -> Dictionary:
+	var fitted := {} if individual else Profile.issue_for(spec.get("id",""),slot)
+	if not fitted.is_empty():
+		var ammo_id: String = fitted.quiver if fitted.quiver != "" else fitted.ranged
+		return {"main":fitted.weapon, "secondary":fitted.weapon, "shield":fitted.shield,
+				"ranged":fitted.ranged, "quiver":fitted.quiver, "ammo":Profile.capacity(ammo_id),
+				"wear":fitted.wear, "barding":fitted.get("barding",""),
+				"protection":Profile.armor_total(fitted.wear)}
 	var title := str(spec.get("name",""))
 	var archer := int(spec.get("division",1)) in [2,4]
 	var haft := not archer and ("矛" in title or "戈" in title or (not individual and slot % 3 == 1))
@@ -24,7 +31,8 @@ static func issue(spec: Dictionary, individual: bool, slot: int) -> Dictionary:
 	var quiver := Profile.first("arrows",str(spec.get("quiver",""))) if archer and kind != "throw" else ""
 	var shield := str(spec.get("shield","w_shield_t1" if int(spec.get("tier",3))>1 and not archer else ""))
 	return {"main":main,"secondary":secondary,"shield":shield,"ranged":ranged if archer else "",
-			"quiver":quiver,"ammo":Profile.capacity(ranged if kind=="throw" else quiver)}
+			"quiver":quiver,"ammo":Profile.capacity(ranged if kind=="throw" else quiver),
+			"wear":uniform(int(spec.get("tier",3)))}
 
 
 static func arms(kit: Dictionary, mounted: bool) -> Array:

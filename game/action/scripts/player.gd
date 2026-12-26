@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const Keys := preload("res://scripts/input/bindings.gd")
 
 ## 主世界显式启用。独立动作场景保留原来的死亡流程。
@@ -356,7 +357,8 @@ func _ready():
 	_stand_check.exclude = [get_rid()]
 	_stand_check.collision_mask = Blade.BODY_MASK
 	_body.shape = capsule.duplicate()
-	_prepare_clang()
+	if not Sounds.has_listener(self):
+		_prepare_clang()
 	health = max_health
 	_build_health_bar()
 	if mount_prompt:
@@ -1747,6 +1749,7 @@ func _present_melee(hard_start := false) -> void:
 		raise_pitch_t = 0.0
 	elif is_attacking:
 		attack_gen += 1
+		Sounds.swing(self, melee.style, current_attack)
 		_lock_ride_aim_side()
 		weapon_area.attack_dir = current_attack
 		mouse_move_delta = Vector2.ZERO
@@ -1883,10 +1886,17 @@ func _apply_block_feedback(other: Area3D, hit_normal: Vector3, impact_speed: flo
 		_kick *= -0.65
 	_cam_shake_time = 0.18
 	_cam_shake_amp = lerpf(0.032, 0.072, strength)
-	_sound.pitch_scale = (1.02 if defending else 0.88) + strength * 0.08
-	_sound.volume_db = block_volume_db - 5.0 * (1.0 - strength)
-	if block_volume_db > -60.0 and AudioServer.get_driver_name() != "Dummy":
-		_sound.play()
+	if block_volume_db > -60.0:
+		var level := block_volume_db - 5.0 * (1.0 - strength)
+		# 编队兵格挡时由盾牌所在位置发声。独立动作演示保留原来的格挡声。
+		if Sounds.has_listener(self):
+			if defending or other != null:
+				var cue := "shield" if defending and loadout and loadout.shield else "parry"
+				Sounds.at(self, cue, level + 9.0)
+		elif _sound and AudioServer.get_driver_name() != "Dummy":
+			_sound.pitch_scale = (1.02 if defending else 0.88) + strength * 0.08
+			_sound.volume_db = level
+			_sound.play()
 	_spawn_block_spark(other, hit_normal, defending)
 
 # Use the visible mesh endpoints, including each blade's scale and rotation.
@@ -2141,6 +2151,7 @@ func take_damage(amount: float, _attack_dir: String = "", enemy: Node = null, mo
 		loadout.rig.fetched.visible = false
 	amount *= mount_mult if mount_mult >= 0.0 else _world_defense
 	health -= amount
+	Sounds.hit(self, enemy, _attack_dir, _world_defense < 0.99 or mount_mult >= 0.0)
 	if enable_world_defeat:
 		world_hit.emit(amount)
 	if was_alive and amount > 0.0:

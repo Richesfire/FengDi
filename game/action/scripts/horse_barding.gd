@@ -3,6 +3,7 @@ extends RefCounted
 const Outfit := preload("res://scripts/world/world_outfit.gd")
 const Equipment := preload("res://scripts/items/equipment.gd")
 const Paths := preload("res://scripts/core/game_paths.gd")
+const Drape := preload("res://action/scripts/barding_motion.gd")
 const WARDROBE := "res://assets/actors/ma_barding.res"
 static var _library: MeshLibrary
 static var _equipment: Equipment
@@ -46,7 +47,7 @@ static func material() -> Material:
 static func attach(skeleton: Skeleton3D, id: String) -> MeshInstance3D:
 	if not skeleton:
 		return null
-	var worn := skeleton.get_node_or_null("HorseBarding") as MeshInstance3D
+	var worn := skeleton.get_node_or_null("HorseBarding") as Drape
 	if worn and worn.get_meta(&"horse_barding_id", "") == id:
 		return worn
 	var mesh := piece(id)
@@ -57,13 +58,13 @@ static func attach(skeleton: Skeleton3D, id: String) -> MeshInstance3D:
 		return null
 	if not worn:
 		var horse := skeleton.get_node("FD_Ma_LOD0") as MeshInstance3D
-		worn = MeshInstance3D.new()
+		worn = Drape.new()
 		worn.name = "HorseBarding"
 		worn.skin = horse.skin
 		worn.skeleton = ^".."
 		worn.custom_aabb = horse.custom_aabb
-		worn.material_override = material()
 		skeleton.add_child(worn)
 	worn.mesh = mesh
+	worn.fit(skeleton, material() as StandardMaterial3D, id)
 	worn.set_meta(&"horse_barding_id", id)
 	return worn

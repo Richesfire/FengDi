@@ -1,5 +1,6 @@
 extends MeshInstance3D
 ## 实体飞行物。玩家与军阵共用出膛速度、重力、沿途碰撞及盾防规则。
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const Trace := preload("res://action/scripts/blade_trace.gd")
 const Shield := preload("res://action/scripts/shield_trace.gd")
 const GRAVITY := Vector3.DOWN * 9.8
@@ -14,7 +15,9 @@ var _origin: Vector3
 var _forward: Vector3
 var _velocity: Vector3
 var _amount: float
+var _speed_scale := 1.0
 var _kind: String
+var _passed := false
 var _mounted: bool
 var _life := 3.25
 var _manual := false
@@ -44,8 +47,8 @@ static func at_tip(tip: Vector3, axis: Vector3, stretch: float, reach: float) ->
 	return Transform3D(frame_for(axis, stretch), tip - axis * reach)
 
 
-static func velocity_for(from: Vector3, to: Vector3, kind: String, compensate_all := false) -> Vector3:
-	var speed: float = SPEED[kind]
+static func velocity_for(from: Vector3, to: Vector3, kind: String, compensate_all := false, speed_scale := 1.0) -> Vector3:
+	var speed: float = SPEED[kind] * speed_scale
 	var delta := to - from
 	if delta.length_squared() < 0.000001:
 		return Vector3.FORWARD * speed
@@ -65,9 +68,9 @@ static func step(from: Vector3, velocity: Vector3, dt: float) -> Vector3:
 
 
 ## 士卒瞄准、离手前的净空检查、实际发射共用同一落点。玩家骑乘时原点在鞍上，野战骑兵原点仍在地面。
-static func field_goal(target: CharacterBody3D, start: Vector3, kind: String) -> Vector3:
+static func field_goal(target: CharacterBody3D, start: Vector3, kind: String, speed_scale := 1.0) -> Vector3:
 	var goal := aim_center(target)
-	var travel: float = start.distance_to(goal) / SPEED[kind]
+	var travel: float = start.distance_to(goal) / (SPEED[kind] * speed_scale)
 	return goal + Trace.motion(target).limit_length(7.5) * minf(0.6, travel * 0.8)
 
 
@@ -81,9 +84,9 @@ static func aim_center(target: CharacterBody3D) -> Vector3:
 	return target.global_position + Vector3.UP * height
 
 
-static func clear_arc(actor: CharacterBody3D, target: CharacterBody3D, start: Vector3, kind: String) -> bool:
-	var goal := field_goal(target, start, kind)
-	var v := velocity_for(start, goal, kind, true)
+static func clear_arc(actor: CharacterBody3D, target: CharacterBody3D, start: Vector3, kind: String, speed_scale := 1.0) -> bool:
+	var goal := field_goal(target, start, kind, speed_scale)
+	var v := velocity_for(start, goal, kind, true, speed_scale)
 	var span := Vector2(start.x, start.z).distance_to(Vector2(goal.x, goal.z))
 	var duration := span / maxf(0.01, Vector2(v.x, v.z).length())
 	# 仅在准备松手和离弦时检查。每小段的弦高误差不超过两厘米。
@@ -142,12 +145,14 @@ func _start(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String, da
 	_query = PhysicsRayQueryParameters3D.create(start, start, Trace.BODY_MASK, Trace.exclusions(actor))
 	_query.hit_from_inside = true
 	_kind = kind
+	Sounds.at(actor, "thrust" if kind == "throw" else "bow", 0.0, start)
 	_amount = damage * POWER[kind]
 	_stretch = length_scale(prop, kind)
 	_reach = prop.get_aabb().end.x * _stretch
 
 
-func launch(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String, damage: float) -> void:
+func launch(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String, damage: float, speed_scale := 1.0) -> void:
+	_speed_scale = speed_scale
 	_start(actor, prop, start, kind, damage)
 	_mounted = actor.get("riding")
 	var camera: Camera3D = actor.get("camera_3d")
@@ -158,12 +163,13 @@ func launch(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String, da
 
 
 ## 军阵由战场统一推进，暂停或切换校场时不会多走一帧。瞄准位置在离弦时确定。
-func launch_at(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String, damage: float, goal: Vector3) -> void:
+func launch_at(actor: CharacterBody3D, prop: Mesh, start: Vector3, kind: String, damage: float, goal: Vector3, speed_scale := 1.0) -> void:
+	_speed_scale = speed_scale
 	_start(actor, prop, start, kind, damage)
 	set_physics_process(false)
 	_manual = true
 	_life = 2.8
-	_velocity = velocity_for(start, goal, kind, true)
+	_velocity = velocity_for(start, goal, kind, true, _speed_scale)
 	global_basis = frame_for(_velocity.normalized(), _stretch)
 
 
@@ -191,18 +197,20 @@ func sweep(delta: float) -> Dictionary:
 		if not _manual:
 			var close := obstruction(_source, _shoulder, start)
 			if not close.is_empty():
-				_velocity = _forward * float(SPEED[_kind])
+				_velocity = _forward * float(SPEED[_kind]) * _speed_scale
 				return close
 			var far := _origin + _forward * 150.0
 			var target: Vector3 = _ray(_origin, far).get("position", far)
 			if (target - start).dot(_forward) < 0.02:
 				target = far
-			_velocity = velocity_for(start, target, _kind)
-		delta += _reach / float(SPEED[_kind])
+			_velocity = velocity_for(start, target, _kind, false, _speed_scale)
+		delta += _reach / _velocity.length()
 	else:
 		start += global_basis.x.normalized() * _reach
 	var goal := step(start, _velocity, delta)
 	var hit := _ray(start, goal, flight_step)
+	if not _passed and _kind != "throw":
+		_passed = Sounds.pass_by(self, _source, start, hit.get("position", goal))
 	if not hit.is_empty():
 		_velocity += GRAVITY * delta * clampf(start.distance_to(hit.position) / maxf(0.00001, start.distance_to(goal)), 0.0, 1.0)
 		return hit
@@ -216,6 +224,8 @@ func finish(hit: Dictionary) -> void:
 	queue_free()
 	if hit.has("expired"):
 		return
+	if not hit.has("shield") and not (hit.get("collider") is CharacterBody3D):
+		Sounds.at(self, "wood", 0.0, hit.get("position", global_position))
 	if not resolve(hit, _source, _amount, _velocity, mesh, _kind):
 		return
 	if _source.has_method("on_ranged_hit"):

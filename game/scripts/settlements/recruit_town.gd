@@ -1,6 +1,7 @@
 extends Node3D
 ## 县治由驿路、井市、四处坊门和沿街后院组成。仅近处实例化，同类屋舍与围墙合批。
 const Finish := preload("res://scripts/settlements/town_finish.gd")
+const Lamps := preload("res://scripts/settlements/town_lamps.gd")
 const CityModels := preload("res://scripts/settlements/city.gd")
 const Plan := preload("res://scripts/settlements/street_plan.gd")
 const Quarter := preload("res://scripts/settlements/ward_quarter.gd")
@@ -16,7 +17,7 @@ func build(town: Dictionary, center: Vector3, ground: Callable) -> Dictionary:
 		position = center
 	var plan := Plan.new(EXIT, str(town.id))
 	Quarter.draw(plan,true,false)
-	_raise(plan,center,ground)
+	var lamps := _raise(plan,center,ground)
 	var routes: Array[PackedVector3Array] = []
 	var wards := []
 	for gate in plan.gates:
@@ -34,7 +35,7 @@ func build(town: Dictionary, center: Vector3, ground: Callable) -> Dictionary:
 	return {"id":town.id,"name":town.name,"kind":"县治","faction":town.country,
 			"lon":town.lon,"lat":town.lat,"center":center,"half":HALF,"routes":routes,
 			"gather_size":3,"wards":wards,"shops":Quarter.world_shops(plan,center,ground),
-			"paving":plan.paving(),"street_extent":plan.extent}
+			"paving":plan.paving(),"street_extent":plan.extent,"lamps":lamps}
 
 
 func _point(center: Vector3, x: float, z: float, ground: Callable) -> Vector3:
@@ -60,7 +61,8 @@ func _mesh(key: String) -> Mesh:
 	return _meshes[key]
 
 
-func _raise(plan: Plan, center: Vector3, ground: Callable) -> void:
+func _raise(plan: Plan, center: Vector3, ground: Callable) -> Dictionary:
+	var lamps := {}
 	var body := StaticBody3D.new()
 	add_child(body)
 	var sets := {}
@@ -104,14 +106,12 @@ func _raise(plan: Plan, center: Vector3, ground: Callable) -> void:
 		body.add_child(collider)
 	for key: String in sets:
 		var transforms: Array = sets[key]
-		var group := MultiMesh.new()
-		group.transform_format = MultiMesh.TRANSFORM_3D
-		group.mesh = foundation if key=="footing" else _mesh(key)
-		group.instance_count = transforms.size()
-		for i in transforms.size():
-			group.set_instance_transform(i,transforms[i])
+		Lamps.collect(lamps,key,transforms,center)
+		var mesh := foundation as Mesh if key=="footing" else Finish.model(key,_mesh(key))
+		var group := Finish.batch(key,mesh,transforms)
 		var prop := MultiMeshInstance3D.new()
 		prop.name = key
 		prop.multimesh = group
 		Finish.dress(prop,key,group.mesh)
 		add_child(prop)
+	return lamps

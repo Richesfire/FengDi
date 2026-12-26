@@ -5,10 +5,9 @@ const Ink := preload("res://scripts/ui/common/palace_ui.gd")
 const UI := preload("res://scripts/ui/common/journey_ui.gd")
 const Index := preload("res://scripts/ui/character/atlas_index.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
-const Fighter := preload("res://scripts/army/field_fighter.gd")
 const Mastery := preload("res://action/scripts/weapon_mastery.gd")
 const Preview := preload("res://scripts/ui/character/attire_preview.gd")
-const Outfit := preload("res://scripts/world/world_outfit.gd")
+const Kit := preload("res://scripts/army/unit_kit.gd")
 const SHORTCUTS := {"forces":{"troops":"队伍","affairs":"军务","field":"野外军情"}, "identity":{"char":"角色详情","people":"故交名录"},
 	"nations":{"town":"当地城镇","states":"势力军籍"}, "diplomacy":{"reports":"来往战报"}, "lore":{"route":"行程方位"}}
 const SUB := {"identity":["名誉","影响力","封地"],"lore":["历史","现在","将来"]}
@@ -37,7 +36,8 @@ var _lens: SubViewportContainer
 var _missing: Label
 var _fallback: Preview
 var _kit := []
-var _rank := 1
+var _uniform := {}
+var _issued_preview := false
 var _unit := ""
 var _nodes := {}
 var _unit_caption: Label
@@ -372,9 +372,17 @@ func _dialogue(p: Dictionary) -> void:
 	vp.msaa_3d = Viewport.MSAA_2X
 	_camera.near = .05
 	_camera.current = true
-	_kit = Fighter.inspect_arms(spec,hero)
-	_rank = spec.tier
-	_missing = _label("队列在视野外　·　装备预览",532,33,14,FAINT,25,240,MID)
+	var serial := int(_member.get("serial",0))
+	var issued := Kit.issue(spec, hero, serial)
+	_kit = Kit.arms(issued, int(spec.get("division",1)) in [3,4])
+	_uniform = issued.wear
+	_issued_preview = _member.mode == "gear" and issued.has("protection")
+	var note := "队列在视野外　·　装备预览"
+	if _issued_preview:
+		note = "军装%s式　·　拖动转身" % ("甲" if serial == 0 else "乙")
+		if Kit.Profile.issue_for(p.id,0).key != Kit.Profile.issue_for(p.id,1).key:
+			_button(_pane,"OtherKit","查看%s式" % ("乙" if serial == 0 else "甲"),292,579,167,44,_switch_kit)
+	_missing = _label(note,532,33,14,FAINT,25,240,MID)
 	_look()
 	if _member.mode == "skills":
 		var skill := Mastery.new()
@@ -390,14 +398,17 @@ func _dialogue(p: Dictionary) -> void:
 			y += 39
 	elif _member.mode == "gear":
 		var items := _kit.duplicate()
-		items.append_array(Outfit.uniform(spec.tier).values())
+		items.append_array(_uniform.values())
+		if issued.get("barding","") != "":
+			items.append(issued.barding)
 		var y := 283
+		var spacing := mini(33,276 / maxi(1,items.size()-items.count("")))
 		for id: String in items:
 			if id == "": continue
 			var name := _game.gear.display_name(id)
 			if name == "": continue
-			_label(name,y,31,17,WHITE,297,345)
-			y += 33
+			_label(name,y,spacing,17,WHITE,297,345)
+			y += spacing
 	else:
 		_label("随行伙伴" if hero else "兵种　·　%d 阶" % p.tier,289,45,23,GOLD,292,346)
 		_label("%d 岁" % p.age if hero else _game.armies.division_name(_game.armies.division(p.id)),350,44,19,WHITE,294,340)
@@ -408,9 +419,15 @@ func _mode(mode: String) -> void:
 	_detail()
 
 
+func _switch_kit() -> void:
+	_member.serial = 1 - int(_member.get("serial",0))
+	_detail()
+
+
 func _look() -> void:
 	var pose: Variant = null
-	if _world.field_column != null:
+	# 大队行军会合批简绘。查配发时按军装表逐件加载，保持预览与右列实物一致。
+	if not _issued_preview and _world.field_column != null:
 		pose = _world.field_column.ranks.member_pose(_member.id,_member.hero)
 	_lens.visible = pose is Transform3D
 	_missing.visible = not _lens.visible
@@ -422,7 +439,7 @@ func _look() -> void:
 			_fallback.name = "KitPreview"
 			_pane.add_child(_fallback)
 			Ink.at(_fallback,25,215,240,310)
-			var clothes := Outfit.uniform(_rank)
+			var clothes := _uniform.duplicate()
 			for i in _kit.size():
 				if _kit[i] != "":
 					clothes["武"+str(i+1)] = _kit[i]

@@ -101,8 +101,50 @@ func _base(city: String, item: String) -> int:
 		return int(animals[item].stock)
 	var p := _places.place(city)
 	var qty: Dictionary = config.market.stock
-	var tier := int(_gear.table.get_item(item).get("tier",0))
-	return maxi(2,int(qty.get(p.get("kind",""),qty.default))-maxi(tier-1,0))
+	var row := _gear.table.get_item(item)
+	var tier := int(row.get("tier",0))
+	var amount := maxi(2,int(qty.get(p.get("kind",""),qty.default))-maxi(tier-1,0))
+	if row.get("origin","") == "":
+		return amount
+	# 换旗不搬走匠作。外地仍可向对口铺面卖货，转卖的实物另记在本地账中。
+	if p.get("homeland","") != row.origin or not _local_stock(p,row):
+		return 0
+	return mini(amount,1 if tier == 6 else 2 if tier == 5 else 4 if tier == 4 else amount)
+
+
+## 同一聚落的货架可复现，读档、排序或翻日不会改款。次日只补卖掉的数量。
+static func _local_stock(place: Dictionary, row: Dictionary) -> bool:
+	if place.kind == "都":
+		return true
+	var tier := int(row.tier)
+	var style := Gear.Profile.style(row.id) if row.kind == "weapon" else ""
+	var slot: String = row.slot
+	var draw := posmod(hash(place.id + "/" + row.id),100)
+	if row.kind == "misc":
+		# 行旅用品和常见原料随处可见，锦绢与珍材以成都等大市为主。
+		return row.price <= 75 or place.kind == "城" or draw < 26
+	if tier <= 2:
+		return true
+	match place.id:
+		"qm22": # 栎阳军械
+			if tier <= 5 and (style in ["crossbow","arrows","polearm","lance"] or slot in ["身","肩"]):
+				return true
+		"wan","qm21": # 宛、平阳的铁器
+			if tier <= 5 and style in ["side","back","pole","polearm","lance"] and "铁" in Gear.Profile.tags(row.id):
+				return true
+		"chengdu": # 蜀地弓材与织物
+			if tier <= 5 and (style in ["bow","arrows"] or slot == "内衬"):
+				return true
+		"qm70","qm71","v3_ch_125": # 北地、陇西骑装
+			if tier <= 5 and (slot == Gear.Equip.MOUNT_SLOT or (style != "" and Gear.Profile.mounted(row.id)
+					and (style in ["bow","throw","pole","lance"] or "骑" in row.name))):
+				return true
+	if place.kind == "关" and tier <= 4 and style in ["shield","crossbow","arrows","lance"]:
+		return true
+	# 非专营品的常备比例。六阶只在都城，县治以一、二阶为主。
+	if place.kind == "城":
+		return draw < [0,100,100,72,42,16,0][tier]
+	return draw < [0,100,100,35,9,0,0][tier]
 
 
 func _balance(city: String, item: String) -> int:

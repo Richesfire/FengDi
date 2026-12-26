@@ -199,7 +199,7 @@ def build(model, output, full):
         if full:
             bake("tailor", "错误 0", stage / "outfit.glb", stage)
             bake("barding", "[马甲] 错误 0", stage / "barding.glb", stage)
-            bake("armor_icons", "[衣甲图标] 35 件；写入 0", stage / "ren_outfit.res", stage, display=True)
+            bake("armor_icons", "[衣甲图标] 207 件；写入 0", stage / "ren_outfit.res", stage, GAME / "assets/attire/qin", display=True)
         bake("check", "[回读] PASS 245", stage)
         files = {}
         for rel in products:

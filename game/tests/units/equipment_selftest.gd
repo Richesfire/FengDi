@@ -85,11 +85,12 @@ func _signature() -> void:
 func _load() -> void:
 	var e := Equip.new()
 	ok(e.load_tables(DATA), "load_tables(equipment.json) 成功")
-	ok(e.item_count() == 58, "共 58 件（人甲 33 + 马甲 2 + 武器 22 + 杂物 1，实际 %d）" % e.item_count())
+	ok(e.item_count() == 434, "共 434 件（人甲 201 + 马甲 6 + 武器 202 + 杂物 25，实际 %d）" % e.item_count())
 	var rider := soldier(1)
-	for barding in ["ma_bard_t2", "ma_bard_t4"]:
+	for tier in range(1,7):
+		var barding := "ma_bard_t%d" % tier
 		var part := e.get_item(barding)
-		ok(part.get("slot") == Equip.MOUNT_SLOT and part.get("kind") == "armor", "坐骑装备独立槽 " + barding)
+		ok(part.get("slot") == Equip.MOUNT_SLOT and part.get("kind") == "armor" and part.tier == tier, "坐骑装备独立槽 " + barding)
 		ok(e.equip(rider, Equip.MOUNT_SLOT, barding) and item_in(e,rider,Equip.MOUNT_SLOT) == part, "穿马甲 " + barding)
 		ok(near(e.total_weight(rider),0,.001) and near(e.armor_value(rider,"身"),0,.001) and e.check_strength(rider).ok,
 				"马甲不增加骑手防护、负重和力量门槛")
@@ -99,8 +100,9 @@ func _load() -> void:
 	ok(not e.has_item("没有这件"), "没有的 id → has_item false")
 	ok(not e.load_tables("res://data/generated/没有这个表.json"), "读不存在的表返回 false")
 
-	# 五个常规部位各六阶，独立肩甲从四阶开始
-	for slot in ["头", "身", "肩", "手", "腿", "内衬"]:
+	# 一至三阶增加了单独穿戴的布、革护肩，原高阶身肩拆分保持不变。
+	var counts := {"头":42,"身":48,"肩":27,"手":30,"腿":30,"内衬":24}
+	for slot: String in counts:
 		var n := 0
 		var tiers := {}
 		for id in e.to_dict()["items"].keys():
@@ -108,9 +110,8 @@ func _load() -> void:
 			if str(it["slot"]) == slot:
 				n += 1
 				tiers[int(it["tier"])] = true
-		var first := 4 if slot == "肩" else 1
-		ok(n == 7 - first, "%s：%d 档（实际 %d）" % [slot, 7 - first, n])
-		for tier in range(first, 7):
+		ok(n == counts[slot], "%s：%d 件（实际 %d）" % [slot, counts[slot], n])
+		for tier in range(1, 7):
 			ok(tiers.has(tier), "%s：T%d 存在" % [slot, tier])
 
 	# 数值抽查（对甘的表）
@@ -234,14 +235,14 @@ func _sell() -> void:
 	ok(e.sell_price("没有这件", 0) == 0, "没有的装备 → 0")
 
 
-# 9) 武器：22 件、4 格、弓+箭占两格
+# 9) 武器、四个携行格、弓与箭占两格
 func _weapons() -> void:
 	var e = fresh()
 	var n := 0
 	for id in e.to_dict()["items"].keys():
 		if str(e.get_item(id)["kind"]) == "weapon":
 			n += 1
-	ok(n == 22, "武器 22 件（六类 × 三档 + 双手剑 + 两件长杆 + 木弩，实际 %d）" % n)
+	ok(n == 202, "兵器、盾和弹药 202 件（实际 %d）" % n)
 	ok(e.has_item("w_crossbow_t1") and e.get_item("w_crossbow_t1").combat.style == "crossbow", "木弩读取动作表")
 	ok(e.has_item("w_greatsword_t1"), "双手长剑单独计件")
 	for id in ["w_polearm_t1", "w_lance_t1"]:
@@ -272,7 +273,8 @@ func _save_roundtrip() -> void:
 	var q := Equip.new()
 	q.from_dict(JSON.parse_string(JSON.stringify(d)))
 	ok(q.item_count() == e.item_count(), "往返后件数保持一致")
-	for id in ["ma_bard_t2","ma_bard_t4"]:
+	for tier in range(1,7):
+		var id := "ma_bard_t%d" % tier
 		ok(not q.get_item(id).is_empty() and q.get_item(id)==e.get_item(id), "马甲逐项往返 " + id)
 	ok(q.get_item("qin_body_t6") == e.get_item("qin_body_t6"), "往返后 qin_body_t6 一字不差")
 

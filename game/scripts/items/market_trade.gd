@@ -10,7 +10,8 @@ var shop := ""
 var vendor := ""
 var discount := 0
 var _catalog := []
-var _goods := []
+# 收购范围和上架现货分开。外地货仍可卖给对应铺面。
+var _goods := {}
 var _available := {}
 var mounted := false
 var city := ""
@@ -44,7 +45,7 @@ func _init(game: Campaign, place: String, store: String, riding := false, counte
 	if shop=="market":
 		for id: String in _catalog:
 			if vendor=="" or vendor==game.market.seller(id):
-				_goods.append(id)
+				_goods[id] = true
 				_available[id] = game.market.available(place,id)
 	_stamp = _version()
 	_initial = game.gear.snapshot()
@@ -83,7 +84,11 @@ func catalog() -> Array:
 
 
 func goods() -> Array:
-	return _goods.duplicate()
+	return _goods.keys().filter(in_store)
+
+
+func accepts(id: String) -> bool:
+	return _goods.has(id)
 
 
 func stock(id: String) -> int:

@@ -16,7 +16,7 @@ BOOK = Path(os.environ.get("FENGDI_ITEMS_XLSX") or CONFIG / "物品配置表.xls
 DST = Path(ROOT) / "game/data/generated/equipment.json"
 PRICES = DST.with_name("prices.json")
 ARMOR_SLOTS = ["头", "身", "肩", "手", "腿", "内衬", "马甲"]
-BARDING = ("ma_bard_t2", "ma_bard_t4")
+BARDING = tuple(f"ma_bard_t{tier}" for tier in range(1, 7))
 WEAPON_SLOTS = ["武1", "武2", "武3", "武4"]
 ARMOR_HEADER = ("装备编号", "名称", "槽位", "护头", "护身", "护腿", "负重", "价格（钱）", "需求力量", "阶位")
 FOOD_HEADER = ("食物编号", "名称", "价格（钱）")
@@ -26,6 +26,9 @@ STYLES = {"单手剑": "side", "双手剑": "back", "单手长杆": "pole", "双
           "双手长杆": "polearm", "弓": "bow", "弩": "crossbow", "投掷": "throw", "盾": "shield", "箭袋": "arrows"}
 HEADERS = ("武器编号", "名称", "主手动作", "配盾动作", "攻击方向", "骑乘", "架矛", "骑枪冲刺",
            "动作速度", "伤害倍率", "自定义标签", "模型编号", "阶位", "负重", "价格（钱）", "需求力量", "每袋支数")
+EXTRA = {"武器表": ("供货地", "初速倍率", "说明"), "装备表": ("供货地", "说明"),
+         "杂物表": ("供货地", "分类")}
+KIT_HEADER = ("配发编号", "名称", "兵种编号", "主手", "盾", "远程", "箭袋", *ARMOR_SLOTS)
 
 
 RULES = {
@@ -45,7 +48,8 @@ def read_rows(book, sheet, columns):
     titles = list(next(rows, ()))
     while titles and titles[-1] is None:
         titles.pop()
-    if len(titles) != len(columns) or set(titles) != set(columns):
+    # 兼容没有供货地和说明列的旧版工作簿，错写表头仍要报错。
+    if len(titles) != len(set(titles)) or not set(columns) <= set(titles) or set(titles) - set(columns) - set(EXTRA.get(sheet, ())):
         raise ValueError(f"{sheet}表头重复或不匹配。应有 {'、'.join(columns)}")
     seen = {}
     for line, data in enumerate(rows, 2):
@@ -69,6 +73,22 @@ def read_rows(book, sheet, columns):
         raise ValueError(f"{sheet}为空")
 
 
+def details(row, label):
+    fields = {}
+    region = row.get("供货地")
+    if region not in (None, "", "通用", "秦"):
+        raise ValueError(f"{label}「供货地」请选通用或秦")
+    if region == "秦":
+        fields["origin"] = region
+    note = row.get("说明")
+    if note is not None:
+        if not isinstance(note, str) or note.lstrip().startswith("=") or len(note.strip()) > 96:
+            raise ValueError(f"{label} 说明须填写不超过 96 字的文字")
+        if note.strip():
+            fields["description"] = note.strip()
+    return fields
+
+
 def basic_row(sheet, line, row):
     label = f"{sheet} 第{line}行 {row['名称']}"
 
@@ -84,16 +104,19 @@ def basic_row(sheet, line, row):
         if not re.fullmatch(r"food_[a-z0-9_]+", key):
             raise ValueError(f"{label} 编号须以 food_ 开头")
         return item
+    item.update(details(row, label))
     if sheet == "杂物表":
         usage = row.get("用途")
-        note = row.get("说明")
-        if note is not None and (not isinstance(note, str) or note.startswith("=")):
-            raise ValueError(f"{label} 说明须填写文字")
-        item["description"] = (note or "").strip()
+        item.setdefault("description", "")
+        category = row.get("分类")
         if key in ("cart", "pack"):
-            if usage != {"cart":"马车", "pack":"驮具"}[key] or row.get("负重") is not None:
+            if usage != {"cart":"马车", "pack":"驮具"}[key] or row.get("负重") is not None or category or "origin" in item:
                 raise ValueError(f"{label} 请保留原车马用途，物品负重留空")
         elif usage == "随身杂物" and re.fullmatch(r"misc_[a-z0-9_]+", key):
+            if category not in (None, "", "材料", "行囊与书籍"):
+                raise ValueError(f"{label}「分类」请选材料或行囊与书籍")
+            if category:
+                item["category"] = "books" if category == "行囊与书籍" else "material"
             item.update(kind="misc", slot="杂", weight=value("负重", 0, 500, False), tier=1,
                         head=0, body=0, leg=0, strength=0)
         else:
@@ -104,11 +127,16 @@ def basic_row(sheet, line, row):
     if row["槽位"] == "马甲":
         if key not in BARDING:
             raise ValueError(f"{label} 马甲编号没有对应的马身模型，请用 {'、'.join(BARDING)}")
+        if key != f"ma_bard_t{value('阶位', 1, 6)}":
+            raise ValueError(f"{label} 马甲编号须与阶位对应")
         if value("需求力量", 0, 1000) != 0:
             raise ValueError(f"{label} 马甲由坐骑负重，需求力量请填 0")
+    elif key in BARDING:
+        raise ValueError(f"{label} 马甲编号必须用于马甲槽位")
     return dict(kind="armor", id=key, name=item["name"], slot=row["槽位"], head=value("护头",0,1000),
                 body=value("护身",0,1000), leg=value("护腿",0,1000), weight=value("负重",0,500,False),
-                price=item["price"], strength=value("需求力量",0,1000), tier=value("阶位",1,6))
+                price=item["price"], strength=value("需求力量",0,1000), tier=value("阶位",1,6),
+                **{k:item[k] for k in ("origin","description") if k in item})
 
 
 def weapon_row(values, line, models=MODELS):
@@ -167,15 +195,22 @@ def weapon_row(values, line, models=MODELS):
     if set(tags) & {"架矛", "骑枪冲刺", "骑乘", "可骑乘", "限步战", "可配盾", "不可配盾",
                     "配盾换单手", "上下刺", "四向劈刺"}:
         error("能力请用对应的开关或配盾动作设置，避免标签与实际能力冲突")
-    if action in {"arrows", "shield"} and (number("动作速度", .5, 2) != 1 or number("伤害倍率", .1, 5) != 1):
-        error("盾和箭袋的动作速度、伤害倍率请保留 100%")
+    if action in {"arrows", "shield"} and number("动作速度", .5, 2) != 1:
+        error("盾和箭袋的动作速度请保留 100%")
+    if action == "shield" and number("伤害倍率", .1, 5) != 1:
+        error("盾的伤害倍率请保留 100%")
     ammo = {}
+    if values.get("初速倍率") is not None:
+        if action not in ("bow", "crossbow", "arrows", "throw"):
+            error("仅弓、弩、箭袋与投掷武器填写初速倍率")
+        ammo["velocity"] = number("初速倍率", .75, 1.25)
     if action in ("arrows", "throw"):
         ammo["capacity"] = number("每袋支数", 1, 999, True)
     elif values.get("每袋支数") is not None:
         error("仅箭袋与投掷武器填写每袋支数，其他物品请留空")
     return {
         "id": item, "name": text("名称"), "slot": "武", "kind": "weapon",
+        **details(values, f"武器表 第{line}行 {item}"),
         "tier": number("阶位", 1, 6, True), "head": 0, "body": 0, "leg": 0,
         "weight": number("负重", 0, 500), "price": number("价格（钱）", 0, 100000000, True),
         "strength": number("需求力量", 0, 1000, True),
@@ -217,6 +252,55 @@ def validate_references(items):
         raise ValueError("统一物品配置表中有弓或弩，需要至少一款箭袋供角色携带")
 
 
+def build_kits(records, items):
+    """按编号核对军装，不依赖工作簿当前的排序。一个兵种可配发多套同阶装备。"""
+    by_id = {it["id"]: it for it in items}
+    src = json.loads((DST.parent / "troops.json").read_text(encoding="utf-8-sig"))
+    troops = {row["id"]: row for row in src["troops"]}
+    result = {}
+    for line, row in records:
+        unit = row["兵种编号"]
+        label = f"军装表 第{line}行 {row['名称']}"
+        if unit not in troops or row["名称"] != troops[unit]["name"]:
+            raise ValueError(f"{label} 请核对兵种编号 {unit} 与名称")
+        record = {"key": row["配发编号"], "wear": {}}
+        for slot in ARMOR_SLOTS:
+            key = row[slot]
+            if not key and slot not in ("身", "腿"):
+                continue
+            if key not in by_id or by_id[key]["slot"] != slot:
+                raise ValueError(f"{label}「{slot}」需对应槽位的装备，当前为 {key}")
+            if slot == "马甲":
+                record["barding"] = key
+            else:
+                record["wear"][slot] = key
+        for col, field, styles in (
+                ("主手", "weapon", {"side", "back", "pole", "polearm", "lance"}),
+                ("盾", "shield", {"shield"}), ("远程", "ranged", {"bow", "crossbow", "throw"}),
+                ("箭袋", "quiver", {"arrows"})):
+            key = row[col] or ""
+            record[field] = key
+            if not key and field != "weapon":
+                continue
+            if by_id.get(key, {}).get("combat", {}).get("style") not in styles:
+                raise ValueError(f"{label}「{col}」装备不存在或用途不符 {key}")
+        weapon = by_id[record["weapon"]]["combat"]
+        ranged = by_id.get(record["ranged"], {}).get("combat", {})
+        if record["shield"] and not weapon["shield_style"]:
+            raise ValueError(f"{label} 主手不能配盾")
+        if (ranged.get("style") in ("bow", "crossbow")) != bool(record["quiver"]):
+            raise ValueError(f"{label} 弓弩必须配一袋箭，其他远程不填箭袋")
+        division = troops[unit].get("division")
+        mounted = division in (3, 4) if division is not None else any(x in row["名称"] for x in ("骑", "战象"))
+        if mounted:
+            if not weapon["ride"] or (ranged and not ranged["ride"]):
+                raise ValueError(f"{label} 骑兵需使用可骑乘的武器")
+        elif "barding" in record:
+            raise ValueError(f"{label} 步兵不能配发马甲")
+        result.setdefault(unit, []).append(record)
+    return {unit: sorted(rows, key=lambda r: r["key"]) for unit, rows in sorted(result.items())}
+
+
 def build_catalog(book_path=None):
     wb = openpyxl.load_workbook(book_path or BOOK, read_only=True, data_only=False)
     try:
@@ -225,6 +309,7 @@ def build_catalog(book_path=None):
             [basic_row(label, n, row) for n, row in read_rows(wb, label, headers)]
             for label, headers in [("装备表",ARMOR_HEADER), ("食物表",FOOD_HEADER), ("杂物表",GOODS_HEADER)]
         )
+        records = list(read_rows(wb, "军装表", KIT_HEADER)) if "军装表" in wb.sheetnames else []
     finally:
         wb.close()
     seen = {}
@@ -242,7 +327,7 @@ def build_catalog(book_path=None):
     validate_references(items)
     # 旧档会将整套身甲拆为身甲和披膊，缺少任意一件都会使该档无法恢复。
     by_slot = {row["id"]:row["slot"] for row in armor}
-    for key in BARDING:
+    for key in (BARDING if records else ("ma_bard_t2", "ma_bard_t4")):
         if by_slot.get(key) != "马甲":
             raise ValueError(f"装备表请保留 {key} 的「马甲」槽位，供野战骑兵与存档使用")
     for tier in (4,5,6):
@@ -256,6 +341,7 @@ def build_catalog(book_path=None):
         "note":"改动物品配置表后运行 config/同步配置表.bat。",
         "slots":{"armor":ARMOR_SLOTS, "weapon":WEAPON_SLOTS}, "rules":RULES,
         "count":{"armor":len(armor), "weapon":len(weapons), "misc":len(misc), "total":len(items)},
+        "uniforms": build_kits(records, items) if records else {},
         "items":items,
     }
     rules = json.loads((CONFIG / "经济规则.json").read_text(encoding="utf-8-sig"))
@@ -274,7 +360,9 @@ def build():
 def render(doc):
     head = {k: doc[k] for k in ("schema", "generated_by", "sources", "note", "slots", "rules", "count")}
     text = json.dumps(head, ensure_ascii=False, indent=2)
-    text = text[:-2] + ',\n  "items": [\n'
+    text = text[:-2] + ',\n  "uniforms": {\n'
+    text += ",\n".join(f'    "{key}": ' + json.dumps(rows,ensure_ascii=False) for key,rows in doc["uniforms"].items())
+    text += '\n  },\n  "items": [\n'
     lines = ["    " + json.dumps(t, ensure_ascii=False) for t in doc["items"]]
     return text + ",\n".join(lines) + "\n  ]\n}\n"
 
@@ -294,6 +382,10 @@ def check(doc):
             sys.exit("equipment.json 的装备顺序或重复项与配置表不同，请重新同步")
         detail = "、".join(bad[:5]) + ("…" if len(bad) > 5 else "")
         sys.exit(f"equipment.json 与配置表不一致，共 {len(bad)} 件不同（{detail}）")
+    if old.get("uniforms", {}) != doc.get("uniforms", {}):
+        sys.exit("equipment.json 与军装表不一致，请重新同步")
+    if old.get("count") != doc.get("count"):
+        sys.exit("equipment.json 件数与物品表不一致，请重新同步")
     print("行囊物品 %(total)d 件（护甲 %(armor)d、武器 %(weapon)d、杂物 %(misc)d）与物品表一致" % doc["count"])
 
 

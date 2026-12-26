@@ -1,5 +1,6 @@
 extends CharacterBody3D
 ## 临时上阵的角色。普通兵没有永久身份；武器、甲胄和动作都来自正式角色库。
+const Sounds := preload("res://action/scripts/sound_events.gd")
 const Character := preload("res://action/assets/models/character.glb")
 const Horse := preload("res://action/assets/models/horse.glb")
 const Rig := preload("res://action/scripts/carry_rig.gd")
@@ -38,6 +39,9 @@ const Flight := preload("res://action/scripts/carry_flight.gd")
 var _aim: Aim
 var _draw: Motion.Reach
 var _quiver_id := ""
+var shot_speed := 1.0
+var arrow_power := 1.0
+var _armor_mult := 1.0
 var _shot := Shot.new()
 var _aim_delay := 0.0
 var _attacking_bow: bool:
@@ -86,6 +90,7 @@ var _style := "side"
 var _weapon := "w_sword_t1"
 var _shield := ""
 var _rng := RandomNumberGenerator.new()
+var _stride_left := 0.0
 var _cool := 0.0
 var _stun := 0.0
 var _hit := false
@@ -121,6 +126,7 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	archer = division in [2,4]
 	horseman = division in [3,4]
 	_rng.seed = hash(key)
+	_stride_left = float(hash(key) % 100) * .012
 	_load_arms(spec)
 	maximum = (95.0 if hero else 40.0) + rank * 12.0
 	health = maximum
@@ -146,7 +152,7 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 	_animation.add_animation_library(&"extra", Motion.Ranged.LIB)
 	_animation.add_animation_library(&"combat", Motion.Ranged.Pose.LIB)
 	_animation.add_animation_library(&"refined", Motion.CharacterMotion.REFINED)
-	Outfit.apply(_model, Outfit.uniform(rank), false)
+	Outfit.apply(_model, _kit.wear, false)
 	var skeleton := _model.get_node("ren/Skeleton3D") as Skeleton3D
 	_rig.setup(skeleton, self)
 	if archer:
@@ -161,12 +167,16 @@ func setup(team: String, id: String, serial: int, spec: Dictionary, enemy: bool,
 
 func _load_arms(spec: Dictionary) -> void:
 	_kit = Kit.issue(spec,hero,slot)
-	var issued := "ma_bard_t4" if rank >= 5 else "ma_bard_t2"
+	var issued: String = _kit.get("barding", "ma_bard_t4" if rank >= 5 else "ma_bard_t2")
 	_barding_id = str(spec.get("barding", issued)) if horseman else ""
 	ranged_id = _kit.ranged
 	ranged_kind = Profile.kind(ranged_id)
 	archer = ranged_kind in Shot.TYPES
 	_quiver_id = _kit.quiver
+	shot_speed = Profile.shot_speed(ranged_id, _quiver_id)
+	arrow_power = Profile.ammo_power(ranged_id, _quiver_id)
+	# 具名军装按实际穿戴计算，沿用主角的头、身、腿权重。未配表的兵种沿用阶位减伤。
+	_armor_mult = 100.0 / (100.0 + float(_kit.protection)) if _kit.has("protection") else 1.0 - minf(0.32, (rank-1) * 0.05)
 	arrows = _kit.ammo
 	_choose_weapon(horseman)
 
@@ -412,6 +422,7 @@ func on_projectile_block(shield_mesh: MeshInstance3D, point: Vector3) -> void:
 
 
 func _guard_feedback(prop: Node3D, point := Vector3.INF) -> void:
+	Sounds.at(self, "shield" if _shield != "" else "parry", 0.0, point)
 	if not _recoil:
 		_recoil = Recoil.new()
 		_recoil.setup(self, _model.get_node("ren/Skeleton3D"))
@@ -454,9 +465,10 @@ func take_damage(amount: float, direction := "", source: Node = null, mount_mult
 			return
 		if source.has_method("on_melee_hit"):
 			source.on_melee_hit()
-	var incoming := mount_mult if mount_mult >= 0.0 else 1.0 - minf(0.32,(rank-1) * 0.05)
+	var incoming := mount_mult if mount_mult >= 0.0 else _armor_mult
 	var before := health
 	health = maxf(0.0, health - amount * incoming)
+	Sounds.hit(self, source, direction, rank > 1 or mount_mult >= 0.0)
 	if from_player:
 		if source.has_method("report_strike"):
 			source.report_strike(sight_name(),before-health,is_dead(),source.get("blunt")==true,mount_mult>=0.0)
@@ -519,6 +531,8 @@ func _attack(other: CharacterBody3D, shot: bool) -> void:
 
 
 func _show_phase() -> void:
+	if melee.phase == "swing":
+		Sounds.swing(self, melee.style, melee.direction)
 	if melee.phase == "idle":
 		_cool = _rng.randf_range(0.25, 0.60)
 		_play("idle_weapon")
@@ -543,7 +557,7 @@ func _show_shot() -> void:
 func _free_shot() -> bool:
 	var start := projectile_start()
 	return arrows > 0 and _sight(_victim) and Flight.obstruction(self, Flight.shoulder(self, start), start).is_empty() \
-			and Flight.clear_arc(self, _victim, start, ranged_kind)
+			and Flight.clear_arc(self, _victim, start, ranged_kind, shot_speed)
 
 
 func _shoot_step(delta: float, can_fire: bool) -> void:
@@ -612,8 +626,8 @@ func _shoot_step(delta: float, can_fire: bool) -> void:
 	var aim_weight := _shot.sight_weight(ranged_kind)
 	if aim_weight > 0.0 and is_instance_valid(_victim):
 		var origin := projectile_start()
-		var target := Flight.field_goal(_victim, origin, ranged_kind)
-		_aim.sight(ranged_kind, aim_weight, Flight.velocity_for(origin, target, ranged_kind, true))
+		var target := Flight.field_goal(_victim, origin, ranged_kind, shot_speed)
+		_aim.sight(ranged_kind, aim_weight, Flight.velocity_for(origin, target, ranged_kind, true, shot_speed))
 	else:
 		_aim.reset()
 	if ranged_kind == "bow":
@@ -627,7 +641,7 @@ func _shoot_step(delta: float, can_fire: bool) -> void:
 
 func projectile_start() -> Vector3:
 	if ranged_kind == "crossbow" and _rig.parts.has(ranged_id):
-		return (_rig.parts[ranged_id] as Node3D).to_global(Flight.bolt_offset(Rig.ARROW))
+		return (_rig.parts[ranged_id] as Node3D).to_global(Flight.bolt_offset(Rig.missile_for(_quiver_id)))
 	return _rig.hand()
 
 
@@ -744,8 +758,17 @@ func _walk(move: Vector2, dt: float, ground: Callable, passive: bool) -> void:
 		global_position.y = _last_y
 	velocity = (global_position - before) / maxf(dt, 0.001)
 	velocity.y = 0.0
+	# 按移动解算后的平面距离估算行军节奏，不消耗战斗随机数。
+	var pace := velocity.length()
+	if pace > 0.35 and _stun <= 0.0:
+		_stride_left -= pace * dt
+		if _stride_left <= 0.0:
+			_stride_left = clampf(0.65 + pace * 0.15, 0.75, 1.65)
+			var audio := Sounds.listener(self)
+			if audio:
+				audio.march(self, mounted)
 	if _horse and mounted:
-		_mount_motion.move(velocity.length())
+		_mount_motion.move(pace)
 	if melee.phase == "idle" and not _attacking_bow and _stun <= 0.0:
 		_play("run_forward_weapon" if n > 0.06 else "idle_weapon")
 

@@ -68,11 +68,14 @@ func advance(kit, delta: float) -> void:
 		RELEASED:
 			var arrow := kind != "throw"
 			var source: String = kit.current_id
-			var model: Mesh = Rig.ARROW if arrow else Rig.mesh_for(source)
+			# 余量结算可能自动换袋，离弦的这支箭仍由原袋决定外观、伤害和初速。
+			var quiver: String = kit._arrows
+			var model: Mesh = Rig.missile_for(quiver) if arrow else Rig.mesh_for(source)
 			var origin := _rig.hand()
 			if kind == "crossbow":
-				origin = (_rig.parts[source] as Node3D).to_global(Flight.bolt_offset(Rig.ARROW))
-			var damage := float(_actor.get("_weapon_damage"))
+				origin = (_rig.parts[source] as Node3D).to_global(Flight.bolt_offset(model))
+			var damage := float(_actor.get("_weapon_damage")) * Profile.ammo_power(source, quiver)
+			var speed := Profile.shot_speed(source, quiver)
 			var receipt: Dictionary = consume.call(source, kit._arrows) if consume.is_valid() else {}
 			if receipt.is_empty():
 				kit.cancel()
@@ -82,6 +85,7 @@ func advance(kit, delta: float) -> void:
 				_rig.crossbow(source, false)
 			kit._rack = receipt.rack
 			kit._arrows = receipt.arrows
+			_rig.select_missile(kit._arrows)
 			_rig.bags = receipt.get("bags", [])
 			if not arrow:
 				kit._want_id = source if receipt.get("main","")==source and source in kit._rack else ""
@@ -90,7 +94,7 @@ func advance(kit, delta: float) -> void:
 			else:
 				_rig.fetched.visible = false
 				_rig.present(kit._rack, source, "", kit._quiver)
-			Flight.new().launch(_actor, model, origin, kind, damage)
+			Flight.new().launch(_actor, model, origin, kind, damage, speed)
 		FINISHED:
 			var spent := committed
 			reset(kit.current_id)

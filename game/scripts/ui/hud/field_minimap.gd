@@ -33,7 +33,9 @@ var _ppm := SCALE / 1200.0
 var _ward := TextureRect.new()
 var _services: Array = []
 var _street_id := ""
-const GRID := 68
+const Relief := preload("res://scripts/ui/hud/minimap_relief.gd")
+const GRID := Relief.GRID
+var _relief := Relief.new()
 const VIEW := Rect2(Vector2.ZERO,PIVOT*2)
 var _pitch := PIVOT.x*2*1200.0/(SCALE*GRID)
 var goal := Vector2.ZERO
@@ -198,34 +200,13 @@ func roads_changed(ground: Node3D) -> bool:
 
 
 func _shade() -> void:
-	# 多留一圈可滑动的边和一圈用于求坡度的样本。走过一个网格才重采样。
-	var anchor := (_local/_pitch).round()*_pitch
+	var cell := Vector2i((_local/_pitch).round())
+	var anchor := Vector2(cell)*_pitch
 	if anchor == _sample_center:
 		return
+	# 换区或进出城坊会清除采样中心，此时不能沿用上个区域的地形。
+	var img := _relief.build(_ground,cell,_pitch,not _sample_center.is_finite())
 	_sample_center = anchor
-	var heights := PackedFloat32Array()
-	var tones := PackedColorArray()
-	var n := GRID+4
-	heights.resize(n*n)
-	tones.resize(n*n)
-	for y in n:
-		for x in n:
-			var p := anchor + (Vector2(x,y)-Vector2.ONE*(n-1)*.5)*_pitch
-			var ll: Vector2 = _ground.lonlat_of(p.x,p.y)
-			var h := TG.base_height(ll.x,ll.y)
-			var i := x+n*y
-			heights[i] = h
-			tones[i] = TG.landform_color(TG.landform_kind(ll.x,ll.y,h))
-	var img := Image.create(GRID+2,GRID+2,false,Image.FORMAT_RGB8)
-	for y in GRID+2:
-		for x in GRID+2:
-			var i := x+1+(y+1)*n
-			var slope := (heights[i+1]-heights[i-1]+heights[i+n]-heights[i-n])/(4*_pitch)
-			var light := clampf(.5+slope*1.8,.04,.96)
-			var col := Color("34473e").lerp(Color("fae2ad"),light).lerp(tones[i],.065)
-			if heights[i] < -8.0:
-				col = Color("305560")
-			img.set_pixel(x,y,col)
 	if _base == null:
 		_base = ImageTexture.create_from_image(img)
 	else:

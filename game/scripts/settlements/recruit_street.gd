@@ -8,6 +8,7 @@ const Actor := preload("res://scripts/settlements/recruit_actor.gd")
 const Town := preload("res://scripts/settlements/recruit_town.gd")
 const Cities := preload("res://scripts/settlements/city.gd")
 const Outfit := preload("res://scripts/world/world_outfit.gd")
+const Contact := preload("res://scripts/world/contact_shade.gd")
 const Speech := preload("res://scripts/ui/town/town_dialogue.gd")
 const Watch := preload("res://scripts/settlements/wall_watch.gd")
 var watch := Watch.new()
@@ -136,7 +137,11 @@ func sync() -> void:
 			var actor := Actor.new()
 			add_child(actor)
 			actor.setup(ticket.tier, hash([place.id, slot, ticket.gen]))
+			Contact.attach(actor)
 			var clothes := Outfit.uniform(ticket.tier) if ticket.tier>1 and place.faction=="秦" else {"身":"qin_body_t1","腿":"qin_boot_t1"}
+			var issued := Outfit.Kit.Profile.issue_for(ticket.get("unit",""),0)
+			if not issued.is_empty():
+				clothes = issued.wear
 			Speech.dress(actor,{"seed":posmod(hash([place.id,slot,ticket.gen]),2_000_000_000),"outfit":clothes})
 			actor.global_position = pos
 			var count: int = place.get("gather_size",0)
@@ -193,6 +198,7 @@ func _sync_shops() -> void:
 			actor.global_position = shop.at
 			if not shop.door:
 				actor.setup(1,shop.seed)
+				Contact.attach(actor)
 				Speech.dress(actor,shop)
 				actor.face_toward(shop.facing)
 			var signboard := Label3D.new()

@@ -427,6 +427,7 @@ func _build_one(s: Dictionary, clon: float, clat: float) -> void:
 		south_exit[i].y = kit2._ground_y(south_exit[i].x, south_exit[i].z)
 	platform["shops"] = kit2.quarter.shops
 	platform["paving"] = kit2.quarter.paving
+	platform["lamps"] = kit2.quarter.lamps
 	platform["street_extent"] = kit2.quarter.extent
 	platform["gather_size"] = 4
 	platform["wards"] = []

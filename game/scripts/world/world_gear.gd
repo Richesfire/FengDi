@@ -71,6 +71,13 @@ func effect_text(id: String) -> String:
 	return str(table.get_item(id).get("description", "")) if slot(id) == "杂" else Profile.description(id)
 
 
+func detail_text(id: String) -> String:
+	var row := table.get_item(id)
+	var note := str(row.get("description", ""))
+	var caption := Profile.description(id) if row.get("kind") == "weapon" else display_name(id)
+	return caption if note == "" else caption + "\n" + note
+
+
 func rack() -> Array[String]:
 	var result: Array[String] = []
 	for key in SLOTS:

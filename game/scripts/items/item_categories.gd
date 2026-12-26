@@ -2,7 +2,7 @@ extends RefCounted
 ## 浏览分类与穿戴槽、保管位置分开。集市和行囊使用同一份顺序。
 const Gear := preload("res://scripts/world/world_gear.gd")
 const NAMES := {"":"全部","weapon":"兵器","armor":"甲胄","mount":"车马鞍具","food":"粮食","material":"材料","books":"行囊与书籍"}
-const WEAPON_ORDER := ["side","back","pole","bow","crossbow","throw","shield","arrows"]
+const WEAPON_ORDER := ["side","back","pole","lance","polearm","bow","crossbow","throw","shield","arrows"]
 const ARMOR_ORDER := ["头","身","肩","内衬","手","腿"]
 
 
@@ -12,7 +12,7 @@ static func order_key(gear: Gear, id: String, label := "") -> String:
 	var entry := gear.table.get_item(id)
 	var pos := 0
 	if kind == "weapon":
-		pos = WEAPON_ORDER.find(Gear.Profile.kind(id))
+		pos = WEAPON_ORDER.find(Gear.Profile.style(id))
 	elif kind == "armor":
 		pos = ARMOR_ORDER.find(gear.slot(id))
 	elif kind == "mount":

@@ -20,6 +20,8 @@ const Ecology := preload("res://scripts/terrain/ecology/terrain_ecology.gd")
 var _grass: RefCounted
 var _trees := {}
 var _canopy := preload("res://scripts/terrain/ecology/terrain_canopy.gd").new()
+const CanopyShade := preload("res://scripts/terrain/ecology/canopy_shade.gd")
+var _shade: CanopyShade
 var _rock_mat: ShaderMaterial
 var _leaf_mat: ShaderMaterial
 var _rock_faces := {}
@@ -77,7 +79,9 @@ func setup(p_terrain: Node3D, p_player: Node3D, spawn: Vector3) -> void:
 	TG.prepare_relief()
 	if not OS.get_cmdline_user_args().has("--noveg"):
 		_grass = preload("res://scripts/terrain/ecology/terrain_grass.gd").new()
-		_canopy.setup(terrain._load_tree_assets())
+		if DisplayServer.get_name() != "headless":
+			_shade = CanopyShade.new()
+		_canopy.setup(terrain._load_tree_assets(_canopy.forms))
 		_leaf_mat = ShaderMaterial.new()
 		_leaf_mat.shader = preload("res://shaders/stream_foliage.gdshader")
 		_leaf_mat.set_shader_parameter("leaf_tex", terrain._tree_mat().albedo_texture)
@@ -102,10 +106,12 @@ func setup(p_terrain: Node3D, p_player: Node3D, spawn: Vector3) -> void:
 
 func reset_region(spawn: Vector3) -> void:
 	_ground = terrain._mat()
+	if _shade:
+		_shade.bind(_ground)
 	if _rock_mat:
 		_rock_mat.set_shader_parameter("stone_tex",_ground.get_shader_parameter("ground_atlas"))
 		_rock_mat.set_shader_parameter("stone_normal",_ground.get_shader_parameter("ground_normal"))
-		_rock_mat.set_shader_parameter("noise_tex",_ground.get_shader_parameter("noise_tex"))
+		_rock_mat.set_shader_parameter("noise_tex",_ground.get_shader_parameter("erosion_field"))
 	_origin = Vector2(terrain.center_lon, terrain.center_lat)
 	if _grass:
 		_grass.reset(terrain,_origin)
@@ -156,6 +162,8 @@ func _remove_tile(key: Vector2i) -> void:
 	_plant_queue.erase(key)
 	_plant_progress.erase(key)
 	_canopy.remove_tile(key)
+	if _shade:
+		_shade.remove_tile(key)
 
 
 func _install_tile(key: Vector2i, level: int, data: Array) -> void:
@@ -305,8 +313,9 @@ func _process(_delta: float) -> void:
 		_near_done = Time.get_ticks_msec() - _loading_t0
 		print("[瓦片] 近处精算、远处覆盖完成：%d ms" % _near_done)
 	terrain.update_stream_water(focus)
+	terrain.update_wake(player, _delta)
 	if _grass:
-		_grass.update(self,focus,p.y)
+		_grass.update(self,focus,p.y,terrain.visual_detail)
 		_canopy.update(focus)
 	_update_horizon(Vector2i(cix, ciz))
 	_mutex.lock()
@@ -317,6 +326,10 @@ func _process(_delta: float) -> void:
 		var key: Vector2i = result[2]
 		if _tiles.has(key) and _tiles[key].get_instance_id() == result[0]:
 			_plant_progress[key] = result[1]
+			if _shade:
+				_shade.add_tile(key,_tiles[key],result[3])
+	if _shade:
+		_shade.flush_one()
 	if not _plant_queue.is_empty():
 		var next := _plant_queue[0]
 		for k in _plant_queue:
@@ -383,6 +396,20 @@ func _prepare(key: Vector2i, lv: int, origin: Vector2) -> Array:
 	return base
 
 
+## 只在近海低地查探相邻的底图。由地貌小格共享，切换显示精度不改变海滩。
+## 不使用开挖过的河床作海域判据，吐鲁番等内陆负高程仍保留陆地材质。
+static func coast_at(lon: float, lat: float, h: float) -> float:
+	if h>6.0 or TG._in_deep_basin(lon,lat):
+		return 0.0
+	if TG.dem_at(lon,lat)<0.0:
+		return 1.0
+	var east := .0011/maxf(cos(deg_to_rad(lat)),.2)
+	if TG.dem_at(lon+east,lat)<0. or TG.dem_at(lon-east,lat)<0. \
+			or TG.dem_at(lon,lat+.0011)<0. or TG.dem_at(lon,lat-.0011)<0.:
+		return .68
+	return 0.0
+
+
 func _compute(key: Vector2i, g: int, origin: Vector2, dry := PackedFloat32Array()) -> Array:
 	var colors := PackedColorArray()
 	colors.resize(g * g)
@@ -410,13 +437,19 @@ func _compute(key: Vector2i, g: int, origin: Vector2, dry := PackedFloat32Array(
 				var x := cell.x / 800.0
 				var y := cell.y / 800.0
 				var h := TG.base_height(x, y)
-				var color := TG.biome_color(TG.biome_at(x, y, h))
+				var biome := TG.biome_at(x,y,h)
+				# 红通道存相对河面高度，绿通道存陆地权重，海岸由着色器按实际高程收窄。
+				var color := Color(1.,1.-coast_at(x,y,h),0.,1.)
 				# 蓝通道留给林下地色，和群落共用大尺度林窗。
 				var grove := 0.65*TG._vnoise(x*285.0,y*335.0,2941)+0.35*TG._vnoise(x*1010.0,y*1200.0,7842)
-				color.b = smoothstep(0.32,0.71,grove)*clampf(TG.tree_density(TG.biome_at(x,y,h))*2.65,0.0,1.0)
+				color.b = smoothstep(0.32,0.71,grove)*clampf(TG.tree_density(biome)*2.65,0.0,1.0)
 				color.a = (TG.landform_kind(x, y, h) + 32 * TG.landform_material(x, y)) / 128.0
 				palette[cell] = color
 			colors[row + i] = palette[cell]
+			# 岸带红通道编码通行面到水面的高度差（±8 m），留出水渍与潮湿泥沙的窄带。
+			# 远离水体时固定为干地，不参与几何、碰撞或植被选址。
+			var wet_height := clampf(.5+(out[row+i]-river.z)/16.,0.,1.) if banks[row+i]>.01 else 1.
+			colors[row+i].r = wet_height
 	if g == GRID_F:
 		Grid.lock_edges(out)
 	var rim := Grid.rim_normals(out, func(x: float, z: float) -> float:
@@ -434,6 +467,7 @@ func _build_tile(key: Vector2i, lv: int, prepared: Array) -> MeshInstance3D:
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new()
 	mi.mesh = am
+	mi.layers |= preload("res://scripts/world/contact_shade.gd").GROUND
 	mi.material_override = _ground
 	mi.position = Vector3(key.x * TILE_M, 0.0, key.y * TILE_M)
 	add_child(mi)
@@ -561,10 +595,9 @@ func _update_horizon(center: Vector2i) -> void:
 			var mat := ShaderMaterial.new()
 			mat.shader = preload("res://shaders/stream_horizon.gdshader")
 			mat.set_shader_parameter("anchor", Vector2(_horizon_center) * TILE_M)
-			for param in ["geographic_offset","east_scale","veg_center"]:
+			for param in ["geographic_offset","east_scale","veg_center","weather_field"]:
 				mat.set_shader_parameter(param,_ground.get_shader_parameter(param))
 			mat.set_shader_parameter("world_color", _ground.get_shader_parameter("world_color"))
-			mat.set_shader_parameter("noise_tex", _ground.get_shader_parameter("noise_tex"))
 			mat.set_shader_parameter("snow_line", _ground.get_shader_parameter("snow_line"))
 			_horizon.material_override = mat
 			add_child(_horizon)
@@ -605,7 +638,8 @@ func _make_horizon(generation: int, center: Vector2i, origin: Vector2) -> void:
 			var ll := TG.lonlat_of(x, z, origin.x, origin.y)
 			var h := TG.base_height(ll.x, ll.y)
 			vertices.append(Vector3(x, h, z))
-			colors.append(TG.biome_color(TG.biome_at(ll.x, ll.y, h)))
+			# 远山只需要海陆资格。吐鲁番等负海拔盆地保留地表，海岸以插值高程裁分。
+			colors.append(Color(0.,0.,0.,0. if TG._in_deep_basin(ll.x,ll.y) else 1.))
 			if i + 1 < g and j + 1 < g:
 				var a := j * g + i
 				indices.append_array(PackedInt32Array([a,a+1,a+g,a+1,a+g+1,a+g]))
@@ -627,8 +661,9 @@ func _make_horizon(generation: int, center: Vector2i, origin: Vector2) -> void:
 
 func _plant_job(key: Vector2i,tag: int,origin: Vector2,hs: PackedFloat32Array,surface: PackedFloat32Array) -> void:
 	var batches := Ecology.new().generate(key,origin,hs,surface)
+	var shade := CanopyShade.bake(batches) if _shade else {}
 	_mutex.lock()
-	_plant_ready.append([tag,batches,key])
+	_plant_ready.append([tag,batches,key,shade])
 	_mutex.unlock()
 
 

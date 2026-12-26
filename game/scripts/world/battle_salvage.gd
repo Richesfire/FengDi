@@ -63,7 +63,9 @@ static func _choice(gear: Gear, spec: Dictionary, state: Array, seed_: int) -> D
 				continue
 		choices.append({"id":id,"left":n})
 	# 兵器优先。部分甲衣尚能使用，按原本穿戴的部件取一件。
-	var clothing := Kit.uniform(spec.tier).values()
+	var clothing: Array = kit.wear.values()
+	if state[2] and kit.get("barding","") != "":
+		clothing.append(kit.barding)
 	if seed_%4 == 0 or choices.is_empty():
 		var piece: String = clothing[(seed_/4)%clothing.size()]
 		if gear.table.has_item(piece):
