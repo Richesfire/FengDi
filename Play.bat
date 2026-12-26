@@ -23,22 +23,30 @@ echo [Play] Preparing offline world data...
 if errorlevel 1 goto failed
 :cache
 if /i "%~1"=="--prepare" goto import
-if not exist "%GAME%\.godot\fengdi-actors-v4.ready" goto import
-if not exist "%GAME%\.godot\global_script_class_cache.cfg" goto import
-if not exist "%GAME%\.godot\imported\character.glb-*.scn" goto import
-if not exist "%GAME%\.godot\imported\horse.glb-*.scn" goto import
+if not exist "%GAME%\.godot\fengdi-world-v5.ready" goto import
+call :assets_ready
+if errorlevel 1 goto import
 goto launch
 :import
 echo [Play] Importing game assets on first run...
 "%GODOT_EXE%" --headless --path "%GAME%" --import
 if errorlevel 1 goto failed
-if not exist "%GAME%\.godot\imported\character.glb-*.scn" goto failed
-if not exist "%GAME%\.godot\imported\horse.glb-*.scn" goto failed
->"%GAME%\.godot\fengdi-actors-v4.ready" echo imported
+call :assets_ready
+if errorlevel 1 goto failed
+>"%GAME%\.godot\fengdi-world-v5.ready" echo imported
 if /i "%~1"=="--prepare" exit /b 0
 :launch
 start "" "%GODOT_EXE%" --path "%GAME%" --resolution 1600x900 -- %*
 exit /b %errorlevel%
+:assets_ready
+if not exist "%GAME%\.godot\global_script_class_cache.cfg" exit /b 1
+if not exist "%GAME%\.godot\imported\character.glb-*.scn" exit /b 1
+if not exist "%GAME%\.godot\imported\horse.glb-*.scn" exit /b 1
+for %%F in (city\cartway trees\meadow_floor trees\meadow_sprays) do (
+    if not exist "%GAME%\assets\%%F.png.import" exit /b 1
+    if not exist "%GAME%\.godot\imported\%%~nxF.png-*.ctex" exit /b 1
+)
+exit /b 0
 :check
 echo Godot: "%GODOT_EXE%"
 echo Data : "%GAME%\data"
