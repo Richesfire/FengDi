@@ -130,8 +130,44 @@ func _run() -> void:
 			await physics_frame
 		_check(_hero.kit_ready() and _hero.weapon_hitbox.disabled, "收势 " + style)
 		_hero.mouse_move_delta = Vector2.ZERO
+	await _pole_grip()
 	fitting.queue_free()
 	print("[长杆] 检查 ", _checks, " 项，失败 ", _errors)
 	print("[长杆] ", "PASS" if _errors == 0 else "FAIL")
 	quit(0 if _errors == 0 else 1)
 
+
+
+## 检查真正挂在右手上的实物。只比手骨无法发现参考矛被固定挂点取代。
+func _pole_grip() -> void:
+	var preview := preload("res://scripts/ui/character/practice_model.gd").new()
+	root.add_child(preview)
+	if not preview.prepare():
+		_check(false, "演武人物初始化")
+		preview.queue_free()
+		return
+	preview.choose(1, false, ONE)
+	var lib := Motion.POLE_SET
+	var axis := Vector3.RIGHT * preview.carry.reach(ONE)
+	for label in lib.get_animation_list():
+		var anim := lib.get_animation(label)
+		var p := anim.find_track(^"ren/Skeleton3D/PoleGrip", Animation.TYPE_POSITION_3D)
+		var q := anim.find_track(^"ren/Skeleton3D/PoleGrip", Animation.TYPE_ROTATION_3D)
+		_check(p >= 0 and q >= 0, "单手矛握位轨道 " + label)
+		if p < 0 or q < 0:
+			continue
+		var peak := 0.0
+		for i in anim.track_get_key_count(p):
+			var t := anim.track_get_key_time(p, i)
+			preview.sample(label, t)
+			var ref := Transform3D(Basis(anim.rotation_track_interpolate(q, t)), anim.position_track_interpolate(p, t))
+			var part: Transform3D = preview.carry.parts[ONE].transform
+			peak = maxf(peak, maxf(part.origin.distance_to(ref.origin), (part * axis).distance_to(ref * axis)))
+		_check(peak < .0001, "演武矛尖跟随握位 " + label)
+		if label in [&"fd_pole_block_left", &"fd_pole_block_right"]:
+			var sk := preview.skeleton
+			var hand := sk.get_bone_global_pose(sk.find_bone("RightHand"))
+			var shaft: Transform3D = hand * preview.carry.parts[ONE].transform
+			# 人物面向 +Z，从背面观察时，角色左手侧是模型的 +X。
+			_check(shaft.origin.x * (1.0 if label == &"fd_pole_block_left" else -1.0) > 0.0, "左右挡方向 " + label)
+	preview.queue_free()

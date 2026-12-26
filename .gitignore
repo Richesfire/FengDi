@@ -5,6 +5,8 @@ game/.import/
 *.import
 # 启动画面需要保留原始 PNG 供引擎和加载页读取
 !game/assets/ui/fengdi_boot.png.import
+# 战马的接地、屈腕与展蹄按 60 Hz 烘焙。默认 30 Hz 会跳过疾驰中的足部姿势。
+!game/action/assets/models/horse.glb.import
 
 # Python / 临时文件
 __pycache__/

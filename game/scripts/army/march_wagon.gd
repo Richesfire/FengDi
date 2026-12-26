@@ -18,6 +18,7 @@ var number := 0
 var _wheels: Array[MeshInstance3D] = []
 var _horse: Node3D
 var _clip: AnimationPlayer
+var _motion := preload("res://action/scripts/horse_motion.gd").new()
 var _load: MeshInstance3D
 var _animal: StaticBody3D
 var _build: SurfaceTool
@@ -41,15 +42,7 @@ func setup(index: int) -> void:
 	_horse.position = Vector3(0,0,DRAW)
 	_horse.scale = Vector3.ONE * 0.935
 	_clip = _horse.get_node("AnimationPlayer")
-	var library := AnimationLibrary.new()
-	for key in [&"idle",&"walk",&"trot",&"gallop"]:
-		var anim := _clip.get_animation(key).duplicate() as Animation
-		anim.loop_mode = Animation.LOOP_LINEAR
-		library.add_animation(key,anim)
-	_clip.remove_animation_library(&"")
-	_clip.add_animation_library(&"",library)
-	_clip.play(&"idle")
-	_clip.advance(0.0)
+	_motion.bind(_clip)
 	preload("res://action/scripts/actor_skin.gd").configure_horse(_horse.get_node("ma/Skeleton3D"))
 	# 车厢和拉车马分别挡路。牵引马不提供上马交互，也不能隔着马头打开车厢。
 	collision_layer = 1
@@ -109,10 +102,7 @@ func place(axle: Vector2, heading: Vector2, surface: Callable, meters: float, sp
 	for i in _wheels.size():
 		_wheels[i].rotate_x((meters + turn * (-TRACK if i == 0 else TRACK))/RADIUS)
 	revolutions += meters/(TAU*RADIUS)
-	var gait := &"idle" if speed < 0.08 else &"walk" if speed < 2.4 else &"trot" if speed < 7.2 else &"gallop"
-	if _clip.current_animation != gait:
-		_clip.play(gait,0.21)
-	_clip.speed_scale = 1.0 if gait == &"idle" else clampf(speed/(1.9 if gait == &"walk" else 4.8 if gait == &"trot" else 10.2),0.38,1.5)
+	_motion.move(speed / _horse.scale.x)
 
 
 func _material() -> StandardMaterial3D:

@@ -77,6 +77,10 @@ var _horse: Node3D
 var _barding_id := ""
 var _breast: Area3D
 var _gait: AnimationPlayer
+const HorseMotion := preload("res://action/scripts/horse_motion.gd")
+var _mount_motion: HorseMotion
+var _saddle_index := -1
+var _saddle_rest := Vector3.ZERO
 var _rig := Rig.new()
 var _style := "side"
 var _weapon := "w_sword_t1"
@@ -228,14 +232,12 @@ func set_mounted(value: bool) -> void:
 		_gait = _horse.get_node("AnimationPlayer")
 		SkinTools.configure_horse(_horse.get_node("ma/Skeleton3D"))
 		HorseBarding.attach(_horse.get_node("ma/Skeleton3D"), _barding_id)
-		var lib := AnimationLibrary.new()
-		for clip: StringName in [&"idle",&"walk",&"trot",&"gallop"]:
-			var anim := _gait.get_animation(clip).duplicate() as Animation
-			anim.loop_mode = Animation.LOOP_LINEAR
-			lib.add_animation(clip,anim)
-		_gait.remove_animation_library(&"")
-		_gait.add_animation_library(&"",lib)
-		_gait.play(&"idle")
+		_mount_motion = HorseMotion.new()
+		_mount_motion.bind(_gait)
+		var rig := _horse.get_node("ma/Skeleton3D") as Skeleton3D
+		_saddle_index = rig.find_bone("spine.005")
+		_saddle_rest = rig.get_bone_global_rest(_saddle_index).origin
+		rig.skeleton_updated.connect(_seat_rider.bind(rig))
 		_animation.add_animation_library(&"mounted", AnimationLibrary.new())
 	if value != mounted:
 		_interrupt(0.0)
@@ -249,7 +251,14 @@ func set_mounted(value: bool) -> void:
 		_horse.visible = value
 		_breast.collision_layer = Technique.MOUNT_CHEST if value else 0
 		_gait.active = value
-	_model.position.x = 0.49 if value else 0.0
+	_model.position = Vector3(0.49, 0.0, 0.0) if value else Vector3.ZERO
+
+
+func _seat_rider(rig: Skeleton3D) -> void:
+	if mounted and _saddle_index >= 0:
+		# 只跟随鞍部起伏，不挪动战斗实体、寻路锚点或马胸碰撞。
+		var shift := rig.get_bone_global_pose(_saddle_index).origin - _saddle_rest
+		_model.position = Vector3(0.49, 0.0, 0.0) + shift
 
 
 ## 骑乘只复用骑姿的骨盆与双腿，手臂仍按独立兵器库出招。按动作缓存，不逐兵复制。
@@ -733,12 +742,10 @@ func _walk(move: Vector2, dt: float, ground: Callable, passive: bool) -> void:
 		_refresh = 0.4
 	if is_finite(_last_y):
 		global_position.y = _last_y
-	if _horse and mounted:
-		var gait := ("gallop" if _rush > 2.7 else "trot") if n > 0.06 or (cover.active and n > 0.0001) else "idle"
-		if _gait.current_animation != gait:
-			_gait.play(gait,0.2)
 	velocity = (global_position - before) / maxf(dt, 0.001)
 	velocity.y = 0.0
+	if _horse and mounted:
+		_mount_motion.move(velocity.length())
 	if melee.phase == "idle" and not _attacking_bow and _stun <= 0.0:
 		_play("run_forward_weapon" if n > 0.06 else "idle_weapon")
 

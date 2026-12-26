@@ -98,6 +98,11 @@ func _initialize() -> void:
 			if frames.size() < minimum:
 				continue
 			var anim := _make(label, data.bones, frames, 24.0)
+			if key == "pole":
+				var grips: Array = data.get("pole_grips", {}).get(label, [])
+				_check(grips.size() == frames.size(), "单手矛挂点帧数 " + label)
+				if grips.size() == frames.size():
+					_add_grip(anim, grips)
 			# 基础与双手剑按原时间线保留最后一帧的停留，其他组由实际起止键决定时长。
 			if from_glb:
 				anim.length = frames.size() / 24.0
@@ -163,6 +168,22 @@ func _make(label: String, bones: Array, frames: Array, fps: float) -> Animation:
 			anim.rotation_track_insert_key(q, f / fps, rotation)
 			prev = rotation
 	return anim
+
+
+## 与手骨同一时间轴，交给 AnimationTree 一起混合，保留沿杆滑握和转腕。
+func _add_grip(anim: Animation, grips: Array) -> void:
+	var p := anim.add_track(Animation.TYPE_POSITION_3D)
+	var q := anim.add_track(Animation.TYPE_ROTATION_3D)
+	anim.track_set_path(p, ^"ren/Skeleton3D/PoleGrip")
+	anim.track_set_path(q, ^"ren/Skeleton3D/PoleGrip")
+	var prev := Quaternion.IDENTITY
+	for f in grips.size():
+		var rotation := _rot(grips[f])
+		if prev.dot(rotation) < 0.0:
+			rotation = -rotation
+		anim.position_track_insert_key(p, f / 24.0, _pos(grips[f]))
+		anim.rotation_track_insert_key(q, f / 24.0, rotation)
+		prev = rotation
 
 
 func _model(id: String, data: Dictionary) -> ArrayMesh:

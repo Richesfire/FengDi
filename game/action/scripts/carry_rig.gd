@@ -42,6 +42,9 @@ var transferring_main := false
 const GREAT_SWORD := "w_greatsword_t1"
 # IAS 的 MCH · 掌内定位.L 在 LeftHand 骨空间的位置（米）。
 const LEFT_PALM := Vector3(0, -0.00297127, 0.0321129)
+var _pole_grip: Node3D
+var _pole: Node3D
+var _pole_axis := Vector3.ZERO
 var _sword: Node3D
 var _home_grip := Transform3D.IDENTITY
 var _blade_root: Node3D
@@ -63,6 +66,10 @@ func setup(sk: Skeleton3D, actor: CharacterBody3D = null) -> void:
 	if actor:
 		actor.melee.guard_changed.connect(_guard_changed)
 	_sk = sk
+	# 动画只控制这个局部变换。实物仍挂在右手，背挂和拔取时不受轨道干扰。
+	_pole_grip = Node3D.new()
+	_pole_grip.name = "PoleGrip"
+	_sk.add_child(_pole_grip)
 	_body = _sk.get_node_or_null("Body") as MeshInstance3D
 	for key: String in [HAND, "LeftHand", ARM, CHEST, BELT]:
 		var socket := BoneAttachment3D.new()
@@ -421,6 +428,14 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 			_ties(id, n)
 		if key == "crossbow":
 			crossbow(id, false)
+	_pole = parts.get(main) if main != "" and Profile.style(main, off != "") == "pole" else null
+	if _pole:
+		_pole_axis = _shaft_offset(main)
+		if not _sk.skeleton_updated.is_connected(sync_pole):
+			_sk.skeleton_updated.connect(sync_pole)
+		sync_pole()
+	elif _sk.skeleton_updated.is_connected(sync_pole):
+		_sk.skeleton_updated.disconnect(sync_pole)
 	_sword = parts.get(main) if main != "" and Profile.model(main) == GREAT_SWORD else null
 	if _sword:
 		_home_grip = in_hand(main)
@@ -438,6 +453,21 @@ func present(items: Array, main: String, off: String, place: String, smooth := f
 	_set_grip("GripRight", main != "" and kind != "bow", smooth)
 	if kind != "bow":
 		fetched.visible = false
+
+
+## 收拔过渡也要接到当前动作的握位，否则交接最后一帧会沿杆跳回静态挂点。
+func held_grip(id: String) -> Transform3D:
+	if _pole and parts.get(id) == _pole:
+		return _pole_grip.transform.translated_local(-_pole_axis)
+	return in_hand(id)
+
+
+func sync_pole() -> void:
+	if transferring_main or not is_instance_valid(_pole):
+		return
+	_pole.transform = _pole_grip.transform.translated_local(-_pole_axis)
+	if is_instance_valid(_blade_root):
+		_blade_root.transform = _pole.transform * _blade_rest
 
 
 ## 与 IAS 的「双手对线」一致，右掌定握点，剑柄负 X 指向左掌。
@@ -511,10 +541,10 @@ func bind_blade(id: String, off: String, area: Area3D) -> void:
 	if is_instance_valid(_blade_root):
 		_blade_root.transform = _blade_rest
 		_blade_root = null
-	if _sword and parts.get(id) == _sword:
+	if (_sword and parts.get(id) == _sword) or (_pole and parts.get(id) == _pole):
 		_blade_root = area.get_parent() as Node3D
 		_blade_rest = _blade_root.transform
-		_blade_root.transform = _home_grip * _blade_rest
+		_blade_root.transform = (_pole.transform if _pole else _home_grip) * _blade_rest
 	var hit := area.get_node("WeaponHitbox") as CollisionShape3D
 	var shape := hit.shape as CapsuleShape3D
 	var length := reach(id)

@@ -14,9 +14,21 @@ func _require(ok: bool, reason: String) -> bool:
 	return ok
 
 
-func _compare(clip: Animation, name_: String, frames: Array, bones: Array) -> void:
-	if not _require(clip != null and clip.get_track_count() == 40, name_ + " 轨道不完整"):
+func _compare(clip: Animation, name_: String, frames: Array, bones: Array, grips: Array = []) -> void:
+	var pole := name_.begins_with("fd_pole_")
+	if not _require(clip != null and clip.get_track_count() == (42 if pole else 40), name_ + " 轨道不完整"):
 		return
+	if pole:
+		var pos := clip.find_track(^"ren/Skeleton3D/PoleGrip", Animation.TYPE_POSITION_3D)
+		var rot := clip.find_track(^"ren/Skeleton3D/PoleGrip", Animation.TYPE_ROTATION_3D)
+		if not _require(pos >= 0 and rot >= 0 and grips.size() == frames.size(), "缺少参考矛 " + name_):
+			return
+		for f in grips.size():
+			var g: Array = grips[f]
+			var v := Vector3(g[0],g[1],g[2])
+			var q := Quaternion(g[3],g[4],g[5],g[6]).normalized()
+			_require(clip.position_track_interpolate(pos, f/24.0).distance_to(v) < .00003 and
+					absf(clip.rotation_track_interpolate(rot, f/24.0).dot(q)) > .999998, "%s 第 %d 帧参考矛不符" % [name_,f+1])
 	for i in bones.size():
 		var path := NodePath("ren/Skeleton3D:" + str(bones[i]))
 		var p := clip.find_track(path, Animation.TYPE_POSITION_3D)
@@ -108,7 +120,7 @@ func _initialize() -> void:
 			_require(hands.has_animation(clip), "分指 " + clip)
 			if key == "refined":
 				_require(actor.has_animation(clip), "人物 " + clip)
-			_compare(lib.get_animation(clip), clip, data.libraries[key][clip], data.bones)
+			_compare(lib.get_animation(clip), clip, data.libraries[key][clip], data.bones, data.get("pole_grips", {}).get(clip, []))
 	var shield := load(stage.path_join("switch_shield.res")) as Animation
 	_shield(shield, JSON.parse_string(FileAccess.get_file_as_string(stage.path_join("shield.json"))))
 	_fingers(hands, JSON.parse_string(FileAccess.get_file_as_string(stage.path_join("hands.json"))))

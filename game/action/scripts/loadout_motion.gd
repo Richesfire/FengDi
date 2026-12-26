@@ -611,7 +611,7 @@ static func _draw_part(_sk: Skeleton3D, rig: Rig, _chest: int, r: Reach, links: 
 		basis = seat.basis.slerp(base.basis, smoothstep(.31, .94, t))
 	var pivot := hand.origin.lerp(seat * r.grip, 1.0 - smoothstep(0.0, .10, t))
 	var at := Transform3D(basis, pivot - basis * r.grip * (1.0 - release))
-	part.transform = hand.affine_inverse() * at * Transform3D.IDENTITY.interpolate_with(Rig.in_hand(r.item), release)
+	part.transform = hand.affine_inverse() * at * Transform3D.IDENTITY.interpolate_with(rig.held_grip(r.item), release)
 
 
 ## 实战、野战弓手和演武共用同一伸手曲线。只在手指接触箭杆前后校正右臂，保留步态与骑姿。

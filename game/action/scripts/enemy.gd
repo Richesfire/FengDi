@@ -205,7 +205,7 @@ func _setup_layered_anim() -> void:
 		"ren/Skeleton3D:Chest", "ren/Skeleton3D:Head",
 		"ren/Skeleton3D:LeftHand", "ren/Skeleton3D:LeftLowerArm",
 		"ren/Skeleton3D:LeftShoulder", "ren/Skeleton3D:LeftUpperArm",
-		"ren/Skeleton3D:Neck", "ren/Skeleton3D:RightHand",
+		"ren/Skeleton3D:Neck", "ren/Skeleton3D:RightHand", "ren/Skeleton3D/PoleGrip",
 		"ren/Skeleton3D:RightLowerArm", "ren/Skeleton3D:RightShoulder",
 		"ren/Skeleton3D:RightUpperArm", "ren/Skeleton3D:Spine",
 		"ren/Skeleton3D:UpperChest"

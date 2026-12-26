@@ -17,13 +17,10 @@ gallop_start_speed = 10.0
 gallop_speed = 12.0
 accel = 4.0
 decel = 2.0
-gait_fade = 0.5
 
 [node name="Model" parent="." unique_id=1415816563 instance=ExtResource("2_model")]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
 script = ExtResource("skin_fd")
-
-[node name="TurnPlayer" type="AnimationPlayer" parent="." unique_id=1471389019]
 
 [node name="Collision" type="CollisionShape3D" parent="." unique_id=863186912]
 transform = Transform3D(1, 2.1321476e-08, 5.7213285e-08, 5.7213285e-08, -0.6544437, -0.7561107, 2.1321476e-08, 0.7561107, -0.6544437, 5.7815724e-11, 0.99363637, -0.19471876)

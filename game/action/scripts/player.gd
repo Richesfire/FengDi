@@ -958,7 +958,6 @@ func _update_riding(_delta: float = 0.0):
 	if mount_horse == null:
 		riding = false
 		return
-	var spd: float = absf(float(mount_horse.get("speed")))
 	var anchor: Transform3D = mount_horse.global_transform
 	if mount_horse.has_method("rider_anchor"):
 		anchor = mount_horse.rider_anchor(_ride_side)
@@ -973,18 +972,14 @@ func _update_riding(_delta: float = 0.0):
 				cam_target = _ride_cam_marker_pos(mount_cam)
 		velocity = Vector3.ZERO
 		return
-	# 按马的速度选骑乘前倾动作（走/快步/跑步/飞奔）；左右上马都播这 4 个
-	# 马静止时保持上马动画的末帧
-	if riding and not is_mounting and not is_dismounting and move_sm and spd >= 0.1:
-		var gait: String = "walk"
-		if spd >= float(mount_horse.get("gallop_start_speed")):
-			gait = "gallop"
-		elif spd >= float(mount_horse.get("walk_speed")):
-			gait = "trot"
+	# 骑手跟随马匹实际步态的回差，停下时从前倾姿势回到轻骑姿。
+	if riding and not is_mounting and not is_dismounting and move_sm:
+		var tier := 4 if mount_horse.brace_rider() else int(mount_horse.get("_gait_tier"))
+		var gait := "gallop" if tier >= 4 else ("trot" if tier >= 2 else "walk")
 		# 只在状态真的变了才 travel：以前每物理帧都 travel 到同一个状态，
 		# 状态机会被反复重入/重启过渡，表现就是骑乘时周期性闪一下（步态姿势被拍回）
 		var want_state := "ride_" + gait
-		if last_anim_state != want_state:
+		if (tier > 0 or last_anim_state.begins_with("ride_")) and last_anim_state != want_state:
 			move_sm.travel(StringName(want_state))
 			last_anim_state = want_state
 	# 按住 ~ 时不要每帧覆盖机位（否则 ~ 的悬停机位会被立刻刷回骑乘机位 → 按了没反应）
@@ -1046,7 +1041,10 @@ func _apply_ride_twist(delta: float) -> void:
 	if not aiming:
 		# 收势结束后平滑交还骑姿，避免单帧从侧身跳回马头方向。
 		_ride_aim_yaw = move_toward(_ride_aim_yaw, 0.0, ride_aim_turn_speed * delta)
-		_ride_aim_pitch = move_toward(_ride_aim_pitch, 0.0, ride_aim_turn_speed * delta)
+		# 鞍座仰起时髋部仍贴鞍，腰背向前抵消俯仰。攻击、格挡和瞄准继续由战斗系统接管。
+		var saddle_pitch := asin(clampf(_ride_anchor.basis.z.normalized().y, -1.0, 1.0))
+		var balance := clampf(saddle_pitch * 0.88, -0.66, 0.16)
+		_ride_aim_pitch = move_toward(_ride_aim_pitch, balance, ride_aim_turn_speed * delta)
 		_aim_modifier.turn = Vector2(_ride_aim_yaw - deg_to_rad(9.0) * _ride_twist, _ride_aim_pitch)
 
 

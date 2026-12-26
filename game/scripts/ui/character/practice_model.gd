@@ -222,6 +222,8 @@ func sample(id: String, seconds: float) -> void:
 		player.play(id)
 	_clock = clampf(seconds, 0.0, player.current_animation_length)
 	player.seek(_clock, true)
+	if style == "pole":
+		carry.sync_pole()
 	if style == "crossbow":
 		var loaded := (id.ends_with("_ready") or id.ends_with("_hold") or id.ends_with("_cancel")
 				or (id.ends_with("_release") and _clock < Shot.release_time(style)))

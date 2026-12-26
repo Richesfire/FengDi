@@ -42,13 +42,11 @@ func _ready() -> void:
 	_pair.add_child(horse)
 	MountSkin.configure_horse(horse.get_node("ma/Skeleton3D"))
 	var legs := horse.get_node("AnimationPlayer") as AnimationPlayer
-	var gait := legs.get_animation("gallop").duplicate() as Animation
-	gait.loop_mode = Animation.LOOP_LINEAR
-	var strides := AnimationLibrary.new()
-	strides.add_animation("gallop",gait)
-	legs.add_animation_library("track",strides)
-	legs.play("track/gallop",0.,.91)
-	legs.seek(fposmod(beats,gait.length),true)
+	# 跑道的半径决定实际行程，不同圈的马不能都用固定倍速。
+	var motion := preload("res://action/scripts/horse_motion.gd").new()
+	motion.bind(legs)
+	var stride_key := motion.move(absf(radius) * PI / CYCLE)
+	legs.seek(fposmod(beats,legs.get_animation(stride_key).length),true)
 	_human = Costume.BASE.instantiate()
 	_pair.add_child(_human)
 	Costume.apply(_human,Costume.uniform(rank),false)

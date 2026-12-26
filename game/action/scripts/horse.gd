@@ -2,13 +2,13 @@ extends CharacterBody3D
 const HorseBarding := preload("res://action/scripts/horse_barding.gd")
 
 # ============================================================
-# 马匹控制：速度驱动步态(idle/walk/trot/gallop) + 转向 + 跳跃
+# 马匹物理、骑乘与步态衔接。动画只负责相对身体的姿态。
 # 上马后读玩家输入；未骑乘时保持原地待机
 # ============================================================
 
 @export_group("速度")
 @export var walk_speed: float = 1.8       # 低于此值播 walk
-@export var trot_speed: float = 7.2       # 低于此值播 trot
+@export var trot_speed: float = 5.7       # 低于此值播 trot
 @export var gallop_start_speed: float = 16.0  # 高于此值播 gallop
 @export var gallop_speed: float = 18.0     # 最大前进速度
 @export var back_speed: float = 1.5       # 倒退最大速度
@@ -27,9 +27,9 @@ const HorseBarding := preload("res://action/scripts/horse_barding.gd")
 
 @export_group("动画")
 @export var gait_hysteresis: float = 0.25
-@export var gait_anim_scale_min: float = 0.15
+@export var gait_anim_scale_min: float = 0.06
 @export var gait_anim_scale_max: float = 1.45
-@export var gait_fade: float = 0.35       # 步态之间交叉淡化时长
+@export var gait_fade: float = 0.16       # 步态之间交叉淡化时长
 
 @export var ride_bone_name: String = "spine.005"   # 骑手附着骨骼（随该骨骼动画一起动）
 @export var ride_bone_offset: Vector3 = Vector3.ZERO  # 相对该骨骼的落点偏移（X左右 / Y高低 / Z前后，随骨骼旋转）
@@ -55,20 +55,15 @@ const MOUNT_RADIUS := 1.65
 const WALL_DOT := 0.64
 const REAR_SPEED := 0.45
 var _gait_tier: int = 0
-var _gaits := ["idle", "walk", "trot", "gallop", "walk_back", "turn_in_place_left", "turn_in_place_right"]
-
-# 转向：用 turn_left / turn_right 动画驱动（按住正放并停在末帧，松开反放回正）
-# 只让这两个动画控制这些骨骼，其余骨骼交给步态动画
-# 只留脖子：脊柱骨上挂着人物的 Seat 锚点，转向动画写脊柱会把人一起拽着弹
-# （实测 Seat 在 ±6.9° 之间跳，[rv] 里出现 +7.36 / -5.93 的帧）。
-const TURN_KEEP_BONES := ["neck.002", "neck.004"]
-var _turn_ap: AnimationPlayer = null
-var _turn_dir: int = 0        # -1 左, 0 无, 1 右
-var _turn_t: float = 0.0      # 转向动画当前进度（秒），手动推进/回退
+var _motion := preload("res://action/scripts/horse_motion.gd").new()
+const HorseLook := preload("res://action/scripts/horse_look.gd")
+var _look: HorseLook
+var _jumping := false
+var _landing := false
 @export var turn_out_time: float = 0.35   # 松开后回正所需时间（秒）
 
 func _ready() -> void:
-	process_physics_priority = -1
+	process_physics_priority = -3
 	add_to_group("horse")
 	_skel = find_child("Skeleton3D", true, false)
 	var _rb := get_node_or_null("RideBone")
@@ -80,33 +75,22 @@ func _ready() -> void:
 		_ride_bone = _skel.find_bone(ride_bone_name)
 	_ap = find_child("AnimationPlayer", true, false)
 	if _ap:
-		for g in _gaits:                      # 步态动画需要循环
-			if _ap.has_animation(g):
-				_ap.get_animation(g).loop_mode = Animation.LOOP_LINEAR
-		_ap.animation_finished.connect(_animation_finished)
-		_play("idle")
-	# 第二播放器在 Model 之后只覆盖脖子转向。
-	_turn_ap = get_node_or_null("TurnPlayer")
-	if _ap and _turn_ap:
-		# 只裁剪独立的转头副本，避免破坏其他马共用的原动作。
-		var turns := AnimationLibrary.new()
-		for key in ["turn_left", "turn_right"]:
-			if _ap.has_animation(key):
-				turns.add_animation(key, _ap.get_animation(key).duplicate())
-		_turn_ap.add_animation_library(&"", turns)
-		# 轨道路径相对 glb 根（如 metarig/Skeleton3D:...），必须让 TurnPlayer 从同一个根解析
-		_turn_ap.root_node = _turn_ap.get_path_to(_ap.get_node(_ap.root_node))
-		# 顺序：步态在物理帧应用、转向在空闲帧应用（空闲晚于物理）→ 转向的骨骼覆盖步态
 		_ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
-		_turn_ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
-		for a in ["turn_left", "turn_right"]:
-			if _turn_ap.has_animation(a):
-				_strip_turn_tracks(_turn_ap.get_animation(a))
-				_turn_ap.get_animation(a).loop_mode = Animation.LOOP_NONE
-		# 一开始就停在「中位」：让颈部骨骼由 TurnPlayer 控制
-		if _turn_ap.has_animation("turn_left"):
-			_turn_ap.play("turn_left")
-			_turn_ap.speed_scale = 0.0
+		_ap.process_physics_priority = -2
+		_ap.animation_finished.connect(_animation_finished)
+		_motion.walk_limit = walk_speed + 0.50
+		_motion.trot_limit = trot_speed
+		_motion.run_limit = gallop_start_speed
+		_motion.margin = gait_hysteresis
+		_motion.fade = gait_fade
+		_motion.slowest = gait_anim_scale_min
+		_motion.fastest = gait_anim_scale_max
+		_motion.bind(_ap)
+		_last_gait = "idle"
+		if _skel:
+			_look = HorseLook.new()
+			_look.bind(_skel, _ap)
+
 
 func can_mount(body: Node3D) -> bool:
 	if not visible or has_rider or _rearing or (led and absf(speed) >= .12) or not mount_area or not mount_area.overlaps_body(body):
@@ -123,9 +107,13 @@ func _animation_finished(clip: StringName) -> void:
 	if clip == &"rear" and _rearing:
 		_rearing = false
 		_last_gait = ""
-		if _turn_ap and _turn_ap.has_animation("turn_left"):
-			_switch_turn(-1)
-			_turn_dir = 0
+	elif clip in [&"land", &"land_run", &"stop"]:
+		_landing = false
+
+
+func brace_rider() -> bool:
+	# 后立翻起前折髋，前蹄触地前放松。不要把整段落地恢复也当成冲刺。
+	return _rearing and _ap.current_animation_position < _ap.current_animation_length * 0.74
 
 
 func _front_wall() -> Vector3:
@@ -153,10 +141,9 @@ func _stop_at_wall(normal: Vector3) -> void:
 		_update_gait()
 		return
 	_rearing = true
-	_turn_dir = 0
-	_turn_t = 0.0
-	if _turn_ap:
-		_turn_ap.stop(true)
+	_landing = false
+	_jumping = false
+	_motion.tier = 0
 	_ap.speed_scale = 1.0
 	_ap.play(&"rear", 0.10)
 	_last_gait = "rear"
@@ -166,6 +153,8 @@ func lead_to(point: Vector3, direction: Vector2, pace: float, dt: float) -> void
 	if has_rider:
 		return
 	led = true
+	if _look:
+		_look.steer(0.0, dt, turn_out_time)
 	global_position = point
 	if direction.length_squared()>.001:
 		var yaw := atan2(-direction.x,-direction.y)
@@ -202,6 +191,8 @@ func _physics_process(delta: float) -> void:
 	if _can_control():
 		fwd = Input.get_axis("move_back", "move_forward")
 		turn = 0.0 if steer_locked else Input.get_axis("move_left", "move_right")
+	if _look:
+		_look.steer(0.0 if _rearing or _jumping else turn, delta, turn_out_time)
 	if _rearing:
 		velocity.x = 0.0
 		velocity.z = 0.0
@@ -216,47 +207,26 @@ func _physics_process(delta: float) -> void:
 	_walk_mode = has_rider and rider != null and bool(rider.get("is_walking"))
 	_update_speed(fwd, delta)
 	_update_gravity(delta)
-	if is_on_floor():
+	var grounded := is_on_floor()
+	if grounded:
 		_update_turn(turn, delta)
-		_update_gait(turn)
-	else:
-		_play_jump()   # 空中：只播跳跃动画，且不能转向
+	var before := global_position
 	move_and_slide()
+	if _jumping and is_on_floor() and velocity.y <= 0.0:
+		_jumping = false
+		if speed >= 5.4:
+			_once(&"land_run", 0.058, _motion.STRIDE[&"gallop"] * 0.5 / speed)
+		else:
+			_once(&"land", 0.046)
+	elif not _jumping:
+		# 只用移动解算后的平面行程，排除转向支点、上台阶和被墙挡住的位移。
+		var moved := global_position - before
+		var pace := Vector2(moved.x, moved.z).length() / maxf(delta, 0.0001) * signf(speed)
+		_update_gait(turn if grounded else 0.0, pace, delta)
 	if has_rider and not steer_locked and speed > 0.0 and is_on_floor() and is_on_wall():
 		var normal := _front_wall()
 		if normal != Vector3.ZERO:
 			_stop_at_wall(normal)
-
-func _process(delta: float) -> void:
-	_update_turn_head(delta)
-
-func _update_turn_head(delta: float) -> void:
-	if _rearing or _turn_ap == null or _turn_ap.current_animation == "":
-		return
-	var turn: float = 0.0
-	if _can_control():
-		turn = 0.0 if steer_locked else Input.get_axis("move_left", "move_right")
-	var want: int = 0
-	if turn > 0.1:
-		want = 1
-	elif turn < -0.1:
-		want = -1
-	var length: float = _turn_ap.current_animation_length
-	var back_rate: float = delta * (length / maxf(turn_out_time, 0.001))
-	if want != 0 and want != _turn_dir:
-		# 换向：先从中位/对侧平滑回到中位，到中位后再切到目标侧的起始帧（避免瞬间跳到另一侧第一帧的跳变）
-		if _turn_t > 0.001:
-			_turn_t = maxf(_turn_t - back_rate, 0.0)
-		else:
-			_switch_turn(want)
-	if want == _turn_dir and want != 0:
-		_turn_t = minf(_turn_t + delta, maxf(length - 0.001, 0.0))   # 推进到接近末帧就停住
-	elif want == 0:
-		_turn_dir = 0
-		_turn_t = maxf(_turn_t - back_rate, 0.0)                     # 无输入：回正
-	# 关键：speed=0 + 手动 seek。绝不"自然播完"——播完播放器会释放姿态、骨骼回落步态中位。
-	_turn_ap.speed_scale = 0.0
-	_turn_ap.seek(_turn_t, true)
 
 func apply_barding(item_id: String) -> void:
 	## 马甲是独立穿戴层，动作和裸马骨骼继续共用。
@@ -271,21 +241,6 @@ func mount_guard(point: Vector3) -> float:
 	return HorseBarding.incoming(_barding_id, local.y, -local.z)
 
 
-func _switch_turn(dir: int) -> void:
-	_turn_dir = dir
-	_turn_t = 0.0
-	_turn_ap.play("turn_right" if dir > 0 else "turn_left")
-	_turn_ap.speed_scale = 0.0
-
-func _strip_turn_tracks(anim: Animation) -> void:
-	# 只保留 TURN_KEEP_BONES 的轨道，删掉其它（导出时整只马被逐帧烘焙，转向动画也带了全身轨道）
-	var i: int = anim.get_track_count() - 1
-	while i >= 0:
-		var bone: String = String(anim.track_get_path(i)).get_slice(":", 1)
-		if not TURN_KEEP_BONES.has(bone):
-			anim.remove_track(i)
-		i -= 1
-
 func _update_speed(fwd: float, delta: float) -> void:
 	if fwd > 0.01:
 		var target: float = walk_speed if _walk_mode else gallop_speed
@@ -295,7 +250,7 @@ func _update_speed(fwd: float, delta: float) -> void:
 		speed = move_toward(speed, target, accel * delta)
 	else:
 		speed = move_toward(speed, 0.0, decel * delta)
-		if speed < idle_stop_speed:
+		if absf(speed) < idle_stop_speed:
 			speed = 0.0
 	# 沿「马自身的前方」移动（跟随马的朝向），而不是世界 -Z
 	var forward: Vector3 = -global_transform.basis.z
@@ -307,6 +262,8 @@ func _update_gravity(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif _can_control() and rider != null and not rider.is_hit_stunned() and Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
+		_jumping = true
+		_once(&"jump", 0.093, 2.0 * jump_velocity / maxf(gravity, 0.01))
 
 func _update_turn(turn: float, delta: float) -> void:
 	if absf(turn) < 0.01:
@@ -319,65 +276,32 @@ func _update_turn(turn: float, delta: float) -> void:
 	var pivot_after: Vector3 = global_transform * pivot_local
 	global_position += pivot_before - pivot_after
 
-func _update_gait(turn: float = 0.0) -> void:
-	var gait: String
-	if speed < -0.1:
-		gait = "walk_back"
-	elif speed < 0.15:
-		# 原地转向：速度≈0 且按住 A/D 时播专用原地转动画（没有就回退 idle）
-		if absf(turn) > 0.1 and _ap and _ap.has_animation("turn_in_place_right" if turn > 0.0 else "turn_in_place_left"):
-			gait = "turn_in_place_right" if turn > 0.0 else "turn_in_place_left"
-		else:
-			gait = "idle"
-	else:
-		var min_tier: int = 1 if _walk_mode else 2
-		if _gait_tier < min_tier:
-			_gait_tier = min_tier
-		var h: float = gait_hysteresis
-		if _gait_tier == 1 and speed >= walk_speed + h:
-			_gait_tier = 2
-		elif _gait_tier == 2:
-			if speed >= gallop_start_speed + h:
-				_gait_tier = 3
-			elif speed < walk_speed - h:
-				_gait_tier = 1
-		elif _gait_tier == 3 and speed < gallop_start_speed - h:
-			_gait_tier = 2
-		if _gait_tier < min_tier:
-			_gait_tier = min_tier
-		gait = ["walk", "trot", "gallop"][_gait_tier - 1]
-	if speed <= 0.15:
-		_gait_tier = 0
-	if gait != _last_gait:
-		_play(gait)
-	_sync_gait_speed(gait)
-
-func _play_jump() -> void:
-	if _ap and _ap.has_animation("jump") and _last_gait != "jump":
-		_ap.get_animation("jump").loop_mode = Animation.LOOP_NONE
-		_ap.play("jump", 0.1)
-		_ap.speed_scale = 1.0
-		_last_gait = "jump"
-
-func _play(anim: String) -> void:
-	if _ap and _ap.has_animation(anim):
-		_ap.play(anim, gait_fade)
-		_last_gait = anim
-
-func _sync_gait_speed(gait: String) -> void:
-	if _ap == null:
+func _once(key: StringName, blend: float, duration := 0.0) -> void:
+	if not _ap:
 		return
-	var nominal: float = 0.0
-	match gait:
-		"walk":
-			nominal = walk_speed
-		"trot":
-			nominal = trot_speed
-		"gallop":
-			nominal = gallop_speed
-		"walk_back":
-			nominal = back_speed
-	if nominal > 0.001:
-		_ap.speed_scale = clampf(absf(speed) / nominal, gait_anim_scale_min, gait_anim_scale_max)
-	else:
-		_ap.speed_scale = 1.0
+	_landing = key in [&"land", &"land_run", &"stop"]
+	_last_gait = key
+	_ap.speed_scale = _ap.get_animation(key).length / duration if duration > 0.0 else 1.0
+	_ap.play(key, blend)
+
+
+func _update_gait(turn := 0.0, pace := INF, delta := 0.0) -> void:
+	if not _ap or _rearing:
+		return
+	if not is_finite(pace):
+		pace = speed
+	if _landing:
+		# 飞驰落地的半个步周期由实际行程推进，末帧正好接上右后蹄触地。
+		if _last_gait == "land_run" and _ap.is_playing() and pace >= 4.0:
+			_ap.speed_scale = pace * _ap.current_animation_length * 2.0 / _motion.STRIDE[&"gallop"]
+			return
+		if _ap.is_playing() and ((absf(pace) < 0.12 and absf(turn) < 0.01) or _ap.current_animation_position < 0.085):
+			return
+		_landing = false
+	if has_rider and is_zero_approx(speed) and absf(turn) < 0.01 and _motion.tier >= 1 and _last_gait == "walk":
+		_motion.tier = 0
+		_gait_tier = 0
+		_once(&"stop", 0.13)
+		return
+	_last_gait = _motion.move(pace, turn * turn_speed, delta if not (has_rider or led) else 0.0)
+	_gait_tier = _motion.tier

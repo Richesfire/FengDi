@@ -97,6 +97,11 @@ def sample(src, groups, check=None):
     result = {"bones": BONES, "rest": rest, "source": src.name, "fps": fps,
               "sha256": hashlib.sha256(src.read_bytes()).hexdigest(),
               "libraries": {k: {} for k in groups}, "sockets": {}}
+    # The spear slides and rolls inside the grip. A single idle offset loses that motion.
+    spear = None
+    if "pole" in groups:
+        spear, = [o for o in scene.objects if o.get("物品号") == "w_spear_t1"]
+        result["pole_grips"] = {}
     for action in bpy.data.actions:
         g = group(action.name)
         if action.name == "switch_shield" or action.name.startswith("演示_"):
@@ -120,6 +125,10 @@ def sample(src, groups, check=None):
             scene.frame_set(f)
             if f == start and action.name.endswith("_idle_weapon"):
                 record_sockets(result, arm, action.name)
+            if g == "pole":
+                hand = arm.matrix_world @ arm.pose.bones["RightHand"].matrix
+                grip = pose(hand.inverted() @ spear.matrix_world)
+                result["pole_grips"].setdefault(action.name, []).append(grip)
             current = [pose((arm.pose.bones[EXPORT_PARENT[b.name]].matrix.inverted()
                               if b.name in EXPORT_PARENT else y_up) @ b.matrix)
                        for b in bones]
@@ -177,6 +186,8 @@ def export(folder, dst, check=None):
                 origin["sha256"] = tmp["sha256"]
             origin["source"] += tmp["source"]
             clips.update(tmp["libraries"][g])
+        if "pole_grips" in tmp:
+            data["pole_grips"] = tmp["pole_grips"]
         data["weapons"].update(tmp["weapons"])
         data["sockets"].update(tmp["sockets"])
     required = {"switch_down", "switch_up", "switch_left"}
