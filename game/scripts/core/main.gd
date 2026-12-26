@@ -140,6 +140,7 @@ var _flags := {}                    # 上面参数的集合，避免逐帧 OS.ge
 
 
 func _ready() -> void:
+	add_child(preload("res://scripts/ui/common/bronze_cursor.gd").new())
 	# 标题页只在进场时释放鼠标。校场拥有自己的玩家和输入焦点。
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var waiting_player := get_node_or_null("Player")

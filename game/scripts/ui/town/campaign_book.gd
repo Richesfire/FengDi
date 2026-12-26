@@ -94,6 +94,7 @@ var _stamp: Label
 var _heading: Label
 var _resources: Label
 var _inventory := InventoryView.new()
+var item_display: InventoryView.Display
 var _veil := UI.veil()
 var _board_style: StyleBoxFlat
 var _wide := 1280.0
@@ -473,6 +474,9 @@ func _dismiss() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if visible and is_instance_valid(item_display) and item_display.is_visible_in_tree() and item_display.handle(event):
+		get_viewport().set_input_as_handled()
+		return
 	if visible and is_instance_valid(trade) and trade.motion.closing:
 		get_viewport().set_input_as_handled()
 		return

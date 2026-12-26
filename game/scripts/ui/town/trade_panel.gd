@@ -11,7 +11,12 @@ const Preview := preload("res://scripts/ui/character/attire_preview.gd")
 const Campaign := preload("res://scripts/world/world_campaign.gd")
 const MIN_SIZE := Vector2(1440,810)
 const RAIL := 152
-const ROW := 56
+const Display := Inventory.Display
+const ROW := 54
+const EDIT_HEIGHT := 78
+var _display: Display
+var _expanded_id := ""
+var _expanded_side := -1
 const GOLD := Ink.GOLD
 const PAPER := Ink.PAPER
 const FAINT := Ink.MUTED
@@ -116,6 +121,9 @@ func fit() -> void:
 	_build_filters()
 	_build_figure(angle)
 	_build_bill()
+	_display = Display.new()
+	_display.setup(_book,self)
+	_book.item_display = _display
 	motion.arrange(self,get_node("StoreBand"),get_node("SecondaryBand"),get_node("PrimaryBand"),
 			get_parent_control(),_model)
 	_refresh()
@@ -194,18 +202,9 @@ func _build_lists(queries: Array) -> void:
 			_search = search
 		else:
 			_bag_search = search
-		var cols := [["type","类型",20 if left else 57,110],["price","单价",_wing-146 if left else _wing-109,102]]
-		if not left:
-			cols.append(["quantity","数量",_wing-195,83])
-		else:
-			cols.append(["weight","负重",_wing-234,85])
-		for spec: Array in cols:
-			var b: Button = _book._button(band, "Sort"+str(side)+spec[0],spec[1],spec[2],120,spec[3],34,_sort_by.bind(side,spec[0]))
-			UI.open_button(b,false,16)
-			b.set_meta("title",spec[1])
-			b.tooltip_text = "按%s排序" % spec[1]
-			_headings[side][spec[0]] = b
-			_bind(b,zone)
+		_headings[side] = Display.headers(_book,band,13,120,_row_width,side,func(key): _sort_by(side,key))
+		for button: Button in _headings[side].values():
+			_bind(button,zone)
 		UI.edge(band,Vector2(21,156),Vector2(_wing-21,156))
 		var sc := ScrollContainer.new()
 		sc.name = "Store" if left else "Bag"
@@ -331,12 +330,16 @@ func _choose_filter(index: int) -> void:
 
 
 func _search_changed(_value: String, side := 0) -> void:
+	if _expanded_side==side:
+		_expanded_side = -1
 	_listing(side,true)
 	if _source == (STORE if side == 0 else BAG) and not _row_buttons[side].has(_selection):
 		_inspect("","")
 
 
 func _sort_by(side: int, key: String) -> void:
+	if _expanded_side==side:
+		_expanded_side = -1
 	_ascending[side] = _sort[side] != key or not _ascending[side]
 	_sort[side] = key
 	_listing(side,true)
@@ -352,8 +355,8 @@ func _match(id: String, side: int) -> bool:
 func _value(id: String, side: int) -> Variant:
 	match _sort[side]:
 		"type": return Inventory.Categories.order_key(order.outfit,id,order.title(id))
-		"quantity": return order.owned(id)
-		"weight": return order.outfit.piece_weight(id,order.piece_at(id,STORE if side==0 else BAG).left) if order.is_loose_item(id) else 0.0
+		"name": return order.title(id)
+		"quantity": return order.stock(id) if side==0 else order.owned(id)
 	return order.unit_price(id,STORE if side == 0 else BAG)
 
 
@@ -364,11 +367,7 @@ func _listing(side: int, reset_scroll := false) -> void:
 	var was := 0 if reset_scroll else sc.scroll_vertical
 	_book._erase(box)
 	_row_buttons[side].clear()
-	for key: String in _headings[side]:
-		var b: Button = _headings[side][key]
-		var chosen: bool = key == _sort[side]
-		b.text = str(b.get_meta("title")) + ((" ↑" if _ascending[side] else " ↓") if chosen else "")
-		UI.mark(b,chosen)
+	Display.mark_sort(_headings[side],_sort[side],_ascending[side])
 	var ids := []
 	var values := {}
 	for id: String in _stock:
@@ -380,13 +379,18 @@ func _listing(side: int, reset_scroll := false) -> void:
 		if values[a] == values[b]:
 			return a < b
 		return values[a] < values[b] if _ascending[side] else values[a] > values[b])
-	for i in ids.size():
-		_row(box,ids[i],side,i*ROW)
-	box.custom_minimum_size = Vector2(_row_width,maxf(sc.size.y,ids.size()*ROW))
+	var y := 0
+	for id: String in ids:
+		_row(box,id,side,y)
+		y += ROW
+		if side==_expanded_side and id==_expanded_id:
+			_editor(box,id,side,y)
+			y += EDIT_HEIGHT
+	box.custom_minimum_size = Vector2(_row_width,maxf(sc.size.y,y))
 	if ids.is_empty():
 		var filtered := _filter > 0 or not (_search if left else _bag_search).text.is_empty()
 		var caption := "没有相符的商品" if left else "没有相符的散件" if filtered else "行囊中暂无散件"
-		var y := sc.size.y*.36
+		y = int(sc.size.y*.36)
 		_label(box,caption,0,y,_row_width,41,22,PAPER,MID)
 		_label(box,"换个品类或搜索词" if filtered else "可将商品拖入这里，或从人物身上卸下",0,y+42,_row_width,32,15,FAINT,MID)
 	sc.set_deferred("scroll_vertical",was)
@@ -398,7 +402,7 @@ func _row(box: Control, id: String, side: int, y: int) -> void:
 	var other := BAG if left else STORE
 	var undo := order.sold(id) if left else order.pending_loose(id)
 	var enabled := order.can_move(id,zone,other)
-	var row: Button = _book._button(box,("Item_" if left else "Bag_")+id,"",0,y,_row_width,ROW-1,_inspect.bind(id,zone))
+	var row: Button = _book._button(box,("Item_" if left else "Bag_")+id,"",0,y,_row_width,ROW-1,_expand.bind(id,side))
 	_row_buttons[side][id] = row
 	UI.open_button(row)
 	row.focus_mode = FOCUS_NONE
@@ -411,39 +415,39 @@ func _row(box: Control, id: String, side: int, y: int) -> void:
 			Ink.diamond(row,Vector2(6 if left else row.size.x-5,ROW*.5),3.1,GOLD)
 		row.draw_line(Vector2(12,ROW-1),Vector2(row.size.x-6,ROW-1),Color("b3976a30")))
 	_bind(row,zone,id if enabled else "")
-	var icon_x := 12 if left else 43
-	var x := icon_x+51
+	var edges := Display.columns(_row_width,side)
+	var icon_x: int = edges[0]+7
+	var x: int = edges[1]
+	_display.watch(row,_data.bind(id,zone),_wing if left else _rail_x-_wing,left)
+	row.accessibility_name = order.title(id)
 	var data := _game.gear.table.get_item(id)
 	var desc := ""
 	if not data.is_empty():
 		_book._icon(row,id,icon_x,5,44)
-		row.tooltip_text = _comparison(id,zone)
 		desc = CATEGORIES[_index[id]] if data.kind=="misc" else _book.TIER[data.tier]+" · "+(Inventory.SLOT_NAMES[data.slot] if data.kind == "armor" else CATEGORIES[_index[id]])
 		if Profile.capacity(id)>0:
 			desc = ("%s · 余 %d 支" % [_book.TIER[data.tier],order.piece_at(id,zone).left]
 					if left else "%s · 共 %d 支" % [_book.TIER[data.tier],order.owned_arrows(id)])
 	else:
-		_book._rect(row,icon_x+6,10,34,34,Color("72543780"))
-		_label(row,order.title(id).left(1),icon_x+6,8,34,38,21,GOLD,MID)
+		Display.icon(_book,row,id,order.title(id),icon_x,5,44)
 		desc = "城外随军" if id == "cart" else "负重上限 +15" if id == "pack" else "军粮"
 	if order.animal(id):
 		desc = "凭券领马" if left else "待提领的马券"
-	if left and undo==0:
-		desc += " · 存%d" % order.stock(id)
 	if undo > 0:
 		desc = ("待售 × %d" if left else "待购 × %d") % undo
 		if Profile.capacity(id)>0:
 			desc += (" · %d 支" % order.piece_at(id,zone).left if left else " · 共 %d 支" % order.owned_arrows(id))
-	var qty_x := _row_width - (186 if left else 164)
-	_label(row,order.title(id),x,1,qty_x-x+18,31,17,PAPER)
-	_label(row,desc,x,29,qty_x-x+22,22,13,GOLD if undo > 0 else FAINT)
-	var qty := ("%.2f" % order.outfit.piece_weight(id,order.piece_at(id,zone).left) if not data.is_empty() else "—") if left else "×%d" % order.owned(id)
-	_label(row,qty,qty_x+15,0,55,ROW,15,Ink.TEXT,RIGHT)
+	var count := order.stock(id) if left else order.owned(id)
 	var value := order.unit_price(id,zone)
-	var caption := str(value) if enabled else "售罄" if left and order.stock(id)==0 else "已备" if left else "凭券" if order.animal(id) else "不收"
-	_label(row,caption,_row_width-(114 if left else 87),0,70,ROW,17,GOLD if enabled else FAINT,RIGHT)
+	var caption := "售罄" if left and count==0 else "已备" if left else "凭券" if order.animal(id) else "不收"
+	if not enabled:
+		desc = caption+"  ·  "+desc
+	_label(row,order.title(id),x,1,edges[2]-x,29,17,PAPER)
+	_label(row,desc,x,28,edges[2]-x,23,13,GOLD if undo > 0 else FAINT)
+	_label(row,str(count),edges[2],0,52,ROW,16,Ink.TEXT,MID).name = "Quantity"
+	_label(row,str(value),edges[3],0,68,ROW,16,GOLD if enabled else FAINT,MID).name = "Value"
 	var b: Button = _book._button(row,("Add_" if left else "Remove_")+id, "›" if left else "‹",
-			_row_width-39 if left else 1,5,38,45,_transfer.bind(id,zone,other),false,not enabled)
+			_row_width-35 if left else 0,4,35,45,_transfer.bind(id,zone,other),false,not enabled)
 	UI.open_button(b,undo > 0,29)
 	b.add_theme_font_override("font",Ink.font())
 	b.tooltip_text = ("本摊不收此物" if not left and id not in order.goods() else caption) if not enabled else "撤销一件" if undo > 0 else ("买入一件" if left else "卖出一件")
@@ -451,33 +455,109 @@ func _row(box: Control, id: String, side: int, y: int) -> void:
 	UI.mark(row,_selection == id and _source == zone)
 
 
-func _comparison(id: String, zone: String) -> String:
-	var item := order.outfit.table.get_item(id)
+func _data(id: String, zone: String) -> Dictionary:
+	var gear := order.outfit
+	var worn := zone not in [STORE,BAG]
+	var data := {"gear":gear,"id":id,"title":order.title(id),"left":order.piece_at(id,zone).left,
+			"origin":"当前装备" if worn else "商铺" if zone==STORE else "行囊","worn":worn,
+			"price":gear.price(id) if worn else order.unit_price(id,zone),"note":""}
+	if order.animal(id):
+		data.note = "在%s马厩凭券领马。成军后，未领的马自行随队。"%_town
+	elif id=="cart":
+		data.note = "每辆载重 %d，购入后在城外候命。"%Campaign.Train.CAPACITY
+	elif id=="pack":
+		data.note = "随身负重上限增加 15，限购一副。"
+	elif not order.is_loose_item(id):
+		data.note = "军粮由随军马车运送，每种可备一份。"
+	elif zone==BAG and Profile.capacity(id)>0:
+		data.note = "行囊共 %d 袋，合计 %d 支"%[order.owned(id),order.owned_arrows(id)]
+	return data
+
+
+func _expand(id: String, side: int) -> void:
+	var previous := _expanded_side
+	_expanded_side = -1 if previous==side and _expanded_id==id else side
+	_expanded_id = id if _expanded_side>=0 else ""
+	_inspect(id,STORE if side==0 else BAG)
+	if previous>=0 and previous!=side:
+		_listing(previous)
+	_listing(side)
+	if _expanded_side>=0:
+		var sc := _lists[side]
+		var row: Button = _row_buttons[side][id]
+		var bottom := ceili(row.position.y+ROW+EDIT_HEIGHT-sc.size.y)
+		sc.set_deferred("scroll_vertical",clampi(sc.scroll_vertical,maxi(0,bottom),int(row.position.y)))
+
+
+## 一次只调待购或待售的一边。归零只撤回这批，绝不顺带卖掉原有物品。
+func _editor(box: Control, id: String, side: int, y: int) -> void:
+	var zone := STORE if side==0 else BAG
+	var buying := order.sold(id)==0 and (side==0 or order.pending_loose(id)>0)
+	var current := order.pending_loose(id) if buying else order.sold(id)
+	var maximum := current
+	if buying and order.can_move(id,STORE,BAG):
+		maximum += maxi(0,order.limit(id)-order.bought(id))
+	elif not buying and order.can_move(id,BAG,STORE):
+		maximum = mini(Trade.MAX_LINE,current+order.owned(id))
+	var strip := _book._layer(box,0,y,_row_width,EDIT_HEIGHT-3) as Control
+	strip.name = "QuantityEditor"
+	strip.mouse_filter = MOUSE_FILTER_STOP
+	_book._rect(strip,0,0,_row_width,EDIT_HEIGHT-3,Color("342e21"))
+	var slider := HSlider.new()
+	slider.name = "Amount"
+	slider.max_value = maxi(1,maximum)
+	slider.step = 1
+	slider.value = current
+	slider.scrollable = false
+	slider.editable = maximum>0
+	slider.mouse_default_cursor_shape = CURSOR_HSIZE
+	for key in ["grabber","grabber_highlight","grabber_disabled"]:
+		var image := Image.new()
+		var tone := "#f4ce8a" if key=="grabber" else "#fff1bf" if key=="grabber_highlight" else "#706956"
+		image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="18" height="20"><path d="M9 1L17 10 9 19 1 10Z" fill="#282219" stroke="'+tone+'" stroke-width="1.5"/><path d="M9 5L13 10 9 15 5 10Z" fill="'+tone+'"/></svg>')
+		slider.add_theme_icon_override(key,ImageTexture.create_from_image(image))
+	for key in ["slider","grabber_area","grabber_area_highlight"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("171a16") if key=="slider" else Ink.BRASS if key=="grabber_area" else GOLD
+		style.content_margin_top = 3
+		style.content_margin_bottom = 3
+		slider.add_theme_stylebox_override(key,style)
+	strip.add_child(slider)
+	Ink.at(slider,14,3,_row_width-28,28)
+	var minus: Button = _book._button(strip,"Less","−",12,34,35,34,func(): slider.value-=1)
+	var plus: Button = _book._button(strip,"More","+",148,34,35,34,func(): slider.value+=1)
+	var amount := _label(strip,"",48,33,99,36,15,PAPER,MID)
+	_book._button(strip,"Inspect","查看",_row_width-73,34,64,34,func(): _display.enlarge(_data(id,zone)))
 	var dest := order.outfit.destination(id)
-	var current: String = order.outfit.hero.equip.get(dest,"")
-	var price := order.unit_price(id,zone)
-	if item.kind=="misc":
-		return "%s　·　每件 %d 钱　负重 %.2f\n%s" % [item.name,price,item.weight,item.description]
-	var info := "%s　%s　·　每%s %d 钱" % [order.title(id),_book.TIER[item.tier],"袋" if Profile.capacity(id)>0 else "件",price]
-	if item.kind == "armor":
-		info += "\n" + Inventory.protection(item)
-		if current != "" and current != id:
-			var old := order.outfit.table.get_item(current)
-			var line := "\n比%s　马首 %+d　马身 %+d　马腿 %+d" if item.slot == Gear.Equip.MOUNT_SLOT else "\n比%s　护头 %+d　护身 %+d　护腿 %+d"
-			info += line % [order.title(current),item.head-old.head,item.body-old.body,item.leg-old.leg]
-	elif Profile.capacity(id)>0:
-		if zone == BAG:
-			info += "\n%d 袋共 %d 支　下一袋 %d / %d 支" % [order.owned(id),order.owned_arrows(id),order.piece_at(id,zone).left,Profile.capacity(id)]
-		else:
-			info += "\n这袋余 %d / %d 支" % [order.piece_at(id,zone).left,Profile.capacity(id)]
-	else:
-		info += "\n"+order.outfit.effect_text(id)
-	if item.slot == Gear.Equip.MOUNT_SLOT:
-		return info + "\n重量 %.2f　·　装备后由坐骑负担" % item.weight
-	info += "\n需力量 %d　负重 %.2f" % [item.strength,order.outfit.piece_weight(id,order.piece_at(id,zone).left)]
-	if int(item.strength) > int(order.outfit.hero.strength):
-		info += "　力量不足，穿戴后步速降低"
-	return info
+	if dest!="" and order.can_move(id,zone,dest):
+		_book._button(strip,"TryOn","试装",_row_width-144,34,64,34,_transfer.bind(id,zone,dest))
+	var update := func(n: int):
+		minus.disabled = n<=0
+		plus.disabled = n>=maximum
+		amount.text = ("待购 " if buying else "待售 ")+str(n)+" / "+str(maximum) if maximum>0 else "仅可查看"
+	update.call(current)
+	slider.value_changed.connect(func(value: float):
+		var before := order.pending_loose(id) if buying else order.sold(id)
+		var delta := int(value)-before
+		for i in absi(delta):
+			if not order.change(id,signi(delta) if buying else -signi(delta)):
+				break
+		var actual := order.pending_loose(id) if buying else order.sold(id)
+		slider.set_value_no_signal(actual)
+		update.call(actual)
+		# 拖动期间固定编辑行，更新对面库存与结算，不拆掉鼠标正在操作的滑块。
+		var old: Button = _row_buttons[side][id]
+		var top := int(old.position.y)
+		box.remove_child(old)
+		old.queue_free()
+		_row(box,id,side,top)
+		_listing(1-side)
+		_refresh_bill()
+		var unavailable := not order.can_move(id,zone,dest)
+		if _selection==id and _source==zone:
+			_use.disabled = unavailable
+		if strip.has_node("TryOn"):
+			strip.get_node("TryOn").disabled = unavailable)
 
 
 func _build_slots() -> void:
@@ -498,9 +578,15 @@ func _build_slots() -> void:
 		button.mouse_default_cursor_shape = CURSOR_DRAG if item != "" else CURSOR_POINTING_HAND
 		_slots[key] = button
 		_bind(button,key,item)
+		if item!="":
+			_display.watch(button,_data.bind(item,key),_wing+x+button.size.x*slot_scale if cell.body else _wing+x,cell.body)
 
 
 func _slot_clicked(key: String) -> void:
+	if _expanded_side>=0:
+		var side := _expanded_side
+		_expanded_side = -1
+		_listing(side)
 	var item: String = order.outfit.hero.equip.get(key,"")
 	if not item.is_empty():
 		_inspect(item,key)
@@ -513,11 +599,18 @@ func _slot_clicked(key: String) -> void:
 
 
 func _refresh(reset_scroll := false) -> void:
+	_expanded_side = -1
+	_expanded_id = ""
 	for i in _filters.size():
 		UI.mark(_filters[i],i == _filter)
 	for side in 2:
 		_listing(side,reset_scroll)
 	_build_slots()
+	_refresh_bill()
+	_inspect(_selection,_source)
+
+
+func _refresh_bill() -> void:
 	var q := order.quote()
 	var capacity := _game.personal_capacity() + (15 if order.bought("pack") else 0)
 	_load.text = "负重  %.1f / %d" % [q.weight,capacity]
@@ -536,11 +629,10 @@ func _refresh(reset_scroll := false) -> void:
 	_net.add_theme_color_override("font_color",COST if q.net < 0 else GAIN if q.net > 0 else PAPER)
 	_confirm.disabled = not q.ok
 	_clear.disabled = not order.dirty()
-	_status.text = "左右拖动买卖，拖到格位换装。\n军粮随车运送，可与马车一起结算。"
+	_status.text = "悬停对比，单击调数量，右键查看。\n箭头移一件，Shift 移五件，拖至格位试装。"
 	_status.add_theme_color_override("font_color",FAINT)
 	if q.message != "":
 		error(q.message)
-	_inspect(_selection,_source)
 
 
 func reset() -> void:
@@ -637,7 +729,9 @@ func _transfer(id: String, source: String, dest: String, bulk := false) -> void:
 
 
 func _wear_selected() -> void:
-	if _source in Gear.Equip.SLOTS:
+	if _source in [STORE,BAG]:
+		_transfer(_selection,_source,order.outfit.destination(_selection))
+	elif _source in Gear.Equip.SLOTS:
 		_transfer(_selection,_source,BAG)
 
 
@@ -663,7 +757,7 @@ func _inspect(id: String, source: String) -> void:
 	for key: String in _slots:
 		UI.mark(_slots[key], key == dest)
 	_use.disabled = true
-	_use.text = "拖放换装"
+	_use.text = "试装"
 	var preview_left := -1
 	if id.is_empty():
 		_name.text = "随身行装"
@@ -704,8 +798,8 @@ func _inspect(id: String, source: String) -> void:
 		elif from_list and gear.hero.equip.has(dest) and gear.hero.equip[dest] != "":
 			meta += "　·　现用 " + order.title(gear.hero.equip[dest])
 		_details.text = stats + "\n" + meta
-		_use.disabled = from_list or not order.can_move(id,source,BAG)
-		_use.text = "拖放换装" if from_list else "卸下"
+		_use.disabled = not order.can_move(id,source,dest if from_list else BAG)
+		_use.text = ("试装" if dest!="" else "拖至格位") if from_list else "卸下"
 	_details.tooltip_text = _details.text
 	_update_tabs()
 	if _horse_view and order.mounted:

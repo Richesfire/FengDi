@@ -9,7 +9,11 @@ const Profile := Gear.Profile
 const Categories := preload("res://scripts/items/item_categories.gd")
 const MID := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
-const ROW := 54
+const Display := preload("res://scripts/ui/common/item_display.gd")
+const ROW := 52
+var _sort := "type"
+var _asc := true
+var _display: Display
 const ARMOR := {"头":"SlotHead", "肩":"SlotShoulders", "身":"SlotBody", "内衬":"SlotLining", "手":"SlotArms", "腿":"SlotFeet"}
 const SLOT_NAMES := {"头":"头盔", "肩":"披膊", "身":"身甲", "内衬":"内衬", "手":"护臂", "腿":"足部", "马甲":"马甲"}
 var book
@@ -40,7 +44,6 @@ func build(owner, width: float) -> void:
 		counts[""] += 1
 		if book._filter in ["","mount"]:
 			rows.append("horse_ticket_"+ref)
-	rows = Categories.sorted_ids(gear,rows)
 	# 随队物资只在对应分类列出摘要，不作为可穿戴、丢弃或远程装卸的行囊散件。
 	var stores := {}
 	counts.mount = int(counts.get("mount",0)) + book._game.carts + int(book._game.pack)
@@ -59,19 +62,32 @@ func build(owner, width: float) -> void:
 			209, 23, 192, 53, 27, Ink.PAPER)
 	title.add_theme_font_override("font", Ink.font("serif"))
 	book._label(panel, "%d 件" % counts.get(book._filter, 0), 394, 28, 109, 44, 16, Ink.MUTED, RIGHT)
-	UI.edge(panel, Vector2(205,92), Vector2(505,92))
-	var list: Control = book._scroll_body(194, 105, 325, 327, maxi(325, (rows.size()+stores.size()) * ROW))
+	_display = Display.new()
+	_display.setup(book,panel)
+	book.item_display = _display
+	var headings := Display.headers(book,panel,194,70,307,-1,_sort_by)
+	Display.mark_sort(headings,_sort,_asc)
+	for button: Button in headings.values():
+		_bind(button,"bag")
+	var entries := rows + stores.keys()
+	var values := {}
+	for id: String in entries:
+		var data := _data(id,"",stores.get(id,0))
+		match _sort:
+			"name": values[id] = data.title
+			"quantity": values[id] = data.count
+			"price": values[id] = data.price
+			_: values[id] = Categories.order_key(gear,id,data.title)
+	entries.sort_custom(func(a,b):
+		if values[a]==values[b]:
+			return a<b
+		return values[a]<values[b] if _asc else values[a]>values[b])
+	var list: Control = book._scroll_body(194, 110, 325, 327, maxi(325,entries.size()*ROW))
 	_bind(book._list, "bag")
-	for i in rows.size():
-		_entry(list, i, rows[i])
-	for i in stores.size():
-		var id: String = stores.keys()[i]
-		var title_: String = book._game.money.vehicle(id).name if id in ["cart","pack"] else book._game.money.food_name(id)
-		var y := (rows.size()+i)*ROW
-		var entry: Label = book._label(list,title_,16,y,180,ROW,18,Ink.PAPER)
-		entry.name = "Train_"+id
-		book._label(list,"随队　× %d" % stores[id],193,y,106,ROW,15,Ink.GOLD,RIGHT)
-		UI.edge(list,Vector2(9,y+ROW-1),Vector2(301,y+ROW-1))
+	for i in entries.size():
+		var id: String = entries[i]
+		_entry(list,i,id,stores.get(id,0))
+	rows = entries.filter(func(id): return not stores.has(id))
 	if rows.is_empty() and stores.is_empty():
 		book._label(list, _empty_hint(), 0, 115, 307, 39, 21, Ink.PAPER, MID)
 		book._label(list, "点人物两侧格位查看穿戴件", 0, 154, 307, 34, 15, Ink.MUTED, MID)
@@ -86,7 +102,7 @@ func build(owner, width: float) -> void:
 	if not stores.is_empty():
 		book._message("随队物资仅供查阅　　装卸辎重请靠近马车按 %s"%Keys.caption("interact"))
 		return
-	book._message("朱印为身上实装　　拖到模型或格位穿戴　　拖回行囊卸下　　拖到右侧空白处丢弃")
+	book._message("悬停对比　右键查看　拖至人物穿戴　拖回行囊卸下　拖至右侧空地丢弃")
 
 
 func _empty_hint() -> String:
@@ -134,35 +150,83 @@ func _categories(counts: Dictionary) -> void:
 	book._label(panel, "%d 钱" % book._game.money.gold, 25, 659, 148, 41, 19, Ink.GOLD)
 
 
-func _entry(list: Control, i: int, id: String) -> void:
-	var row := gear.table.get_item(id)
-	var b: Button = book._button(list, "Item_" + id, "", 0, ROW*i, 307, ROW-1, select.bind(id, false, gear.worn(id)))
+func _sort_by(key: String) -> void:
+	_asc = _sort!=key or not _asc
+	_sort = key
+	book._scroll = 0
+	book._rebuild(false)
+
+
+func _data(id: String, slot := "", train := 0) -> Dictionary:
+	var game = book._game
+	var data := {"gear":gear,"id":id,"left":-1,"note":"","origin":"行囊","worn":slot!=""}
+	if id.begins_with("horse_ticket_"):
+		var ticket: Dictionary = game.stables.records[id.trim_prefix("horse_ticket_")]
+		var animal: Dictionary = game.market.animals[ticket.item]
+		data.merge({"title":animal.name+"券","price":animal.price,"count":1})
+		data.note = "前往%s马厩凭券提领。" % game.region.place(ticket.city).name
+	elif train>0:
+		var title: String = game.money.vehicle(id).name if id in ["cart","pack"] else game.money.food_name(id)
+		data.merge({"title":title,"price":game.money.price_of(id),"count":train})
+		data.origin = "随队物资"
+		data.note = "靠近马车按 %s 装卸辎重。" % Keys.caption("interact")
+	else:
+		data.merge({"title":gear.display_name(id),"price":gear.price(id),"count":gear.bag.count(id)})
+		if slot!="":
+			data.origin = "当前装备"
+			data.left = gear.slot_count(slot)
+		else:
+			data.left = gear.arrow_count(id,false)
+			if Profile.capacity(id)>0:
+				data.note = "行囊共 %d 袋，合计 %d 支" % [data.count,gear.loose_arrows(id)]
+	return data
+
+
+func _entry(list: Control, i: int, id: String, train: int) -> void:
+	var data := _data(id,"",train)
+	if train:
+		var supply: Label = book._label(list,"",0,ROW*i,307,ROW-1)
+		supply.name = "Train_"+id
+		supply.mouse_filter = Control.MOUSE_FILTER_STOP
+		supply.accessibility_name = data.title
+		_display.watch(supply,_data.bind(id,"",train),UI.STRIPS)
+		Display.icon(book,supply,id,data.title,9,5,41)
+		_cells(supply,data,"随队")
+		UI.edge(supply,Vector2(9,ROW-1),Vector2(301,ROW-1))
+		return
+	var b: Button = book._button(list,"Item_"+id,"",0,ROW*i,307,ROW-1,select.bind(id,false,gear.worn(id)))
 	book._items[id] = b
 	UI.open_button(b)
+	b.accessibility_name = data.title
+	if not id.begins_with("horse_ticket_"):
+		b.mouse_default_cursor_shape = Control.CURSOR_DRAG
 	b.draw.connect(func():
-		var active: bool = b.get_meta("chosen", false)
+		var active: bool = b.get_meta("chosen",false)
 		if b.is_hovered() or active:
-			Ink.wash(b, Rect2(Vector2.ZERO,b.size), Color("bb874a50") if active else Color("9c916731"), .28)
+			Ink.wash(b,Rect2(Vector2.ZERO,b.size),Color("bb874a50") if active else Color("9c916731"),.28)
 			if active:
-				Ink.diamond(b, Vector2(7,26), 3.25, Ink.GOLD)
-		b.draw_line(Vector2(16,53), Vector2(304,53), Color("a39c8731"), 1.0))
+				Ink.diamond(b,Vector2(5,26),3.25,Ink.GOLD)
+		b.draw_line(Vector2(12,ROW-1),Vector2(304,ROW-1),Color("a39c8731"),1.0))
+	_display.watch(b,_data.bind(id,"",train),UI.STRIPS)
+	var sub := ""
 	if id.begins_with("horse_ticket_"):
-		var ref := id.trim_prefix("horse_ticket_")
-		var ticket: Dictionary = book._game.stables.records[ref]
-		book._rect(b,18,10,34,34,Ink.SEAL)
-		book._label(b,"券",18,9,34,36,21,Ink.PAPER,MID)
-		book._label(b,book._game.market.animals[ticket.item].name+"券",64,0,143,53,17,Ink.PAPER)
-		book._label(b,book._game.region.place(ticket.city).name,185,0,115,53,15,Ink.GOLD,RIGHT)
-		b.tooltip_text = "到原马厩凭券提领"
-		return
-	book._icon(b, id, 14, 4, 43)
-	var state := "× %d" % gear.bag.count(id)
-	if Profile.capacity(id)>0:
-		state = "%d 袋\n共 %d 支" % [gear.bag.count(id), gear.loose_arrows(id)]
-	book._label(b, gear.display_name(id), 64, 0, 143, 53, 17, Ink.PAPER)
-	book._label(b, state, 207, 0, 94, 53, 15, Ink.MUTED, RIGHT)
-	b.tooltip_text = gear.effect_text(id) if row.kind == "weapon" else row.name
-	_bind(b, "bag", id)
+		Display.icon(book,b,id,data.title,9,5,41)
+		sub = "凭券提领"
+	else:
+		book._icon(b,id,9,5,41)
+		_bind(b,"bag",id)
+		if Profile.capacity(id)>0:
+			sub = "共 %d 支" % gear.loose_arrows(id)
+	_cells(b,data,sub)
+
+
+func _cells(b: Control, data: Dictionary, sub: String) -> void:
+	var edges := Display.columns(307)
+	book._label(b,data.title,edges[1],0,edges[2]-edges[1],ROW if sub=="" else 30,16,Ink.PAPER)
+	if sub!="":
+		book._label(b,sub,edges[1],27,edges[2]-edges[1],22,13,Ink.MUTED)
+	book._label(b,str(data.count),edges[2],0,52,ROW,16,Ink.TEXT,MID)
+	book._label(b,str(data.price),edges[3],0,68,ROW,16,Ink.GOLD,MID)
 
 
 func _setup_figure() -> void:
@@ -261,6 +325,10 @@ func _slot(key: String, node_name: String, caption: String, pos: Vector2, glyph:
 	var b := slot_button(book, panel, node_name, caption, pos, glyph, id, book._pick_slot.bind(key))
 	book._slots[key] = b
 	_bind(b, key, id, not id.is_empty())
+	if id!="":
+		var left := key in ARMOR
+		b.mouse_default_cursor_shape = Control.CURSOR_DRAG
+		_display.watch(b,_data.bind(id,key,0),pos.x+80 if left else pos.x,left)
 
 
 ## 商铺与行囊共用图形、名称与亮起规则，拖放由各自的库存或货单处理。
